@@ -404,6 +404,129 @@ func (r CacheReport) CacheJSON(model, baseURL, apiFormat string) CacheJSONReport
 	return j
 }
 
+// CachePhaseJSONReport is one phase of a groups-design cache report.
+type CachePhaseJSONReport struct {
+	Phase              string     `json:"phase"`
+	Requests           int        `json:"requests"`
+	HitFieldObserved   int        `json:"hit_field_observed"`
+	HitFieldMissing    int        `json:"hit_field_missing"`
+	HitRequests        int        `json:"hit_requests"`
+	RequestHitRate     float64    `json:"request_hit_rate"`
+	TokenCoverage      *float64   `json:"token_coverage,omitempty"`
+	TokenCoveragePairs int        `json:"token_coverage_pairs"`
+	AssertPassed       int        `json:"assert_passed"`
+	Valid              *ValidJSON `json:"valid"`
+	TTFB               *StatsJSON `json:"ttfb,omitempty"`
+	TTFT               *StatsJSON `json:"ttft,omitempty"`
+	Total              StatsJSON  `json:"total"`
+}
+
+// CacheProbeJSON is one groups-design probe in JSON form.
+type CacheProbeJSON struct {
+	Group         int    `json:"group"`
+	Phase         string `json:"phase"`
+	Branch        string `json:"branch"`
+	InputTokens   int    `json:"input_tokens"`
+	Cached        int    `json:"cached"`
+	CacheWrite    int    `json:"cache_write"`
+	HitObserved   bool   `json:"hit_observed"`
+	InputObserved bool   `json:"input_observed"`
+	AssertOK      bool   `json:"assert_ok"`
+	TTFBMS        int64  `json:"ttfb_ms,omitempty"`
+	TTFTMS        int64  `json:"ttft_ms,omitempty"`
+	TotalMS       int64  `json:"total_ms"`
+	Error         string `json:"error,omitempty"`
+}
+
+// CacheGroupsJSONReport is one groups-design cache run.
+type CacheGroupsJSONReport struct {
+	Model               string                 `json:"model"`
+	BaseURL             string                 `json:"base_url"`
+	APIFormat           string                 `json:"api_format"`
+	CaseID              string                 `json:"case_id"`
+	Design              string                 `json:"design"`
+	Groups              int                    `json:"groups"`
+	TotalInputContract  string                 `json:"total_input_contract"`
+	Phases              []CachePhaseJSONReport `json:"phases"`
+	Probes              []CacheProbeJSON       `json:"probes"`
+	IndependentGroups   int                    `json:"independent_groups"`
+	PairedGroups        int                    `json:"paired_groups"`
+	WarmMinusColdTTFTMS *int64                 `json:"warm_minus_cold_ttft_ms,omitempty"`
+	ColdPollution       int                    `json:"cold_pollution"`
+	Assertion           *AssertionJSON         `json:"assertion,omitempty"`
+	Failed              int                    `json:"failed"`
+	Verdict             string                 `json:"verdict"`
+	ElapsedMS           int64                  `json:"elapsed_ms"`
+}
+
+// CacheGroupsJSON converts a groups report into machine-readable form.
+func (r CacheGroupsReport) CacheGroupsJSON(model, baseURL, apiFormat string) CacheGroupsJSONReport {
+	j := CacheGroupsJSONReport{
+		Model:              model,
+		BaseURL:            baseURL,
+		APIFormat:          apiFormat,
+		CaseID:             r.CaseID,
+		Design:             "groups",
+		Groups:             r.Groups,
+		TotalInputContract: string(r.TotalInputContract),
+		IndependentGroups:  r.IndependentGroups,
+		PairedGroups:       r.PairedGroups,
+		ColdPollution:      r.ColdPollution,
+		Failed:             r.Failed,
+		Verdict:            r.Verdict,
+		ElapsedMS:          r.Elapsed.Milliseconds(),
+		Phases:             make([]CachePhaseJSONReport, 0, len(r.Phases)),
+		Probes:             make([]CacheProbeJSON, 0, len(r.Probes)),
+	}
+	if r.WarmMinusColdTTFT != nil {
+		ms := r.WarmMinusColdTTFT.Milliseconds()
+		j.WarmMinusColdTTFTMS = &ms
+	}
+	if r.AssertionChecked > 0 {
+		j.Assertion = &AssertionJSON{Checked: r.AssertionChecked, Passed: r.AssertionPassed}
+	}
+	for _, ph := range r.Phases {
+		ttfb := statsJSON(ph.TTFB)
+		ttft := statsJSON(ph.TTFT)
+		j.Phases = append(j.Phases, CachePhaseJSONReport{
+			Phase:              ph.Phase,
+			Requests:           ph.Requests,
+			HitFieldObserved:   ph.HitObserved,
+			HitFieldMissing:    ph.HitMissing,
+			HitRequests:        ph.HitRequests,
+			RequestHitRate:     ph.RequestHitRate,
+			TokenCoverage:      ph.TokenCoverage,
+			TokenCoveragePairs: ph.TokenCoveragePairs,
+			AssertPassed:       ph.AssertPassed,
+			Valid:              &ValidJSON{TTFB: ph.ValidTTFB, TTFT: ph.ValidTTFT, Total: ph.ValidTotal},
+			TTFB:               &ttfb,
+			TTFT:               &ttft,
+			Total:              statsJSON(ph.Total),
+		})
+	}
+	for _, p := range r.Probes {
+		jp := CacheProbeJSON{
+			Group:         p.Group,
+			Phase:         p.Phase,
+			Branch:        p.Branch,
+			InputTokens:   p.InputTokens,
+			Cached:        p.Cached,
+			CacheWrite:    p.CacheWrite,
+			HitObserved:   p.HitObserved,
+			InputObserved: p.InputObserved,
+			AssertOK:      p.AssertOK,
+			TTFBMS:        p.TTFB.Milliseconds(),
+			TTFTMS:        p.TTFT.Milliseconds(),
+			TotalMS:       p.Total.Milliseconds(),
+		}
+		if p.Err != nil {
+			jp.Error = p.Err.Error()
+		}
+		j.Probes = append(j.Probes, jp)
+	}
+	return j
+}
+
 // WriteJSON writes v as indented JSON to path.
 func WriteJSON(path string, v any) error {
 	b, err := json.MarshalIndent(v, "", "  ")
