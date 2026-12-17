@@ -3,6 +3,7 @@ package cmd
 import (
 	"context"
 	"fmt"
+	"sync/atomic"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -17,6 +18,7 @@ import (
 // other (pflag writes through the bound pointer).
 type benchOpts struct {
 	Mode            string
+	Scenario        string
 	APIFormat       string
 	Iterations      int
 	Concurrency     int
@@ -40,6 +42,7 @@ func newLatencyCmd() *cobra.Command {
 			return nil
 		},
 	}
+	cmd.Flags().StringVar(&o.Scenario, "scenario", "", "run the scenario suite: short, long-input, long-output, or all")
 	addBenchmarkFlags(cmd, &o)
 	return cmd
 }
@@ -96,6 +99,34 @@ func runBenchmark(cmd *cobra.Command, o benchOpts) int {
 		return 2
 	}
 
+	var scenarios []cases.Scenario
+	if o.Scenario != "" {
+		if o.InputTokens > 0 || o.PromptSalt {
+			fmt.Fprintln(errOut, "--scenario cannot be combined with --input-tokens or --prompt-salt")
+			return 2
+		}
+		if o.RPS > 0 || o.Duration > 0 {
+			fmt.Fprintln(errOut, "--scenario cannot be combined with --rps/--duration")
+			return 2
+		}
+		if o.Scenario == "all" {
+			scenarios = cases.Scenarios()
+		} else {
+			sc, ok := cases.ScenarioByName(o.Scenario)
+			if !ok {
+				fmt.Fprintf(errOut, "unknown --scenario %q (want short, long-input, long-output, or all)\n", o.Scenario)
+				return 2
+			}
+			scenarios = []cases.Scenario{sc}
+		}
+		if !cmd.Flags().Changed("iterations") {
+			o.Iterations = 20
+		}
+		if !cmd.Flags().Changed("concurrency") {
+			o.Concurrency = 1
+		}
+	}
+
 	cfg, err := loadConfig()
 	if err != nil {
 		fmt.Fprintf(errOut, "config: %v\n", err)
@@ -130,44 +161,77 @@ func runBenchmark(cmd *cobra.Command, o benchOpts) int {
 		MaxOutputTokens: o.MaxOutputTokens,
 		ReasoningEffort: o.ReasoningEffort,
 	}
-	timeout := benchmarkTimeout(o.Iterations, o.Concurrency)
+	scenarioRuns := len(scenarios)
+	if scenarioRuns == 0 {
+		scenarioRuns = 1
+	}
+	totalRequests := len(formats) * len(cfg.Models) * scenarioRuns * o.Iterations * o.Concurrency
+	timeout := benchmarkTimeout(totalRequests)
 	if o.RPS > 0 {
 		timeout = o.Duration + rateDrainTimeout
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 
+	type benchmarkRun struct {
+		scenario *cases.Scenario
+		promptOf func() registry.BenchmarkPrompt
+		label    string
+	}
 	var jsonReports []runner.BenchmarkJSONReport
 	code := 0
+	first := true
 	for _, f := range formats {
 		bc := f.Benchmark(p)
-		for mi, m := range cfg.Models {
-			if mi > 0 {
-				fmt.Fprintln(out)
-			}
-			fmt.Fprintf(out, "base_url: %s  model: %s\n", cfg.BaseURL, m)
-			if o.RPS > 0 {
-				fmt.Fprintf(out, "rps=%.1f  duration=%s  prompt=%s\n\n", o.RPS, o.Duration, promptLabel)
+		for _, m := range cfg.Models {
+			var runs []benchmarkRun
+			if len(scenarios) == 0 {
+				runs = []benchmarkRun{{promptOf: promptOf, label: promptLabel}}
 			} else {
-				fmt.Fprintf(out, "iterations=%d  concurrency=%d  prompt=%s\n\n",
-					o.Iterations, o.Concurrency, promptLabel)
+				for i := range scenarios {
+					sc := scenarios[i]
+					runs = append(runs, benchmarkRun{
+						scenario: &sc,
+						promptOf: scenarioPromptSource(sc),
+						label:    sc.Name,
+					})
+				}
 			}
+			for _, rr := range runs {
+				if !first {
+					fmt.Fprintln(out)
+				}
+				first = false
+				fmt.Fprintf(out, "base_url: %s  model: %s\n", cfg.BaseURL, m)
+				if o.RPS > 0 {
+					fmt.Fprintf(out, "rps=%.1f  duration=%s  prompt=%s\n\n", o.RPS, o.Duration, rr.label)
+				} else if rr.scenario != nil {
+					fmt.Fprintf(out, "scenario=%s  iterations=%d  concurrency=%d\n\n",
+						rr.scenario.Name, o.Iterations, o.Concurrency)
+				} else {
+					fmt.Fprintf(out, "iterations=%d  concurrency=%d  prompt=%s\n\n",
+						o.Iterations, o.Concurrency, rr.label)
+				}
 
-			var rep runner.BenchmarkReport
-			if o.RPS > 0 {
-				rep = runner.RunRate(ctx, bc, m, promptOf, o.RPS, o.Duration, o.MaxInFlight, errOut)
-			} else {
-				rep = runner.RunBenchmark(ctx, bc, m, promptOf, o.Iterations, o.Concurrency, errOut)
-			}
-			rep.Stream = p.Stream
-			rep.Mode = o.Mode
-			// The report stores the label: a filler prompt is far too large
-			// to embed, and the built-in prompts are identified by their label.
-			rep.Prompt = promptLabel
-			jsonReports = append(jsonReports, rep.JSON(m, cfg.BaseURL, f.Name))
-			fmt.Fprintln(out, runner.FormatBenchmarkReport(rep))
-			if rep.Failed > 0 {
-				code = 1
+				var rep runner.BenchmarkReport
+				if o.RPS > 0 {
+					rep = runner.RunRate(ctx, bc, m, rr.promptOf, o.RPS, o.Duration, o.MaxInFlight, errOut)
+				} else {
+					rep = runner.RunBenchmark(ctx, bc, m, rr.promptOf, o.Iterations, o.Concurrency, errOut)
+				}
+				rep.Stream = p.Stream
+				rep.Mode = o.Mode
+				// The report stores the label: a filler prompt is far too large
+				// to embed, and the built-in prompts are identified by their label.
+				rep.Prompt = rr.label
+				if rr.scenario != nil {
+					rep.Scenario = rr.scenario.Name
+				}
+				jsonReports = append(jsonReports, rep.JSON(m, cfg.BaseURL, f.Name))
+				fmt.Fprintln(out, runner.FormatBenchmarkReport(rep))
+				if rep.Failed > 0 || rep.AssertionChecked > rep.AssertionPassed {
+					code = 1
+				}
 			}
 		}
 	}
@@ -180,13 +244,27 @@ func runBenchmark(cmd *cobra.Command, o benchOpts) int {
 	return code
 }
 
+// scenarioPromptSource returns a per-request prompt source for one scenario
+// run: request k gets sample index k, with a check bound to the same index.
+func scenarioPromptSource(sc cases.Scenario) func() registry.BenchmarkPrompt {
+	var n atomic.Int64
+	return func() registry.BenchmarkPrompt {
+		i := int(n.Add(1) - 1)
+		return registry.BenchmarkPrompt{
+			Text:  sc.Prompt(i),
+			Check: func(content string) bool { return sc.Check(i, content) },
+		}
+	}
+}
+
 // rateDrainTimeout is how long rate-mode runs may keep draining outstanding
 // requests after the offering window closes, on top of --duration.
 const rateDrainTimeout = 5 * time.Minute
 
-// benchmarkTimeout gives each request up to 120s, plus a floor of 10 minutes.
-func benchmarkTimeout(iterations, concurrency int) time.Duration {
-	t := time.Duration(iterations*concurrency) * 120 * time.Second
+// benchmarkTimeout gives each wave request up to 120s, plus a floor of 10
+// minutes for the whole command.
+func benchmarkTimeout(totalRequests int) time.Duration {
+	t := time.Duration(totalRequests) * 120 * time.Second
 	if t < 10*time.Minute {
 		t = 10 * time.Minute
 	}

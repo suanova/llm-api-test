@@ -9,6 +9,8 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -123,6 +125,27 @@ var allCaseIDs = []string{
 	"messages:auth-invalid", "messages:auth-missing", "messages:missing-model", "messages:missing-required", "messages:invalid-param",
 }
 
+var computeRe = regexp.MustCompile(`Compute (\d+) plus (\d+)`)
+
+// scenarioAnswer returns the deterministic answer for a scenario prompt, or
+// "" when the prompt is not a scenario prompt.
+func scenarioAnswer(prompt string) string {
+	if m := computeRe.FindStringSubmatch(prompt); m != nil {
+		a, _ := strconv.Atoi(m[1])
+		b, _ := strconv.Atoi(m[2])
+		return strconv.Itoa(a + b)
+	}
+	if strings.Contains(prompt, "JSON array of every integer from 1 through 100") {
+		ints := make([]int, 100)
+		for i := range ints {
+			ints[i] = i + 1
+		}
+		b, _ := json.Marshal(ints)
+		return string(b)
+	}
+	return ""
+}
+
 // apiMockHandler serves passable responses for all three formats, switching
 // between SSE and JSON on the request's Stream flag.
 func apiMockHandler(t *testing.T) http.HandlerFunc {
@@ -132,8 +155,56 @@ func apiMockHandler(t *testing.T) http.HandlerFunc {
 		json   string
 	}
 
+	chatText := func(text string) payload {
+		ev, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"delta": map[string]any{"content": text}}}})
+		js, _ := json.Marshal(map[string]any{
+			"choices": []any{map[string]any{"message": map[string]any{"content": text}, "finish_reason": "stop"}},
+			"usage":   map[string]any{"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15},
+		})
+		return payload{
+			events: []string{string(ev), `{"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}`, "[DONE]"},
+			json:   string(js),
+		}
+	}
+	responsesText := func(text string) payload {
+		ev, _ := json.Marshal(map[string]any{"type": "response.output_text.delta", "delta": text})
+		js, _ := json.Marshal(map[string]any{
+			"output": []any{map[string]any{"type": "message", "content": []any{map[string]any{"type": "output_text", "text": text}}}},
+			"status": "completed",
+			"usage":  map[string]any{"input_tokens": 10, "output_tokens": 5},
+		})
+		return payload{
+			events: []string{string(ev), `{"type":"response.completed","response":{"usage":{"input_tokens":10,"output_tokens":5}}}`, "[DONE]"},
+			json:   string(js),
+		}
+	}
+	messagesText := func(text string) payload {
+		delta, _ := json.Marshal(map[string]any{"type": "content_block_delta", "delta": map[string]any{"type": "text_delta", "text": text}})
+		js, _ := json.Marshal(map[string]any{
+			"content":     []any{map[string]any{"type": "text", "text": text}},
+			"stop_reason": "end_turn",
+			"usage":       map[string]any{"input_tokens": 10, "output_tokens": 5},
+		})
+		return payload{
+			events: []string{
+				`{"type":"message_start","message":{"usage":{"input_tokens":10,"output_tokens":0}}}`,
+				`{"type":"content_block_start","content_block":{"type":"text","text":""}}`,
+				string(delta),
+				`{"type":"content_block_stop"}`,
+				`{"type":"message_delta","usage":{"input_tokens":10,"output_tokens":5}}`,
+				`{"type":"message_stop"}`,
+			},
+			json: string(js),
+		}
+	}
+
 	chatCacheTurns := 0
 	chatPayload := func(req *chat.Request) payload {
+		if len(req.Messages) > 0 {
+			if ans := scenarioAnswer(req.Messages[0].Content); ans != "" {
+				return chatText(ans)
+			}
+		}
 		switch {
 		case len(req.Tools) > 0 && len(req.Messages) > 0 && req.Messages[0].Role == "system":
 			// cache session: system message + tools + growing history
@@ -194,6 +265,11 @@ func apiMockHandler(t *testing.T) http.HandlerFunc {
 		}
 	}
 	responsesPayload := func(req *responses.Request) payload {
+		if s, ok := req.Input.(string); ok {
+			if ans := scenarioAnswer(s); ans != "" {
+				return responsesText(ans)
+			}
+		}
 		switch {
 		case len(req.Tools) > 0:
 			closure := false
@@ -253,6 +329,13 @@ func apiMockHandler(t *testing.T) http.HandlerFunc {
 	}
 	msgCacheTurns := 0
 	messagesPayload := func(req *messages.Request) payload {
+		if len(req.Messages) > 0 {
+			if s, ok := req.Messages[0].Content.(string); ok {
+				if ans := scenarioAnswer(s); ans != "" {
+					return messagesText(ans)
+				}
+			}
+		}
 		switch {
 		case len(req.System) > 0 && len(req.Tools) > 0:
 			// cache session: system block + tools + growing history
@@ -1092,5 +1175,219 @@ func TestCacheFlagValidation(t *testing.T) {
 	code, out = runRoot(t, "--config", cfg, "cache", "--api-format", "responses")
 	if code != 2 || !strings.Contains(out, "has no cache test") {
 		t.Errorf("--api-format responses cache: code = %d, want 2 with 'has no cache test'\noutput:\n%s", code, out)
+	}
+}
+
+func TestLatencyScenarioShort(t *testing.T) {
+	server := httptest.NewServer(apiMockHandler(t))
+	defer server.Close()
+	cfg := writeConfig(t, t.TempDir(), server.URL)
+	outPath := filepath.Join(t.TempDir(), "scenario.json")
+
+	code, out := runRoot(t, "--config", cfg, "-o", outPath, "latency", "--scenario", "short", "--iterations", "2")
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0\noutput:\n%s", code, out)
+	}
+	for _, want := range []string{
+		"scenario=short  iterations=2  concurrency=1",
+		"Valid: TTFB 2/2  TTFT 2/2  Total 2/2",
+		"Slow: >5s 0/2 (all 2)",
+		"Assertion: 2/2",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output missing %q\noutput:\n%s", want, out)
+		}
+	}
+	data, err := os.ReadFile(outPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reports []runner.BenchmarkJSONReport
+	if err := json.Unmarshal(data, &reports); err != nil {
+		t.Fatalf("parse report: %v\n%s", err, data)
+	}
+	if len(reports) != 1 {
+		t.Fatalf("got %d reports, want 1", len(reports))
+	}
+	r := reports[0]
+	if r.Scenario != "short" || r.Prompt != "short" {
+		t.Errorf("scenario/prompt = %q/%q, want short/short", r.Scenario, r.Prompt)
+	}
+	if r.Iterations != 2 || r.Concurrency != 1 || r.TotalRequests != 2 {
+		t.Errorf("run params wrong: %+v", r)
+	}
+	if r.Assertion == nil || r.Assertion.Checked != 2 || r.Assertion.Passed != 2 {
+		t.Errorf("Assertion = %+v, want checked=2 passed=2", r.Assertion)
+	}
+	if r.Valid == nil || r.Valid.TTFB != 2 || r.Valid.TTFT != 2 || r.Valid.Total != 2 {
+		t.Errorf("Valid = %+v, want 2/2/2", r.Valid)
+	}
+	if r.Slow == nil {
+		t.Error("streamed scenario report missing slow")
+	}
+	if r.StartedAt == "" || r.FinishedAt == "" {
+		t.Error("report missing started_at/finished_at")
+	}
+	if len(r.Requests) != 2 {
+		t.Fatalf("Requests = %d, want 2", len(r.Requests))
+	}
+	for i, req := range r.Requests {
+		if req.AnswerOK == nil || !*req.AnswerOK {
+			t.Errorf("request[%d].answer_ok = %v, want true", i, req.AnswerOK)
+		}
+		if req.StartedAt == "" {
+			t.Errorf("request[%d] missing started_at", i)
+		}
+	}
+}
+
+func TestLatencyScenarioDefaults(t *testing.T) {
+	server := httptest.NewServer(apiMockHandler(t))
+	defer server.Close()
+	cfg := writeConfig(t, t.TempDir(), server.URL)
+
+	code, out := runRoot(t, "--config", cfg, "latency", "--scenario", "short")
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0\noutput:\n%s", code, out)
+	}
+	for _, want := range []string{
+		"scenario=short  iterations=20  concurrency=1",
+		"20 iters x 1 concurrency = 20 requests",
+		"Assertion: 20/20",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output missing %q\noutput:\n%s", want, out)
+		}
+	}
+}
+
+func TestLatencyScenarioAllFormats(t *testing.T) {
+	server := httptest.NewServer(apiMockHandler(t))
+	defer server.Close()
+	cfg := writeConfig(t, t.TempDir(), server.URL)
+	outPath := filepath.Join(t.TempDir(), "all.json")
+
+	code, out := runRoot(t, "--config", cfg, "-o", outPath, "latency",
+		"--scenario", "all", "--api-format", "all", "--iterations", "1")
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0\noutput:\n%s", code, out)
+	}
+	if got := strings.Count(out, "scenario="); got != 9 {
+		t.Errorf("scenario headers = %d, want 9\noutput:\n%s", got, out)
+	}
+	data, err := os.ReadFile(outPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reports []runner.BenchmarkJSONReport
+	if err := json.Unmarshal(data, &reports); err != nil {
+		t.Fatalf("parse report: %v\n%s", err, data)
+	}
+	want := []struct{ format, scenario string }{
+		{"chat", "short"}, {"chat", "long-input"}, {"chat", "long-output"},
+		{"responses", "short"}, {"responses", "long-input"}, {"responses", "long-output"},
+		{"messages", "short"}, {"messages", "long-input"}, {"messages", "long-output"},
+	}
+	if len(reports) != len(want) {
+		t.Fatalf("got %d reports, want %d", len(reports), len(want))
+	}
+	for i, w := range want {
+		r := reports[i]
+		if r.APIFormat != w.format || r.Scenario != w.scenario {
+			t.Errorf("reports[%d] = %s/%s, want %s/%s", i, r.APIFormat, r.Scenario, w.format, w.scenario)
+		}
+		if r.Assertion == nil || r.Assertion.Checked != 1 || r.Assertion.Passed != 1 {
+			t.Errorf("reports[%d] Assertion = %+v, want 1/1", i, r.Assertion)
+		}
+	}
+}
+
+// wrongAnswerHandler streams a wrong answer to every request.
+func wrongAnswerHandler(t *testing.T) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		sse(w, `{"choices":[{"delta":{"content":"wrong"}}]}`)
+		sse(w, `{"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}`)
+		sse(w, "[DONE]")
+	}
+}
+
+func TestLatencyScenarioAssertionFailure(t *testing.T) {
+	server := httptest.NewServer(wrongAnswerHandler(t))
+	defer server.Close()
+	cfg := writeConfig(t, t.TempDir(), server.URL)
+	outPath := filepath.Join(t.TempDir(), "wrong.json")
+
+	code, out := runRoot(t, "--config", cfg, "-o", outPath, "latency", "--scenario", "short", "--iterations", "2")
+	if code != 1 {
+		t.Fatalf("exit code = %d, want 1\noutput:\n%s", code, out)
+	}
+	if !strings.Contains(out, "Assertion: 0/2") {
+		t.Errorf("output missing Assertion: 0/2\noutput:\n%s", out)
+	}
+	data, err := os.ReadFile(outPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reports []runner.BenchmarkJSONReport
+	if err := json.Unmarshal(data, &reports); err != nil {
+		t.Fatalf("parse report: %v\n%s", err, data)
+	}
+	r := reports[0]
+	if r.Failed != 0 {
+		t.Errorf("Failed = %d, want 0 (transport succeeded)", r.Failed)
+	}
+	if r.Assertion == nil || r.Assertion.Checked != 2 || r.Assertion.Passed != 0 {
+		t.Errorf("Assertion = %+v, want checked=2 passed=0", r.Assertion)
+	}
+	for i, req := range r.Requests {
+		if req.AnswerOK == nil || *req.AnswerOK {
+			t.Errorf("request[%d].answer_ok = %v, want false", i, req.AnswerOK)
+		}
+	}
+}
+
+func TestLatencyScenarioValidation(t *testing.T) {
+	cfg := writeConfig(t, t.TempDir(), "http://mock.invalid")
+	code, out := runRoot(t, "--config", cfg, "latency", "--scenario", "nope")
+	if code != 2 || !strings.Contains(out, "unknown --scenario") {
+		t.Errorf("unknown scenario: code = %d, out = %q", code, out)
+	}
+	code, out = runRoot(t, "--config", cfg, "latency", "--scenario", "short", "--input-tokens", "10")
+	if code != 2 || !strings.Contains(out, "--scenario cannot be combined with --input-tokens or --prompt-salt") {
+		t.Errorf("input-tokens conflict: code = %d, out = %q", code, out)
+	}
+	code, out = runRoot(t, "--config", cfg, "latency", "--scenario", "short", "--rps", "5", "--duration", "1s")
+	if code != 2 || !strings.Contains(out, "--scenario cannot be combined with --rps/--duration") {
+		t.Errorf("rate conflict: code = %d, out = %q", code, out)
+	}
+}
+
+func TestLatencyScenarioNoStream(t *testing.T) {
+	server := httptest.NewServer(apiMockHandler(t))
+	defer server.Close()
+	cfg := writeConfig(t, t.TempDir(), server.URL)
+
+	code, out := runRoot(t, "--config", cfg, "--no-stream", "latency", "--scenario", "short", "--iterations", "1")
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0\noutput:\n%s", code, out)
+	}
+	if !strings.Contains(out, "Assertion: 1/1") || !strings.Contains(out, "Valid: Total 1/1") {
+		t.Errorf("non-stream scenario output missing assertion/valid\noutput:\n%s", out)
+	}
+	if strings.Contains(out, "TTFB:") || strings.Contains(out, "Slow:") {
+		t.Errorf("non-stream scenario output must omit TTFB/Slow\noutput:\n%s", out)
+	}
+}
+
+func TestBenchmarkTimeoutScales(t *testing.T) {
+	if got := benchmarkTimeout(0); got != 10*time.Minute {
+		t.Errorf("timeout(0) = %v, want 10m", got)
+	}
+	if got := benchmarkTimeout(5); got != 10*time.Minute {
+		t.Errorf("timeout(5) = %v, want 10m floor", got)
+	}
+	if got := benchmarkTimeout(10); got != 20*time.Minute {
+		t.Errorf("timeout(10) = %v, want 20m", got)
 	}
 }

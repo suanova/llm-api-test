@@ -16,6 +16,7 @@ type BenchmarkReport struct {
 	CaseID                  string
 	Mode                    string // latency | throughput
 	Prompt                  string // pong | long | filler
+	Scenario                string // latency scenario name; empty for non-scenario runs
 	Iterations              int
 	Concurrency             int
 	TotalRequests           int
