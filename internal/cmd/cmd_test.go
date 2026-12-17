@@ -155,6 +155,19 @@ func apiMockHandler(t *testing.T) http.HandlerFunc {
 		json   string
 	}
 
+	probeCounts := map[string]bool{}
+	probeCached := func(prompt string) (cached, write int, ok bool) {
+		if !strings.Contains(prompt, "Return exactly CACHE_OK.") {
+			return 0, 0, false
+		}
+		prefix := strings.SplitN(prompt, "\n", 2)[0]
+		if probeCounts[prefix] {
+			return 1000, 0, true
+		}
+		probeCounts[prefix] = true
+		return 0, 500, true
+	}
+
 	chatText := func(text string) payload {
 		ev, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"delta": map[string]any{"content": text}}}})
 		js, _ := json.Marshal(map[string]any{
@@ -200,6 +213,19 @@ func apiMockHandler(t *testing.T) http.HandlerFunc {
 
 	chatCacheTurns := 0
 	chatPayload := func(req *chat.Request) payload {
+		if len(req.Messages) > 0 {
+			if cached, _, ok := probeCached(req.Messages[0].Content); ok {
+				ev, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"delta": map[string]any{"content": "CACHE_OK"}}}})
+				usage, _ := json.Marshal(map[string]any{
+					"prompt_tokens": 2000 + cached, "completion_tokens": 5,
+					"prompt_tokens_details": map[string]any{"cached_tokens": cached},
+				})
+				return payload{
+					events: []string{string(ev), `{"choices":[],"usage":` + string(usage) + `}`, "[DONE]"},
+					json:   `{"choices":[{"message":{"content":"CACHE_OK"}}],"usage":` + string(usage) + `}`,
+				}
+			}
+		}
 		if len(req.Messages) > 0 {
 			if ans := scenarioAnswer(req.Messages[0].Content); ans != "" {
 				return chatText(ans)
@@ -266,6 +292,21 @@ func apiMockHandler(t *testing.T) http.HandlerFunc {
 	}
 	responsesCacheTurns := 0
 	responsesPayload := func(req *responses.Request) payload {
+		if s, ok := req.Input.(string); ok {
+			if cached, _, ok := probeCached(s); ok {
+				ev, _ := json.Marshal(map[string]any{"type": "response.output_text.delta", "delta": "CACHE_OK"})
+				usage := map[string]any{"input_tokens": 2000 + cached, "output_tokens": 5,
+					"input_tokens_details": map[string]any{"cached_tokens": cached}}
+				comp, _ := json.Marshal(map[string]any{"type": "response.completed", "response": map[string]any{
+					"status": "completed", "usage": usage,
+				}})
+				js, _ := json.Marshal(map[string]any{
+					"output": []any{map[string]any{"type": "message", "content": []any{map[string]any{"type": "output_text", "text": "CACHE_OK"}}}},
+					"status": "completed", "usage": usage,
+				})
+				return payload{events: []string{string(ev), string(comp), "[DONE]"}, json: string(js)}
+			}
+		}
 		if s, ok := req.Input.(string); ok {
 			if ans := scenarioAnswer(s); ans != "" {
 				return responsesText(ans)
@@ -336,6 +377,27 @@ func apiMockHandler(t *testing.T) http.HandlerFunc {
 	}
 	msgCacheTurns := 0
 	messagesPayload := func(req *messages.Request) payload {
+		if len(req.Messages) > 0 {
+			if s, ok := req.Messages[0].Content.(string); ok {
+				if cached, write, ok := probeCached(s); ok {
+					usage := map[string]any{"input_tokens": 1000, "cache_creation_input_tokens": write, "cache_read_input_tokens": cached}
+					start, _ := json.Marshal(map[string]any{"type": "message_start", "message": map[string]any{"usage": usage}})
+					delta, _ := json.Marshal(map[string]any{"type": "content_block_delta", "index": 0, "delta": map[string]any{"type": "text_delta", "text": "CACHE_OK"}})
+					done, _ := json.Marshal(map[string]any{"type": "message_delta", "delta": map[string]any{"stop_reason": "end_turn"}, "usage": map[string]any{"output_tokens": 5}})
+					js, _ := json.Marshal(map[string]any{"content": []any{map[string]any{"type": "text", "text": "CACHE_OK"}},
+						"stop_reason": "end_turn", "usage": map[string]any{"input_tokens": 1000, "output_tokens": 5,
+							"cache_creation_input_tokens": write, "cache_read_input_tokens": cached}})
+					return payload{events: []string{
+						string(start),
+						`{"type":"content_block_start","content_block":{"type":"text","text":""}}`,
+						string(delta),
+						`{"type":"content_block_stop"}`,
+						string(done),
+						`{"type":"message_stop"}`,
+					}, json: string(js)}
+				}
+			}
+		}
 		if len(req.Messages) > 0 {
 			if s, ok := req.Messages[0].Content.(string); ok {
 				if ans := scenarioAnswer(s); ans != "" {
@@ -1539,5 +1601,255 @@ func TestBenchmarkCommandTimeout(t *testing.T) {
 	}
 	if got := benchmarkCommandTimeout(1, 1, 0, 10, 5); got != 50*120*time.Second {
 		t.Errorf("default latency timeout = %v, want 100m", got)
+	}
+}
+
+func TestCacheDesignValidation(t *testing.T) {
+	cfg := writeConfig(t, t.TempDir(), "http://mock.invalid")
+	tests := []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"unknown design", []string{"cache", "--design", "nope"}, "unknown --design"},
+		{"session no-stream", []string{"--no-stream", "cache"}, "--no-stream does not apply to cache: sessions are always non-streamed"},
+		{"groups no-stream", []string{"--no-stream", "cache", "--design", "groups"}, "--no-stream does not apply to cache --design groups"},
+		{"session groups flag", []string{"cache", "--groups", "2"}, "--groups applies only to --design groups"},
+		{"session wait flag", []string{"cache", "--cache-wait", "1s"}, "--cache-wait applies only to --design groups"},
+		{"groups turns flag", []string{"cache", "--design", "groups", "--turns", "3"}, "--turns applies only to --design session"},
+		{"groups range", []string{"cache", "--design", "groups", "--groups", "0"}, "groups must be between"},
+		{"groups max", []string{"cache", "--design", "groups", "--groups", "51"}, "groups must be between"},
+		{"wait negative", []string{"cache", "--design", "groups", "--cache-wait", "-1s"}, "cache-wait must be >= 0"},
+		{"messages contract", []string{"cache", "--messages-total-input", "nope"}, "unknown --messages-total-input"},
+	}
+	for _, tc := range tests {
+		args := append([]string{"--config", cfg}, tc.args...)
+		code, out := runRoot(t, args...)
+		if code != 2 || !strings.Contains(out, tc.want) {
+			t.Errorf("%s: code = %d, want 2 containing %q\noutput:\n%s", tc.name, code, tc.want, out)
+		}
+	}
+}
+
+func TestCacheGroupsRun(t *testing.T) {
+	server := httptest.NewServer(apiMockHandler(t))
+	defer server.Close()
+	cfg := writeConfig(t, t.TempDir(), server.URL)
+	outPath := filepath.Join(t.TempDir(), "groups.json")
+
+	code, out := runRoot(t, "--config", cfg, "-o", outPath, "cache", "--design", "groups",
+		"--groups", "2", "--cache-wait", "0s")
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0\noutput:\n%s", code, out)
+	}
+	for _, want := range []string{
+		"design=groups  groups=2  cache_wait=0s",
+		"chat:cache-groups", "8 requests",
+		"Warm-vs-cold TTFT: median", "Cold pollution: 0",
+		"Assertion: 8/8", "Verdict: cache observed", "Failed: 0/8",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output missing %q\noutput:\n%s", want, out)
+		}
+	}
+	data, err := os.ReadFile(outPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reports []runner.CacheGroupsJSONReport
+	if err := json.Unmarshal(data, &reports); err != nil {
+		t.Fatalf("parse report: %v\n%s", err, data)
+	}
+	if len(reports) != 1 {
+		t.Fatalf("got %d reports, want 1", len(reports))
+	}
+	r := reports[0]
+	if r.Design != "groups" || r.Groups != 2 || len(r.Phases) != 4 || len(r.Probes) != 8 {
+		t.Errorf("report metadata wrong: %+v", r)
+	}
+	if r.PairedGroups != 2 || r.WarmMinusColdTTFTMS == nil {
+		t.Errorf("paired/median = %d/%v, want 2 and a median", r.PairedGroups, r.WarmMinusColdTTFTMS)
+	}
+	if r.Assertion == nil || r.Assertion.Checked != 8 || r.Assertion.Passed != 8 {
+		t.Errorf("Assertion = %+v, want 8/8", r.Assertion)
+	}
+	warm1 := r.Phases[1]
+	if warm1.Phase != "warm1" || warm1.HitFieldObserved != 2 || warm1.HitRequests != 2 || warm1.TokenCoverage == nil {
+		t.Errorf("warm1 phase = %+v, want 2 observed hits and coverage", warm1)
+	}
+	if r.Phases[2].HitRequests != 0 {
+		t.Errorf("cold hits = %d, want 0", r.Phases[2].HitRequests)
+	}
+}
+
+func TestCacheGroupsAllFormats(t *testing.T) {
+	server := httptest.NewServer(apiMockHandler(t))
+	defer server.Close()
+	cfg := writeConfig(t, t.TempDir(), server.URL)
+	outPath := filepath.Join(t.TempDir(), "groups-all.json")
+
+	code, out := runRoot(t, "--config", cfg, "-o", outPath, "cache", "--design", "groups",
+		"--api-format", "all", "--groups", "1", "--cache-wait", "0s")
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0\noutput:\n%s", code, out)
+	}
+	for _, id := range []string{"chat:cache-groups", "responses:cache-groups", "messages:cache-groups"} {
+		if !strings.Contains(out, id) {
+			t.Errorf("output missing %q\noutput:\n%s", id, out)
+		}
+	}
+	data, err := os.ReadFile(outPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reports []runner.CacheGroupsJSONReport
+	if err := json.Unmarshal(data, &reports); err != nil {
+		t.Fatalf("parse report: %v\n%s", err, data)
+	}
+	if len(reports) != 3 {
+		t.Fatalf("got %d reports, want 3", len(reports))
+	}
+	for _, r := range reports {
+		if len(r.Probes) != 4 || r.Verdict != "cache observed" {
+			t.Errorf("report %s probes/verdict = %d/%q", r.APIFormat, len(r.Probes), r.Verdict)
+		}
+		if r.APIFormat == "messages" {
+			if r.TotalInputContract != "unconfirmed" {
+				t.Errorf("messages contract = %q, want unconfirmed", r.TotalInputContract)
+			}
+			if r.Phases[1].TokenCoverage != nil {
+				t.Errorf("messages warm1 coverage = %v, want nil for unconfirmed", r.Phases[1].TokenCoverage)
+			}
+		}
+	}
+}
+
+func TestCacheGroupsAssertionFailure(t *testing.T) {
+	server := httptest.NewServer(wrongAnswerHandler(t))
+	defer server.Close()
+	cfg := writeConfig(t, t.TempDir(), server.URL)
+	outPath := filepath.Join(t.TempDir(), "wrong-groups.json")
+
+	code, out := runRoot(t, "--config", cfg, "-o", outPath, "cache", "--design", "groups",
+		"--groups", "1", "--cache-wait", "0s")
+	if code != 1 {
+		t.Fatalf("exit code = %d, want 1\noutput:\n%s", code, out)
+	}
+	if !strings.Contains(out, "Assertion: 0/4") {
+		t.Errorf("output missing Assertion: 0/4\noutput:\n%s", out)
+	}
+	data, err := os.ReadFile(outPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reports []runner.CacheGroupsJSONReport
+	if err := json.Unmarshal(data, &reports); err != nil {
+		t.Fatalf("parse report: %v\n%s", err, data)
+	}
+	r := reports[0]
+	if r.Failed != 0 || r.Assertion == nil || r.Assertion.Checked != 4 || r.Assertion.Passed != 0 {
+		t.Errorf("failed/assertion = %d/%+v, want 0/checked=4 passed=0", r.Failed, r.Assertion)
+	}
+}
+
+func TestCacheGroupsProbeFailureContinues(t *testing.T) {
+	calls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		w.WriteHeader(http.StatusInternalServerError)
+		io.WriteString(w, `{"error":"boom"}`)
+	}))
+	defer server.Close()
+	cfg := writeConfig(t, t.TempDir(), server.URL)
+	outPath := filepath.Join(t.TempDir(), "fail-groups.json")
+
+	code, out := runRoot(t, "--config", cfg, "-o", outPath, "cache", "--design", "groups",
+		"--groups", "1", "--cache-wait", "0s")
+	if code != 1 {
+		t.Fatalf("exit code = %d, want 1\noutput:\n%s", code, out)
+	}
+	if calls != 4 {
+		t.Errorf("server calls = %d, want 4 (failed probes continue)", calls)
+	}
+	if !strings.Contains(out, "Failed: 4/4") {
+		t.Errorf("output missing Failed: 4/4\noutput:\n%s", out)
+	}
+	data, err := os.ReadFile(outPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reports []runner.CacheGroupsJSONReport
+	if err := json.Unmarshal(data, &reports); err != nil {
+		t.Fatalf("parse report: %v\n%s", err, data)
+	}
+	if reports[0].Failed != 4 || len(reports[0].Probes) != 4 {
+		t.Errorf("failed/probes = %d/%d, want 4/4", reports[0].Failed, len(reports[0].Probes))
+	}
+}
+
+func TestCacheSessionMessagesContract(t *testing.T) {
+	server := httptest.NewServer(apiMockHandler(t))
+	defer server.Close()
+	cfg := writeConfig(t, t.TempDir(), server.URL)
+	outDefault := filepath.Join(t.TempDir(), "messages-default.json")
+	outExclusive := filepath.Join(t.TempDir(), "messages-exclusive.json")
+
+	code, out := runRoot(t, "--config", cfg, "-o", outDefault, "cache",
+		"--api-format", "messages", "--turns", "3")
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0\noutput:\n%s", code, out)
+	}
+	for _, want := range []string{
+		"Total input contract: unconfirmed",
+		"Token coverage: n/a (messages total_input unconfirmed; pass --messages-total-input exclusive|inclusive)",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("default output missing %q\noutput:\n%s", want, out)
+		}
+	}
+	data, err := os.ReadFile(outDefault)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var defReports []runner.CacheJSONReport
+	if err := json.Unmarshal(data, &defReports); err != nil {
+		t.Fatalf("parse default report: %v\n%s", err, data)
+	}
+	if defReports[0].TotalInputContract != "unconfirmed" || defReports[0].SessionHitRate != nil {
+		t.Errorf("default report contract/rate = %q/%v", defReports[0].TotalInputContract, defReports[0].SessionHitRate)
+	}
+
+	code, out = runRoot(t, "--config", cfg, "-o", outExclusive, "cache",
+		"--api-format", "messages", "--turns", "3", "--messages-total-input", "exclusive")
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0\noutput:\n%s", code, out)
+	}
+	if !strings.Contains(out, "Total input contract: exclusive") {
+		t.Errorf("exclusive output missing contract line\noutput:\n%s", out)
+	}
+	data, err = os.ReadFile(outExclusive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var exReports []runner.CacheJSONReport
+	if err := json.Unmarshal(data, &exReports); err != nil {
+		t.Fatalf("parse exclusive report: %v\n%s", err, data)
+	}
+	if exReports[0].TotalInputContract != "exclusive" || exReports[0].SessionHitRate == nil {
+		t.Errorf("exclusive report contract/rate = %q/%v, want exclusive with a rate", exReports[0].TotalInputContract, exReports[0].SessionHitRate)
+	}
+}
+
+func TestCacheTimeoutScales(t *testing.T) {
+	if got := cacheTimeout("session", 1, 1, 8, 8, 3*time.Second); got != 8*120*time.Second {
+		t.Errorf("session timeout = %v, want 16m", got)
+	}
+	if got := cacheTimeout("session", 1, 1, 1, 8, 0); got != 10*time.Minute {
+		t.Errorf("session floor = %v, want 10m", got)
+	}
+	// 3 formats x 1 model x 2 groups x 4 probes = 24 requests + 6 waits.
+	want := 24*120*time.Second + 6*3*time.Second
+	if got := cacheTimeout("groups", 3, 1, 8, 2, 3*time.Second); got != want {
+		t.Errorf("groups timeout = %v, want %v", got, want)
 	}
 }
