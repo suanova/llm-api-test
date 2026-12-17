@@ -114,7 +114,9 @@ func FormatIntSummary(s IntSummary) string {
 }
 
 // aggregate computes summaries from per-request metrics. Failed requests
-// count toward Failed and are excluded from the summaries.
+// count toward Failed; any timings they already observed are kept in the
+// timing summaries and valid counts, while token/throughput aggregates stay
+// success-only.
 func aggregate(metrics []registry.Metrics) BenchmarkReport {
 	r := BenchmarkReport{TotalRequests: len(metrics)}
 	var ttfb, ttft, total, tpot []time.Duration
@@ -122,6 +124,35 @@ func aggregate(metrics []registry.Metrics) BenchmarkReport {
 	var completion, prompt []int
 	successes := 0
 	for _, m := range metrics {
+		if m.TTFB > 0 {
+			ttfb = append(ttfb, m.TTFB)
+			r.ValidTTFB++
+		}
+		if m.TTFT > 0 {
+			ttft = append(ttft, m.TTFT)
+			r.ValidTTFT++
+			switch {
+			case m.TTFT > 20*time.Second:
+				r.SlowTTFT5s++
+				r.SlowTTFT10s++
+				r.SlowTTFT20s++
+			case m.TTFT > 10*time.Second:
+				r.SlowTTFT5s++
+				r.SlowTTFT10s++
+			case m.TTFT > 5*time.Second:
+				r.SlowTTFT5s++
+			}
+		}
+		if m.Total > 0 {
+			total = append(total, m.Total)
+			r.ValidTotal++
+		}
+		if m.Asserted {
+			r.AssertionChecked++
+			if m.AssertOK {
+				r.AssertionPassed++
+			}
+		}
 		if m.Err != nil {
 			r.Failed++
 			r.Errors = append(r.Errors, m.Err.Error())
@@ -130,15 +161,6 @@ func aggregate(metrics []registry.Metrics) BenchmarkReport {
 			continue
 		}
 		successes++
-		if m.TTFB > 0 {
-			ttfb = append(ttfb, m.TTFB)
-		}
-		if m.TTFT > 0 {
-			ttft = append(ttft, m.TTFT)
-		}
-		if m.Total > 0 {
-			total = append(total, m.Total)
-		}
 		tpot = append(tpot, m.TPOTs...)
 		if t := m.Total - m.TTFB; t > 0 && m.CompletionTokens > 0 {
 			tps = append(tps, float64(m.CompletionTokens)/t.Seconds())

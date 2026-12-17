@@ -265,3 +265,69 @@ func (fakeBenchmarkCase) Run(ctx context.Context, model, prompt string) *registr
 		Chunks:           5,
 	}
 }
+
+// Failed samples keep the timings they already observed and stay visible in
+// the valid counts; token/throughput aggregates remain success-only.
+func TestAggregateKeepsFailedTimings(t *testing.T) {
+	ms := []registry.Metrics{
+		{TTFB: 10 * time.Millisecond, TTFT: 20 * time.Millisecond, Total: 100 * time.Millisecond,
+			CompletionTokens: 5, PromptTokens: 10, ContentBytes: 3, Chunks: 2},
+		{Err: errBoom, TTFB: 15 * time.Millisecond, TTFT: 30 * time.Millisecond, Total: 200 * time.Millisecond,
+			CompletionTokens: 99, PromptTokens: 999, ContentBytes: 50, Chunks: 9, Asserted: true},
+	}
+	r := aggregate(ms)
+	if r.TotalRequests != 2 || r.Failed != 1 {
+		t.Errorf("TotalRequests/Failed = %d/%d, want 2/1", r.TotalRequests, r.Failed)
+	}
+	if r.ValidTTFB != 2 || r.ValidTTFT != 2 || r.ValidTotal != 2 {
+		t.Errorf("valid counts = %d/%d/%d, want 2/2/2", r.ValidTTFB, r.ValidTTFT, r.ValidTotal)
+	}
+	if r.TTFB.P50 != 15*time.Millisecond || r.TTFB.Min != 10*time.Millisecond || r.TTFB.Max != 15*time.Millisecond {
+		t.Errorf("TTFB summary = %+v, want min=10ms p50=15ms max=15ms", r.TTFB)
+	}
+	if r.TTFT.P50 != 30*time.Millisecond || r.TTFT.Min != 20*time.Millisecond || r.TTFT.Max != 30*time.Millisecond {
+		t.Errorf("TTFT summary = %+v, want min=20ms p50=30ms max=30ms", r.TTFT)
+	}
+	if r.Total.P50 != 200*time.Millisecond || r.Total.Min != 100*time.Millisecond || r.Total.Max != 200*time.Millisecond {
+		t.Errorf("Total summary = %+v, want min=100ms p50=200ms max=200ms", r.Total)
+	}
+	if r.AvgContentBytes != 3 || r.AvgChunks != 2 {
+		t.Errorf("AvgContentBytes/AvgChunks = %d/%d, want 3/2 (success only)", r.AvgContentBytes, r.AvgChunks)
+	}
+	if r.Tokens.Completion.P50 != 5 || r.InputTokens != 10 {
+		t.Errorf("token aggregates = completion %d input %d, want success-only 5/10", r.Tokens.Completion.P50, r.InputTokens)
+	}
+	if r.AssertionChecked != 1 || r.AssertionPassed != 0 {
+		t.Errorf("assertion = %d/%d, want checked=1 passed=0", r.AssertionChecked, r.AssertionPassed)
+	}
+}
+
+func TestAggregateSlowTTFT(t *testing.T) {
+	ms := []registry.Metrics{
+		{Total: time.Second, TTFT: 5 * time.Second},
+		{Total: time.Second, TTFT: 5*time.Second + time.Millisecond},
+		{Total: time.Second, TTFT: 10 * time.Second},
+		{Total: time.Second, TTFT: 10*time.Second + time.Millisecond},
+		{Total: time.Second, TTFT: 20 * time.Second, Err: errBoom},
+		{Total: time.Second, TTFT: 20*time.Second + time.Millisecond},
+	}
+	r := aggregate(ms)
+	if r.ValidTTFT != 6 {
+		t.Errorf("ValidTTFT = %d, want 6 (failed sample included)", r.ValidTTFT)
+	}
+	if r.SlowTTFT5s != 5 || r.SlowTTFT10s != 3 || r.SlowTTFT20s != 1 {
+		t.Errorf("slow counts 5/10/20 = %d/%d/%d, want 5/3/1", r.SlowTTFT5s, r.SlowTTFT10s, r.SlowTTFT20s)
+	}
+}
+
+func TestAggregateAssertionCounts(t *testing.T) {
+	ms := []registry.Metrics{
+		{Asserted: true, AssertOK: true},
+		{Asserted: true, AssertOK: false, Err: errBoom},
+		{},
+	}
+	r := aggregate(ms)
+	if r.AssertionChecked != 2 || r.AssertionPassed != 1 {
+		t.Errorf("assertion checked/passed = %d/%d, want 2/1", r.AssertionChecked, r.AssertionPassed)
+	}
+}

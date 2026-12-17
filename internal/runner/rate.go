@@ -164,5 +164,6 @@ issue:
 		r.TokensPerSec = float64(sum) / elapsed.Seconds()
 		r.InputTokensPerSec = float64(r.InputTokens) / elapsed.Seconds()
 	}
+	r.Started, r.Finished = start, time.Now()
 	return r
 }

@@ -157,3 +157,31 @@ func (c *promptRecordingCase) distinct() int {
 	}
 	return len(seen)
 }
+
+func TestFormatBenchmarkReportValidSlowAssertion(t *testing.T) {
+	r := BenchmarkReport{
+		CaseID: "chat:benchmark", Mode: "latency", Stream: true, TotalRequests: 20,
+		ValidTTFB: 19, ValidTTFT: 20, ValidTotal: 20,
+		SlowTTFT5s: 1, SlowTTFT10s: 0, SlowTTFT20s: 0,
+		AssertionChecked: 20, AssertionPassed: 19,
+	}
+	out := FormatBenchmarkReport(r)
+	for _, want := range []string{
+		"Valid: TTFB 19/20  TTFT 20/20  Total 20/20",
+		"Slow: >5s 1/20 (all 20)  >10s 0/20 (all 20)  >20s 0/20 (all 20)",
+		"Assertion: 19/20",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("report missing %q:\n%s", want, out)
+		}
+	}
+
+	plain := BenchmarkReport{CaseID: "chat:benchmark", Mode: "latency", Stream: false, TotalRequests: 4, ValidTotal: 4}
+	out = FormatBenchmarkReport(plain)
+	if !strings.Contains(out, "Valid: Total 4/4") {
+		t.Errorf("non-stream report missing Valid line:\n%s", out)
+	}
+	if strings.Contains(out, "Slow:") || strings.Contains(out, "Assertion:") {
+		t.Errorf("non-stream report must omit Slow/Assertion:\n%s", out)
+	}
+}
