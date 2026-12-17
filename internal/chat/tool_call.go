@@ -13,8 +13,9 @@ type ToolCallCase struct {
 	client *Client
 }
 
-func (c *ToolCallCase) ID() string   { return "chat:tool-call" }
-func (c *ToolCallCase) Name() string { return "tool-call" }
+func (c *ToolCallCase) ID() string                    { return "chat:tool-call" }
+func (c *ToolCallCase) Intent() registry.CompatIntent { return registry.IntentPositive }
+func (c *ToolCallCase) Name() string                  { return "tool-call" }
 func (c *ToolCallCase) Desc() string {
 	return "POST /v1/chat/completions supports custom function tools (tool_calls output)"
 }

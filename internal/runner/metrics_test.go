@@ -140,8 +140,8 @@ func TestAggregateKeepsSamples(t *testing.T) {
 func TestRunCompatGating(t *testing.T) {
 	run := 0
 	cases := []registry.CompatCase{
-		&fakeCase{id: "f:basic", name: "basic", res: &registry.CompatResult{Pass: false, Detail: "boom"}, run: &run},
-		&fakeCase{id: "f:seed", name: "seed", res: &registry.CompatResult{Pass: true}, run: &run},
+		&fakeCase{id: "f:basic", name: "basic", res: &registry.CompatResult{Verdict: registry.VerdictFail, Detail: "boom"}, run: &run},
+		&fakeCase{id: "f:seed", name: "seed", res: &registry.CompatResult{Verdict: registry.VerdictPass}, run: &run},
 	}
 	results := RunCompat(context.Background(), cases, "m", nil)
 	if len(results) != 2 {
@@ -150,8 +150,8 @@ func TestRunCompatGating(t *testing.T) {
 	if run != 1 {
 		t.Errorf("cases executed %d times, want 1 (seed must be skipped)", run)
 	}
-	if results[1].Result.Pass || results[1].Result.Detail != "skipped: basic failed" {
-		t.Errorf("skipped result = %+v, want fail with 'skipped: basic failed'", results[1].Result)
+	if results[1].Result.Verdict != registry.VerdictNotRun || results[1].Result.Detail != "skipped: basic failed" {
+		t.Errorf("skipped result = %+v, want NOT_RUN with 'skipped: basic failed'", results[1].Result)
 	}
 	if !AnyFailed(results) {
 		t.Error("AnyFailed = false, want true")
@@ -161,8 +161,8 @@ func TestRunCompatGating(t *testing.T) {
 func TestRunCompatAllPass(t *testing.T) {
 	run := 0
 	cases := []registry.CompatCase{
-		&fakeCase{id: "f:basic", name: "basic", res: &registry.CompatResult{Pass: true}, run: &run},
-		&fakeCase{id: "f:seed", name: "seed", res: &registry.CompatResult{Pass: true}, run: &run},
+		&fakeCase{id: "f:basic", name: "basic", res: &registry.CompatResult{Verdict: registry.VerdictPass}, run: &run},
+		&fakeCase{id: "f:seed", name: "seed", res: &registry.CompatResult{Verdict: registry.VerdictPass}, run: &run},
 	}
 	results := RunCompat(context.Background(), cases, "m", nil)
 	if run != 2 {
@@ -170,6 +170,21 @@ func TestRunCompatAllPass(t *testing.T) {
 	}
 	if AnyFailed(results) {
 		t.Error("AnyFailed = true, want false")
+	}
+}
+
+func TestRunCompatInconclusiveIsNotPass(t *testing.T) {
+	run := 0
+	cases := []registry.CompatCase{
+		&fakeCase{id: "f:basic", name: "basic", res: &registry.CompatResult{Verdict: registry.VerdictPass}, run: &run},
+		&fakeCase{id: "f:seed", name: "seed", res: &registry.CompatResult{Verdict: registry.VerdictInconclusive}, run: &run},
+	}
+	results := RunCompat(context.Background(), cases, "m", nil)
+	if run != 2 {
+		t.Errorf("cases executed %d times, want 2", run)
+	}
+	if !AnyFailed(results) {
+		t.Error("AnyFailed = false, want true (INCONCLUSIVE is not a pass)")
 	}
 }
 
@@ -206,6 +221,8 @@ type fakeCase struct {
 func (f *fakeCase) ID() string   { return f.id }
 func (f *fakeCase) Name() string { return f.name }
 func (f *fakeCase) Desc() string { return "fake" }
+
+func (f *fakeCase) Intent() registry.CompatIntent { return registry.IntentPositive }
 
 func (f *fakeCase) Run(ctx context.Context, model string) *registry.CompatResult {
 	*f.run++

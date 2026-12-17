@@ -13,9 +13,10 @@ type BasicCase struct {
 	client *Client
 }
 
-func (c *BasicCase) ID() string   { return "chat:basic" }
-func (c *BasicCase) Name() string { return "basic" }
-func (c *BasicCase) Desc() string { return "POST /v1/chat/completions returns an assistant message" }
+func (c *BasicCase) ID() string                    { return "chat:basic" }
+func (c *BasicCase) Intent() registry.CompatIntent { return registry.IntentPositive }
+func (c *BasicCase) Name() string                  { return "basic" }
+func (c *BasicCase) Desc() string                  { return "POST /v1/chat/completions returns an assistant message" }
 
 func (c *BasicCase) Run(ctx context.Context, model string) *registry.CompatResult {
 	req := &Request{

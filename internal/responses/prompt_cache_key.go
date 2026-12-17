@@ -12,9 +12,10 @@ type PromptCacheKeyCase struct {
 	client *Client
 }
 
-func (c *PromptCacheKeyCase) ID() string   { return "responses:prompt_cache_key" }
-func (c *PromptCacheKeyCase) Name() string { return "prompt_cache_key" }
-func (c *PromptCacheKeyCase) Desc() string { return "POST /responses accepts `prompt_cache_key`" }
+func (c *PromptCacheKeyCase) ID() string                    { return "responses:prompt_cache_key" }
+func (c *PromptCacheKeyCase) Name() string                  { return "prompt_cache_key" }
+func (c *PromptCacheKeyCase) Intent() registry.CompatIntent { return registry.IntentPositive }
+func (c *PromptCacheKeyCase) Desc() string                  { return "POST /responses accepts `prompt_cache_key`" }
 
 func (c *PromptCacheKeyCase) Run(ctx context.Context, model string) *registry.CompatResult {
 	req := &Request{

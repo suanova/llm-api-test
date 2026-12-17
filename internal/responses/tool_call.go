@@ -13,8 +13,9 @@ type ToolCallCase struct {
 	client *Client
 }
 
-func (c *ToolCallCase) ID() string   { return "responses:tool-call" }
-func (c *ToolCallCase) Name() string { return "tool-call" }
+func (c *ToolCallCase) ID() string                    { return "responses:tool-call" }
+func (c *ToolCallCase) Name() string                  { return "tool-call" }
+func (c *ToolCallCase) Intent() registry.CompatIntent { return registry.IntentPositive }
 func (c *ToolCallCase) Desc() string {
 	return "POST /responses supports custom function tools (function_call output)"
 }

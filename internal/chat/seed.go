@@ -12,9 +12,10 @@ type SeedCase struct {
 	client *Client
 }
 
-func (c *SeedCase) ID() string   { return "chat:seed" }
-func (c *SeedCase) Name() string { return "seed" }
-func (c *SeedCase) Desc() string { return "POST /v1/chat/completions accepts `seed`" }
+func (c *SeedCase) ID() string                    { return "chat:seed" }
+func (c *SeedCase) Intent() registry.CompatIntent { return registry.IntentPositive }
+func (c *SeedCase) Name() string                  { return "seed" }
+func (c *SeedCase) Desc() string                  { return "POST /v1/chat/completions accepts `seed`" }
 
 func (c *SeedCase) Run(ctx context.Context, model string) *registry.CompatResult {
 	seed := 42

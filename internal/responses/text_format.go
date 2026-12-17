@@ -14,8 +14,9 @@ type TextFormatCase struct {
 	client *Client
 }
 
-func (c *TextFormatCase) ID() string   { return "responses:text.format" }
-func (c *TextFormatCase) Name() string { return "text.format" }
+func (c *TextFormatCase) ID() string                    { return "responses:text.format" }
+func (c *TextFormatCase) Name() string                  { return "text.format" }
+func (c *TextFormatCase) Intent() registry.CompatIntent { return registry.IntentPositive }
 func (c *TextFormatCase) Desc() string {
 	return "POST /responses accepts `text.format` (json_schema) and returns schema-conformant JSON"
 }

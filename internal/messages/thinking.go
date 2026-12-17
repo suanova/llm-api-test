@@ -12,8 +12,9 @@ type ThinkingCase struct {
 	client *Client
 }
 
-func (c *ThinkingCase) ID() string   { return "messages:thinking" }
-func (c *ThinkingCase) Name() string { return "thinking" }
+func (c *ThinkingCase) ID() string                    { return "messages:thinking" }
+func (c *ThinkingCase) Name() string                  { return "thinking" }
+func (c *ThinkingCase) Intent() registry.CompatIntent { return registry.IntentPositive }
 func (c *ThinkingCase) Desc() string {
 	return "POST /v1/messages accepts `thinking` (extended thinking)"
 }

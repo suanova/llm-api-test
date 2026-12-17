@@ -13,9 +13,10 @@ type BasicCase struct {
 	client *Client
 }
 
-func (c *BasicCase) ID() string   { return "messages:basic" }
-func (c *BasicCase) Name() string { return "basic" }
-func (c *BasicCase) Desc() string { return "POST /v1/messages returns a text content block" }
+func (c *BasicCase) ID() string                    { return "messages:basic" }
+func (c *BasicCase) Name() string                  { return "basic" }
+func (c *BasicCase) Intent() registry.CompatIntent { return registry.IntentPositive }
+func (c *BasicCase) Desc() string                  { return "POST /v1/messages returns a text content block" }
 
 func (c *BasicCase) Run(ctx context.Context, model string) *registry.CompatResult {
 	req := &Request{

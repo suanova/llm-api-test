@@ -14,8 +14,9 @@ type ResponseFormatCase struct {
 	client *Client
 }
 
-func (c *ResponseFormatCase) ID() string   { return "chat:response_format" }
-func (c *ResponseFormatCase) Name() string { return "response_format" }
+func (c *ResponseFormatCase) ID() string                    { return "chat:response_format" }
+func (c *ResponseFormatCase) Intent() registry.CompatIntent { return registry.IntentPositive }
+func (c *ResponseFormatCase) Name() string                  { return "response_format" }
 func (c *ResponseFormatCase) Desc() string {
 	return "POST /v1/chat/completions accepts response_format (json_object) and returns JSON"
 }

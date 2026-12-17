@@ -13,9 +13,10 @@ type SystemCase struct {
 	client *Client
 }
 
-func (c *SystemCase) ID() string   { return "messages:system" }
-func (c *SystemCase) Name() string { return "system" }
-func (c *SystemCase) Desc() string { return "POST /v1/messages accepts and follows a system prompt" }
+func (c *SystemCase) ID() string                    { return "messages:system" }
+func (c *SystemCase) Name() string                  { return "system" }
+func (c *SystemCase) Intent() registry.CompatIntent { return registry.IntentPositive }
+func (c *SystemCase) Desc() string                  { return "POST /v1/messages accepts and follows a system prompt" }
 
 func (c *SystemCase) Run(ctx context.Context, model string) *registry.CompatResult {
 	zero := 0.0

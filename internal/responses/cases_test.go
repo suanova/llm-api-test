@@ -62,7 +62,7 @@ func TestBasicStream(t *testing.T) {
 
 	client := New(server.URL, "test-key", nil, true)
 	res := (&BasicCase{client: client}).Run(context.Background(), "m")
-	if !res.Pass {
+	if !res.Pass() {
 		t.Fatalf("expected pass, got: %s", res.Detail)
 	}
 }
@@ -80,7 +80,7 @@ func TestBasicPlain(t *testing.T) {
 
 	client := New(server.URL, "test-key", nil, false)
 	res := (&BasicCase{client: client}).Run(context.Background(), "m")
-	if !res.Pass {
+	if !res.Pass() {
 		t.Fatalf("expected pass, got: %s", res.Detail)
 	}
 }
@@ -102,7 +102,7 @@ func TestBasicStreamResponseFailed(t *testing.T) {
 
 	client := New(server.URL, "test-key", nil, true)
 	res := (&BasicCase{client: client}).Run(context.Background(), "m")
-	if res.Pass {
+	if res.Pass() {
 		t.Fatal("expected fail for a streamed response.failed event")
 	}
 	if !strings.Contains(res.Detail, "Agent capabilities are not enabled") {
@@ -128,7 +128,7 @@ func TestInstructions(t *testing.T) {
 
 	client := New(server.URL, "test-key", nil, true)
 	res := (&InstructionsCase{client: client}).Run(context.Background(), "m")
-	if !res.Pass {
+	if !res.Pass() {
 		t.Fatalf("expected pass, got: %s", res.Detail)
 	}
 }
@@ -145,7 +145,7 @@ func TestReasoning(t *testing.T) {
 
 	client := New(server.URL, "test-key", nil, true)
 	res := (&ReasoningCase{client: client}).Run(context.Background(), "m")
-	if !res.Pass {
+	if !res.Pass() {
 		t.Fatalf("expected pass, got: %s", res.Detail)
 	}
 }
@@ -162,7 +162,7 @@ func TestTextFormat(t *testing.T) {
 
 	client := New(server.URL, "test-key", nil, true)
 	res := (&TextFormatCase{client: client}).Run(context.Background(), "m")
-	if !res.Pass {
+	if !res.Pass() {
 		t.Fatalf("expected pass, got: %s", res.Detail)
 	}
 }
@@ -175,7 +175,7 @@ func TestTextFormatBadJSON(t *testing.T) {
 
 	client := New(server.URL, "test-key", nil, true)
 	res := (&TextFormatCase{client: client}).Run(context.Background(), "m")
-	if res.Pass {
+	if res.Pass() {
 		t.Fatal("expected fail for non-JSON response")
 	}
 	if !strings.Contains(res.Detail, "not schema-conformant") {
@@ -195,7 +195,7 @@ func TestVerbosity(t *testing.T) {
 
 	client := New(server.URL, "test-key", nil, true)
 	res := (&VerbosityCase{client: client}).Run(context.Background(), "m")
-	if !res.Pass {
+	if !res.Pass() {
 		t.Fatalf("expected pass, got: %s", res.Detail)
 	}
 }
@@ -212,7 +212,7 @@ func TestPromptCacheKey(t *testing.T) {
 
 	client := New(server.URL, "test-key", nil, true)
 	res := (&PromptCacheKeyCase{client: client}).Run(context.Background(), "m")
-	if !res.Pass {
+	if !res.Pass() {
 		t.Fatalf("expected pass, got: %s", res.Detail)
 	}
 }
@@ -237,7 +237,7 @@ func TestToolCall(t *testing.T) {
 
 	client := New(server.URL, "test-key", nil, true)
 	res := (&ToolCallCase{client: client}).Run(context.Background(), "m")
-	if !res.Pass {
+	if !res.Pass() {
 		t.Fatalf("expected pass, got: %s", res.Detail)
 	}
 }
@@ -369,7 +369,7 @@ func TestHTTPError(t *testing.T) {
 
 	client := New(server.URL, "test-key", nil, true)
 	res := (&BasicCase{client: client}).Run(context.Background(), "m")
-	if res.Pass {
+	if res.Pass() {
 		t.Fatal("expected fail")
 	}
 	if !strings.Contains(res.Detail, "HTTP 400") {
@@ -402,7 +402,7 @@ func TestTextFormatStrictSchema(t *testing.T) {
 	defer server.Close()
 
 	client := New(server.URL, "test-key", nil, true)
-	if res := (&TextFormatCase{client: client}).Run(context.Background(), "m"); !res.Pass {
+	if res := (&TextFormatCase{client: client}).Run(context.Background(), "m"); !res.Pass() {
 		t.Fatalf("expected pass, got: %s", res.Detail)
 	}
 	if !format.Strict {
@@ -427,7 +427,7 @@ func TestTextFormatPromptMentionsJSON(t *testing.T) {
 	defer server.Close()
 
 	client := New(server.URL, "test-key", nil, true)
-	if res := (&TextFormatCase{client: client}).Run(context.Background(), "m"); !res.Pass {
+	if res := (&TextFormatCase{client: client}).Run(context.Background(), "m"); !res.Pass() {
 		t.Fatalf("expected pass, got: %s", res.Detail)
 	}
 }
@@ -455,7 +455,7 @@ func TestInstructionsRetriesWithoutTemperature(t *testing.T) {
 
 	client := New(server.URL, "test-key", nil, true)
 	res := (&InstructionsCase{client: client}).Run(context.Background(), "m")
-	if !res.Pass {
+	if !res.Pass() {
 		t.Fatalf("expected pass after retry, got: %s", res.Detail)
 	}
 	if calls != 2 {

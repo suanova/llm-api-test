@@ -14,8 +14,9 @@ type InstructionsCase struct {
 	client *Client
 }
 
-func (c *InstructionsCase) ID() string   { return "responses:instructions" }
-func (c *InstructionsCase) Name() string { return "instructions" }
+func (c *InstructionsCase) ID() string                    { return "responses:instructions" }
+func (c *InstructionsCase) Intent() registry.CompatIntent { return registry.IntentPositive }
+func (c *InstructionsCase) Name() string                  { return "instructions" }
 func (c *InstructionsCase) Desc() string {
 	return "POST /responses accepts `instructions` and follows them"
 }

@@ -14,8 +14,9 @@ type SystemMessageCase struct {
 	client *Client
 }
 
-func (c *SystemMessageCase) ID() string   { return "chat:system-message" }
-func (c *SystemMessageCase) Name() string { return "system-message" }
+func (c *SystemMessageCase) ID() string                    { return "chat:system-message" }
+func (c *SystemMessageCase) Intent() registry.CompatIntent { return registry.IntentPositive }
+func (c *SystemMessageCase) Name() string                  { return "system-message" }
 func (c *SystemMessageCase) Desc() string {
 	return "POST /v1/chat/completions accepts and follows a system message"
 }

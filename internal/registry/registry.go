@@ -12,12 +12,35 @@ import (
 	"llm-api-test/internal/config"
 )
 
+// CompatVerdict is the outcome state of one compatibility case.
+type CompatVerdict string
+
+const (
+	VerdictPass         CompatVerdict = "PASS"
+	VerdictFail         CompatVerdict = "FAIL"
+	VerdictInconclusive CompatVerdict = "INCONCLUSIVE"
+	VerdictNotRun       CompatVerdict = "NOT_RUN"
+)
+
+// CompatIntent classifies what a compatibility case asserts.
+type CompatIntent string
+
+const (
+	IntentPositive CompatIntent = "positive"
+	IntentNegative CompatIntent = "negative"
+	IntentProbe    CompatIntent = "probe"
+)
+
 // CompatResult is the outcome of a single compatibility test.
 type CompatResult struct {
-	Pass   bool
-	Detail string
-	Raw    string // response body, shown with --verbose
+	Verdict   CompatVerdict
+	Detail    string
+	Raw       string // response body, shown with --verbose
+	Exchanges []Exchange
 }
+
+// Pass reports whether the verdict is PASS.
+func (r *CompatResult) Pass() bool { return r.Verdict == VerdictPass }
 
 // CompatCase is one compatibility test. The first case of a format is the
 // basic test: when it fails, the runner skips the remaining cases.
@@ -25,6 +48,7 @@ type CompatCase interface {
 	ID() string   // e.g. "chat:seed"
 	Name() string // e.g. "seed"
 	Desc() string
+	Intent() CompatIntent
 	Run(ctx context.Context, model string) *CompatResult
 }
 

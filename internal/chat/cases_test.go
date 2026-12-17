@@ -65,7 +65,7 @@ func TestBasicStream(t *testing.T) {
 
 	client := New(server.URL, "test-key", nil, true)
 	res := (&BasicCase{client: client}).Run(context.Background(), "m")
-	if !res.Pass {
+	if !res.Pass() {
 		t.Fatalf("expected pass, got: %s", res.Detail)
 	}
 }
@@ -83,7 +83,7 @@ func TestBasicPlain(t *testing.T) {
 
 	client := New(server.URL, "test-key", nil, false)
 	res := (&BasicCase{client: client}).Run(context.Background(), "m")
-	if !res.Pass {
+	if !res.Pass() {
 		t.Fatalf("expected pass, got: %s", res.Detail)
 	}
 }
@@ -97,7 +97,7 @@ func TestBasicHTTPError(t *testing.T) {
 
 	client := New(server.URL, "test-key", nil, true)
 	res := (&BasicCase{client: client}).Run(context.Background(), "m")
-	if res.Pass {
+	if res.Pass() {
 		t.Fatal("expected fail")
 	}
 	if !strings.Contains(res.Detail, "HTTP 400") {
@@ -114,7 +114,7 @@ func TestBasicEmptyContent(t *testing.T) {
 
 	client := New(server.URL, "test-key", nil, false)
 	res := (&BasicCase{client: client}).Run(context.Background(), "m")
-	if res.Pass {
+	if res.Pass() {
 		t.Fatal("expected fail for empty content")
 	}
 	if !strings.Contains(res.Detail, "no assistant output") {
@@ -140,7 +140,7 @@ func TestSystemMessage(t *testing.T) {
 
 	client := New(server.URL, "test-key", nil, true)
 	res := (&SystemMessageCase{client: client}).Run(context.Background(), "m")
-	if !res.Pass {
+	if !res.Pass() {
 		t.Fatalf("expected pass, got: %s", res.Detail)
 	}
 }
@@ -153,7 +153,7 @@ func TestSystemMessageNotFollowed(t *testing.T) {
 
 	client := New(server.URL, "test-key", nil, true)
 	res := (&SystemMessageCase{client: client}).Run(context.Background(), "m")
-	if res.Pass {
+	if res.Pass() {
 		t.Fatal("expected fail when the system message is not followed")
 	}
 	if !strings.Contains(res.Detail, "system message not followed") {
@@ -189,7 +189,7 @@ func TestResponseFormat(t *testing.T) {
 
 	client := New(server.URL, "test-key", nil, true)
 	res := (&ResponseFormatCase{client: client}).Run(context.Background(), "m")
-	if !res.Pass {
+	if !res.Pass() {
 		t.Fatalf("expected pass, got: %s", res.Detail)
 	}
 }
@@ -202,7 +202,7 @@ func TestResponseFormatBadJSON(t *testing.T) {
 
 	client := New(server.URL, "test-key", nil, true)
 	res := (&ResponseFormatCase{client: client}).Run(context.Background(), "m")
-	if res.Pass {
+	if res.Pass() {
 		t.Fatal("expected fail for non-JSON response")
 	}
 	if !strings.Contains(res.Detail, "not valid JSON") {
@@ -222,7 +222,7 @@ func TestSeed(t *testing.T) {
 
 	client := New(server.URL, "test-key", nil, true)
 	res := (&SeedCase{client: client}).Run(context.Background(), "m")
-	if !res.Pass {
+	if !res.Pass() {
 		t.Fatalf("expected pass, got: %s", res.Detail)
 	}
 }
@@ -242,7 +242,7 @@ func TestToolCall(t *testing.T) {
 
 	client := New(server.URL, "test-key", nil, true)
 	res := (&ToolCallCase{client: client}).Run(context.Background(), "m")
-	if !res.Pass {
+	if !res.Pass() {
 		t.Fatalf("expected pass, got: %s", res.Detail)
 	}
 }
@@ -512,7 +512,7 @@ func TestSystemMessageRetriesWithoutTemperature(t *testing.T) {
 
 	client := New(server.URL, "test-key", nil, true)
 	res := (&SystemMessageCase{client: client}).Run(context.Background(), "m")
-	if !res.Pass {
+	if !res.Pass() {
 		t.Fatalf("expected pass after retry, got: %s", res.Detail)
 	}
 	if calls != 2 {

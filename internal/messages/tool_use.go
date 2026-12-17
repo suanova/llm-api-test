@@ -13,8 +13,9 @@ type ToolUseCase struct {
 	client *Client
 }
 
-func (c *ToolUseCase) ID() string   { return "messages:tool-use" }
-func (c *ToolUseCase) Name() string { return "tool-use" }
+func (c *ToolUseCase) ID() string                    { return "messages:tool-use" }
+func (c *ToolUseCase) Name() string                  { return "tool-use" }
+func (c *ToolUseCase) Intent() registry.CompatIntent { return registry.IntentPositive }
 func (c *ToolUseCase) Desc() string {
 	return "POST /v1/messages supports custom function tools (tool_use content block)"
 }

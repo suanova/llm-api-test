@@ -12,9 +12,10 @@ type VerbosityCase struct {
 	client *Client
 }
 
-func (c *VerbosityCase) ID() string   { return "responses:text.verbosity" }
-func (c *VerbosityCase) Name() string { return "text.verbosity" }
-func (c *VerbosityCase) Desc() string { return "POST /responses accepts `text.verbosity`" }
+func (c *VerbosityCase) ID() string                    { return "responses:text.verbosity" }
+func (c *VerbosityCase) Name() string                  { return "text.verbosity" }
+func (c *VerbosityCase) Intent() registry.CompatIntent { return registry.IntentPositive }
+func (c *VerbosityCase) Desc() string                  { return "POST /responses accepts `text.verbosity`" }
 
 func (c *VerbosityCase) Run(ctx context.Context, model string) *registry.CompatResult {
 	req := &Request{

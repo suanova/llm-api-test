@@ -199,8 +199,5 @@ func formatNames() string {
 }
 
 func status(r *registry.CompatResult) string {
-	if r.Pass {
-		return "PASS"
-	}
-	return "FAIL"
+	return string(r.Verdict)
 }

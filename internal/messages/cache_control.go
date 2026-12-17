@@ -13,8 +13,9 @@ type CacheControlCase struct {
 	client *Client
 }
 
-func (c *CacheControlCase) ID() string   { return "messages:cache_control" }
-func (c *CacheControlCase) Name() string { return "cache_control" }
+func (c *CacheControlCase) ID() string                    { return "messages:cache_control" }
+func (c *CacheControlCase) Name() string                  { return "cache_control" }
+func (c *CacheControlCase) Intent() registry.CompatIntent { return registry.IntentPositive }
 func (c *CacheControlCase) Desc() string {
 	return "POST /v1/messages accepts `cache_control` on system blocks"
 }

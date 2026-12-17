@@ -68,7 +68,7 @@ func TestBasicStream(t *testing.T) {
 
 	client := New(server.URL, "test-key", nil, true)
 	res := (&BasicCase{client: client}).Run(context.Background(), "m")
-	if !res.Pass {
+	if !res.Pass() {
 		t.Fatalf("expected pass, got: %s", res.Detail)
 	}
 }
@@ -89,7 +89,7 @@ func TestBasicPlain(t *testing.T) {
 
 	client := New(server.URL, "test-key", nil, false)
 	res := (&BasicCase{client: client}).Run(context.Background(), "m")
-	if !res.Pass {
+	if !res.Pass() {
 		t.Fatalf("expected pass, got: %s", res.Detail)
 	}
 }
@@ -112,7 +112,7 @@ func TestSystem(t *testing.T) {
 
 	client := New(server.URL, "test-key", nil, true)
 	res := (&SystemCase{client: client}).Run(context.Background(), "m")
-	if !res.Pass {
+	if !res.Pass() {
 		t.Fatalf("expected pass, got: %s", res.Detail)
 	}
 }
@@ -128,7 +128,7 @@ func TestSystemTrimsWhitespace(t *testing.T) {
 
 	client := New(server.URL, "test-key", nil, true)
 	res := (&SystemCase{client: client}).Run(context.Background(), "m")
-	if !res.Pass {
+	if !res.Pass() {
 		t.Fatalf("expected pass, got: %s", res.Detail)
 	}
 }
@@ -148,7 +148,7 @@ func TestThinking(t *testing.T) {
 
 	client := New(server.URL, "test-key", nil, true)
 	res := (&ThinkingCase{client: client}).Run(context.Background(), "m")
-	if !res.Pass {
+	if !res.Pass() {
 		t.Fatalf("expected pass, got: %s", res.Detail)
 	}
 }
@@ -166,7 +166,7 @@ func TestCacheControl(t *testing.T) {
 
 	client := New(server.URL, "test-key", nil, true)
 	res := (&CacheControlCase{client: client}).Run(context.Background(), "m")
-	if !res.Pass {
+	if !res.Pass() {
 		t.Fatalf("expected pass, got: %s", res.Detail)
 	}
 }
@@ -190,7 +190,7 @@ func TestToolUse(t *testing.T) {
 
 	client := New(server.URL, "test-key", nil, true)
 	res := (&ToolUseCase{client: client}).Run(context.Background(), "m")
-	if !res.Pass {
+	if !res.Pass() {
 		t.Fatalf("expected pass, got: %s", res.Detail)
 	}
 }
@@ -296,7 +296,7 @@ func TestHTTPError(t *testing.T) {
 
 	client := New(server.URL, "test-key", nil, true)
 	res := (&BasicCase{client: client}).Run(context.Background(), "m")
-	if res.Pass {
+	if res.Pass() {
 		t.Fatal("expected fail")
 	}
 	if !strings.Contains(res.Detail, "HTTP 400") {
@@ -327,7 +327,7 @@ func TestSystemRetriesWithoutTemperature(t *testing.T) {
 
 	client := New(server.URL, "test-key", nil, true)
 	res := (&SystemCase{client: client}).Run(context.Background(), "m")
-	if !res.Pass {
+	if !res.Pass() {
 		t.Fatalf("expected pass after retry, got: %s", res.Detail)
 	}
 	if calls != 2 {

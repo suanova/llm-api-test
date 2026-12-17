@@ -13,8 +13,9 @@ type ReasoningCase struct {
 	client *Client
 }
 
-func (c *ReasoningCase) ID() string   { return "responses:reasoning" }
-func (c *ReasoningCase) Name() string { return "reasoning" }
+func (c *ReasoningCase) ID() string                    { return "responses:reasoning" }
+func (c *ReasoningCase) Intent() registry.CompatIntent { return registry.IntentPositive }
+func (c *ReasoningCase) Name() string                  { return "reasoning" }
 func (c *ReasoningCase) Desc() string {
 	return "POST /responses accepts `reasoning.effort` and `reasoning.summary`"
 }
