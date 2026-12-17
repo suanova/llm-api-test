@@ -39,13 +39,13 @@ func (c *ToolUseCase) Run(ctx context.Context, model string) *registry.CompatRes
 	}
 	res, err := c.client.Send(ctx, req)
 	if err != nil {
-		return cases.Fail("request failed: %v", err)
+		return cases.FailEx(messagesExchanges(res), "request failed: %v", err)
 	}
 	if len(res.ToolCalls) == 0 {
-		return cases.FailRaw(res.Raw, "no tool_use content block")
+		return cases.FailEx(messagesExchanges(res), "no tool_use content block")
 	}
 	if res.ToolCalls[0].Name != "get_weather" {
-		return cases.FailRaw(res.Raw, "unexpected tool use %q", res.ToolCalls[0].Name)
+		return cases.FailEx(messagesExchanges(res), "unexpected tool use %q", res.ToolCalls[0].Name)
 	}
-	return cases.Pass("tool_use returned", res.Raw)
+	return cases.PassEx(messagesExchanges(res), "tool_use returned")
 }

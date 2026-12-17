@@ -33,10 +33,10 @@ func (c *CacheControlCase) Run(ctx context.Context, model string) *registry.Comp
 	}
 	res, err := c.client.Send(ctx, req)
 	if err != nil {
-		return cases.Fail("request failed: %v", err)
+		return cases.FailEx(messagesExchanges(res), "request failed: %v", err)
 	}
 	if res.Content == "" && len(res.ToolCalls) == 0 {
-		return cases.FailRaw(res.Raw, "no text content block")
+		return cases.FailEx(messagesExchanges(res), "no text content block")
 	}
-	return cases.Pass("cache_control accepted", res.Raw)
+	return cases.PassEx(messagesExchanges(res), "cache_control accepted")
 }
