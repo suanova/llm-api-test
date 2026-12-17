@@ -35,15 +35,17 @@ func (c *InstructionsCase) Run(ctx context.Context, model string) *registry.Comp
 		Temperature: &zero,
 	}
 	res, err := c.client.Send(ctx, req)
+	exs := responsesExchanges(res)
 	if cases.TemperatureRejected(err) {
 		req.Temperature = nil
 		res, err = c.client.Send(ctx, req)
+		exs = append(exs, responsesExchanges(res)...)
 	}
 	if err != nil {
-		return cases.Fail("request failed: %v", err)
+		return cases.FailEx(exs, "request failed: %v", err)
 	}
 	if strings.TrimSpace(res.Content) != "hello" {
-		return cases.FailRaw(res.Raw, "instructions not followed (got %q)", res.Content)
+		return cases.FailEx(exs, "instructions not followed (got %q)", res.Content)
 	}
-	return cases.Pass("instructions followed", res.Raw)
+	return cases.PassEx(exs, "instructions followed")
 }

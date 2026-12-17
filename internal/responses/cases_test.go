@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"llm-api-test/internal/cases"
 	"llm-api-test/internal/config"
 	"llm-api-test/internal/registry"
 )
@@ -419,7 +420,8 @@ func TestTextFormatStrictSchema(t *testing.T) {
 func TestTextFormatPromptMentionsJSON(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		req := decodeRequest(t, r)
-		if !strings.Contains(strings.ToLower(req.Input), "json") {
+		input, _ := req.Input.(string)
+		if !strings.Contains(strings.ToLower(input), "json") {
 			t.Errorf("request input = %q, want it to mention json", req.Input)
 		}
 		respStream(w, `{"name":"Alice"}`)
@@ -460,5 +462,196 @@ func TestInstructionsRetriesWithoutTemperature(t *testing.T) {
 	}
 	if calls != 2 {
 		t.Errorf("calls = %d, want 2", calls)
+	}
+}
+
+// --- exchange evidence, replay data and auth modes ---
+
+func TestInputItemListMarshals(t *testing.T) {
+	req := &Request{
+		Model: "m",
+		Input: []json.RawMessage{cases.MustJSON(map[string]any{"role": "user", "content": "hi"})},
+	}
+	b, err := json.Marshal(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded map[string]any
+	if err := json.Unmarshal(b, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	items, ok := decoded["input"].([]any)
+	if !ok || len(items) != 1 {
+		t.Fatalf("input = %#v, want one-item list", decoded["input"])
+	}
+	item := items[0].(map[string]any)
+	if item["role"] != "user" || item["content"] != "hi" {
+		t.Errorf("item = %#v, want user/hi", item)
+	}
+}
+
+func TestStreamToolCallCallIDAndOutputItems(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		writeSSE(w,
+			`{"type":"response.output_item.done","item":{"type":"function_call","id":"fc_1","call_id":"call_9","name":"get_weather","arguments":"{\"location\":\"Shanghai\"}"}}`,
+			`{"type":"response.completed","response":{"status":"completed","usage":{"input_tokens":10,"output_tokens":5}}}`,
+			"[DONE]",
+		)
+	}))
+	defer server.Close()
+
+	client := New(server.URL, "test-key", nil, true)
+	res, err := client.Send(context.Background(), &Request{Model: "m", Input: "hi"})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(res.ToolCalls) != 1 || res.ToolCalls[0].CallID != "call_9" {
+		t.Fatalf("ToolCalls = %+v, want one call with call_9", res.ToolCalls)
+	}
+	if len(res.OutputItems) != 1 || !strings.Contains(string(res.OutputItems[0]), "call_9") {
+		t.Errorf("OutputItems = %s, want raw item with call_9", res.OutputItems)
+	}
+}
+
+func TestExchangeTerminalAndUsage(t *testing.T) {
+	tests := []struct {
+		name       string
+		events     []string
+		wantFinish string
+		wantIssues int
+	}{
+		{
+			"consistent",
+			[]string{
+				`{"type":"response.output_text.delta","delta":"pong"}`,
+				`{"type":"response.completed","response":{"status":"completed","usage":{"input_tokens":10,"output_tokens":5}}}`,
+			},
+			"completed", 0,
+		},
+		{
+			"missing usage",
+			[]string{
+				`{"type":"response.output_text.delta","delta":"pong"}`,
+				`{"type":"response.completed","response":{"status":"completed"}}`,
+			},
+			"completed", 1,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				writeSSE(w, tc.events...)
+			}))
+			defer server.Close()
+
+			client := New(server.URL, "test-key", nil, true)
+			res, err := client.Send(context.Background(), &Request{Model: "m", Input: "hi"})
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			ex := res.Exchange
+			if ex.Terminal != "response.completed" {
+				t.Errorf("Terminal = %q, want response.completed", ex.Terminal)
+			}
+			if ex.Finish != tc.wantFinish {
+				t.Errorf("Finish = %q, want %q", ex.Finish, tc.wantFinish)
+			}
+			if len(ex.UsageIssues) != tc.wantIssues {
+				t.Fatalf("UsageIssues = %v, want %d", ex.UsageIssues, tc.wantIssues)
+			}
+			if tc.wantIssues == 1 && !strings.Contains(ex.UsageIssues[0], "usage missing") {
+				t.Errorf("issue = %q, want usage missing", ex.UsageIssues[0])
+			}
+		})
+	}
+}
+
+func TestResponseFailedExchange(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		writeSSE(w,
+			`{"type":"response.failed","response":{"status":"failed","error":{"code":"InvalidParameter","message":"bad param"}}}`,
+			"[DONE]",
+		)
+	}))
+	defer server.Close()
+
+	client := New(server.URL, "test-key", nil, true)
+	res := (&BasicCase{client: client}).Run(context.Background(), "m")
+	if res.Verdict != registry.VerdictFail {
+		t.Fatalf("Verdict = %q, want FAIL", res.Verdict)
+	}
+	if len(res.Exchanges) != 1 || !strings.Contains(string(res.Exchanges[0].Error), "InvalidParameter") {
+		t.Errorf("Exchanges = %+v, want error object with InvalidParameter", res.Exchanges)
+	}
+}
+
+func TestTransportErrorInconclusive(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	url := server.URL
+	server.Close()
+
+	client := New(url, "test-key", nil, true)
+	res := (&BasicCase{client: client}).Run(context.Background(), "m")
+	if res.Verdict != registry.VerdictInconclusive {
+		t.Fatalf("Verdict = %q, want INCONCLUSIVE (detail %s)", res.Verdict, res.Detail)
+	}
+	if len(res.Exchanges) != 1 || !res.Exchanges[0].Incomplete {
+		t.Errorf("Exchanges = %+v, want one incomplete exchange", res.Exchanges)
+	}
+}
+
+func TestSendRawAuthModes(t *testing.T) {
+	var gotAuth string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAuth = r.Header.Get("Authorization")
+		w.WriteHeader(http.StatusUnauthorized)
+		io.WriteString(w, `{"error":{"type":"authentication_error","message":"bad key"}}`)
+	}))
+	defer server.Close()
+
+	client := New(server.URL, "test-key", nil, true)
+	body := []byte(`{"model":"m","input":"hi"}`)
+	res, err := client.SendRaw(context.Background(), body, registry.AuthMissing)
+	if err == nil || res == nil {
+		t.Fatalf("expected res+err for HTTP 401, got %v/%v", res, err)
+	}
+	if gotAuth != "" {
+		t.Errorf("Authorization = %q, want absent", gotAuth)
+	}
+	if res.Exchange.HTTPStatus != 401 || !strings.Contains(string(res.Exchange.Error), "authentication_error") {
+		t.Errorf("Exchange = %+v, want 401 with parsed error", res.Exchange)
+	}
+	_, _ = client.SendRaw(context.Background(), body, registry.AuthInvalid)
+	if gotAuth != "Bearer invalid-test-credential" {
+		t.Errorf("Authorization = %q, want invalid credential", gotAuth)
+	}
+}
+
+func TestStreamIncompleteOnReadError(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hj, ok := w.(http.Hijacker)
+		if !ok {
+			t.Error("response writer is not a hijacker")
+			return
+		}
+		conn, buf, err := hj.Hijack()
+		if err != nil {
+			t.Errorf("hijack: %v", err)
+			return
+		}
+		body := "data: {\"type\":\"response.output_text.delta\",\"delta\":\"Hi\"}\n\n"
+		io.WriteString(buf, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: 9999\r\n\r\n"+body)
+		buf.Flush()
+		conn.Close()
+	}))
+	defer server.Close()
+
+	client := New(server.URL, "test-key", nil, true)
+	res := (&BasicCase{client: client}).Run(context.Background(), "m")
+	if res.Verdict != registry.VerdictInconclusive {
+		t.Fatalf("Verdict = %q, want INCONCLUSIVE (detail %s)", res.Verdict, res.Detail)
+	}
+	if len(res.Exchanges) != 1 || !res.Exchanges[0].Incomplete {
+		t.Errorf("Exchanges = %+v, want one incomplete exchange", res.Exchanges)
 	}
 }

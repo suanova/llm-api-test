@@ -39,13 +39,13 @@ func (c *ToolCallCase) Run(ctx context.Context, model string) *registry.CompatRe
 	}
 	res, err := c.client.Send(ctx, req)
 	if err != nil {
-		return cases.Fail("request failed: %v", err)
+		return cases.FailEx(responsesExchanges(res), "request failed: %v", err)
 	}
 	if len(res.ToolCalls) == 0 {
-		return cases.FailRaw(res.Raw, "no function_call in response")
+		return cases.FailEx(responsesExchanges(res), "no function_call in response")
 	}
 	if res.ToolCalls[0].Name != "get_weather" {
-		return cases.FailRaw(res.Raw, "unexpected function call %q", res.ToolCalls[0].Name)
+		return cases.FailEx(responsesExchanges(res), "unexpected function call %q", res.ToolCalls[0].Name)
 	}
-	return cases.Pass("function_call returned", res.Raw)
+	return cases.PassEx(responsesExchanges(res), "function_call returned")
 }

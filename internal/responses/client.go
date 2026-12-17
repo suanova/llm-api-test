@@ -6,6 +6,7 @@ package responses
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"time"
@@ -38,10 +39,11 @@ type Text struct {
 // Request is the Responses API request body.
 type Request struct {
 	Model           string     `json:"model"`
-	Input           string     `json:"input"`
+	Input           any        `json:"input"`
 	Instructions    *string    `json:"instructions,omitempty"`
 	Stream          bool       `json:"stream,omitempty"`
 	Tools           []Tool     `json:"tools,omitempty"`
+	ToolChoice      string     `json:"tool_choice,omitempty"`
 	Reasoning       *Reasoning `json:"reasoning,omitempty"`
 	Text            *Text      `json:"text,omitempty"`
 	PromptCacheKey  string     `json:"prompt_cache_key,omitempty"`
@@ -64,16 +66,20 @@ type OutputItem struct {
 	} `json:"content"`
 	Name      string `json:"name"`
 	Arguments string `json:"arguments"`
+	ID        string `json:"id"`
+	CallID    string `json:"call_id"`
 }
 
 // Response is the non-streaming Responses API response body.
 type Response struct {
 	Output []OutputItem `json:"output"`
 	Usage  *Usage       `json:"usage"`
+	Status string       `json:"status"`
 }
 
 // ToolCall is a function call in the response.
 type ToolCall struct {
+	CallID    string
 	Name      string
 	Arguments string
 }
@@ -81,11 +87,14 @@ type ToolCall struct {
 // Result is the outcome of one responses request, shared by the compatibility
 // cases (content, tool calls) and the benchmark (metrics).
 type Result struct {
-	Content   string
-	ToolCalls []ToolCall
-	Usage     *Usage
-	Raw       string
-	Metrics   registry.Metrics
+	Content     string
+	ToolCalls   []ToolCall
+	OutputItems []json.RawMessage
+	Usage       *Usage
+	Finish      string
+	Raw         string
+	Metrics     registry.Metrics
+	Exchange    registry.Exchange
 }
 
 // Client sends responses requests, streamed or not.
@@ -104,26 +113,51 @@ func (c *Client) Send(ctx context.Context, req *Request) (*Result, error) {
 	if c.Stream {
 		return c.sendStream(ctx, req)
 	}
-	return c.sendPlain(ctx, req)
+	body, err := json.Marshal(req)
+	if err != nil {
+		return nil, fmt.Errorf("encode request: %w", err)
+	}
+	return c.sendPlainBody(ctx, body, registry.AuthDefault)
 }
 
-// sendPlain sends a non-streaming request and parses the JSON response.
-func (c *Client) sendPlain(ctx context.Context, req *Request) (*Result, error) {
+// SendRaw posts a pre-encoded JSON body non-streamed with the given auth
+// mode. Negative compatibility cases use it to send malformed requests.
+func (c *Client) SendRaw(ctx context.Context, body []byte, auth registry.AuthMode) (*Result, error) {
+	return c.sendPlainBody(ctx, body, auth)
+}
+
+// sendPlainBody sends an already-encoded non-streamed request body.
+func (c *Client) sendPlainBody(ctx context.Context, body []byte, auth registry.AuthMode) (*Result, error) {
 	start := time.Now()
-	status, data, err := c.oc.PostJSON(ctx, "/responses", req)
+	status, data, err := c.oc.PostJSONRaw(ctx, "/responses", body, auth)
 	if err != nil {
-		return nil, err
+		res := &Result{Exchange: registry.Exchange{
+			Request:    body,
+			Incomplete: true,
+			Err:        err.Error(),
+			TimingMS:   registry.TimingMS{TotalMS: time.Since(start).Milliseconds()},
+		}}
+		return res, err
+	}
+	res := &Result{Raw: string(data)}
+	ex := registry.Exchange{
+		Request:    body,
+		HTTPStatus: status,
+		Raw:        string(data),
+		TimingMS:   registry.TimingMS{TotalMS: time.Since(start).Milliseconds()},
 	}
 	if status < 200 || status >= 300 {
-		return nil, fmt.Errorf("HTTP %d: %s", status, httpx.Truncate(string(data), 500))
+		errText := fmt.Sprintf("HTTP %d: %s", status, httpx.Truncate(string(data), 500))
+		ex.Error = httpx.JSONMember(data, "error")
+		ex.Err = errText
+		res.Exchange = ex
+		return res, errors.New(errText)
 	}
 	var out Response
 	if err := json.Unmarshal(data, &out); err != nil {
-		return nil, fmt.Errorf("decode response: %w", err)
-	}
-	res := &Result{
-		Raw:     string(data),
-		Metrics: registry.Metrics{Total: time.Since(start)},
+		ex.Err = err.Error()
+		res.Exchange = ex
+		return res, fmt.Errorf("decode response: %w", err)
 	}
 	for _, item := range out.Output {
 		switch item.Type {
@@ -134,7 +168,13 @@ func (c *Client) sendPlain(ctx context.Context, req *Request) (*Result, error) {
 				}
 			}
 		case "function_call":
-			res.ToolCalls = append(res.ToolCalls, ToolCall{Name: item.Name, Arguments: item.Arguments})
+			res.ToolCalls = append(res.ToolCalls, ToolCall{CallID: item.CallID, Name: item.Name, Arguments: item.Arguments})
+		}
+	}
+	if outRaw := httpx.JSONMember(data, "output"); outRaw != nil {
+		var items []json.RawMessage
+		if json.Unmarshal(outRaw, &items) == nil {
+			res.OutputItems = items
 		}
 	}
 	if out.Usage != nil {
@@ -142,5 +182,43 @@ func (c *Client) sendPlain(ctx context.Context, req *Request) (*Result, error) {
 		res.Metrics.PromptTokens = out.Usage.InputTokens
 		res.Metrics.CompletionTokens = out.Usage.OutputTokens
 	}
+	res.Finish = out.Status
+	res.Metrics.Total = time.Since(start)
+	ex.Finish = res.Finish
+	ex.Terminal = res.Finish
+	ex.Usage = httpx.JSONMember(data, "usage")
+	ex.UsageIssues = usageIssues(ex.Usage)
+	ex.TimingMS = registry.TimingMSFrom(res.Metrics)
+	res.Exchange = ex
 	return res, nil
+}
+
+// usageIssues checks the raw usage object: input_tokens and output_tokens
+// must be present non-negative integers.
+func usageIssues(raw json.RawMessage) []string {
+	var m map[string]json.RawMessage
+	if len(raw) == 0 || json.Unmarshal(raw, &m) != nil || len(m) == 0 {
+		return []string{"usage missing"}
+	}
+	var issues []string
+	for _, key := range []string{"input_tokens", "output_tokens"} {
+		rawValue, ok := m[key]
+		if ok {
+			var n int
+			if json.Unmarshal(rawValue, &n) == nil && n >= 0 {
+				continue
+			}
+		}
+		issues = append(issues, key+" missing or not a non-negative integer")
+	}
+	return issues
+}
+
+// responsesExchanges returns the single exchange of res, or nil when res is
+// nil.
+func responsesExchanges(res *Result) []registry.Exchange {
+	if res == nil {
+		return nil
+	}
+	return []registry.Exchange{res.Exchange}
 }

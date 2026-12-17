@@ -31,10 +31,10 @@ func (c *ReasoningCase) Run(ctx context.Context, model string) *registry.CompatR
 	}
 	res, err := c.client.Send(ctx, req)
 	if err != nil {
-		return cases.Fail("request failed: %v", err)
+		return cases.FailEx(responsesExchanges(res), "request failed: %v", err)
 	}
 	if res.Content == "" && len(res.ToolCalls) == 0 {
-		return cases.FailRaw(res.Raw, "no output text")
+		return cases.FailEx(responsesExchanges(res), "no output text")
 	}
-	return cases.Pass("reasoning accepted", res.Raw)
+	return cases.PassEx(responsesExchanges(res), "reasoning accepted")
 }
