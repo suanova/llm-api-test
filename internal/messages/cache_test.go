@@ -150,3 +150,30 @@ func TestCacheSessionAbortsOnError(t *testing.T) {
 		t.Error("turns before the failure must not carry errors")
 	}
 }
+
+func TestCacheSessionPresenceFlags(t *testing.T) {
+	turns := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		turns++
+		w.Header().Set("Content-Type", "application/json")
+		switch turns {
+		case 1:
+			io.WriteString(w, `{"content":[{"type":"text","text":"answer"}],"usage":{"input_tokens":5000,"output_tokens":20,"cache_read_input_tokens":0,"cache_creation_input_tokens":5000}}`)
+		default:
+			io.WriteString(w, `{"content":[{"type":"text","text":"answer"}],"usage":{"input_tokens":60,"output_tokens":20}}`)
+		}
+	}))
+	defer server.Close()
+
+	client := New(server.URL, "test-key", nil, false)
+	got := (&CacheCase{client: client}).RunSession(context.Background(), "m", 2, nil)
+	if !got[0].HitObserved || !got[0].InputObserved || got[0].InputTokens != 5000 {
+		t.Errorf("turn 1 = %+v, want observed hit/input with raw input 5000", got[0])
+	}
+	if got[1].HitObserved {
+		t.Errorf("turn 2 = %+v, want HitObserved=false when cache_read field absent", got[1])
+	}
+	if !got[1].InputObserved || got[1].InputTokens != 60 {
+		t.Errorf("turn 2 = %+v, want InputObserved=true raw input 60", got[1])
+	}
+}

@@ -22,6 +22,28 @@ func FreshClient() *http.Client {
 	return &http.Client{Transport: tr}
 }
 
+// JSONPathPresent reports whether every key in path exists as a member of the
+// nested JSON objects in raw. It returns false for non-object JSON or a
+// missing key.
+func JSONPathPresent(raw []byte, path ...string) bool {
+	if len(path) == 0 {
+		return len(raw) > 0
+	}
+	cur := raw
+	for _, key := range path {
+		var obj map[string]json.RawMessage
+		if err := json.Unmarshal(cur, &obj); err != nil {
+			return false
+		}
+		next, ok := obj[key]
+		if !ok {
+			return false
+		}
+		cur = next
+	}
+	return true
+}
+
 // APIError is returned for non-2xx responses.
 type APIError struct {
 	Status int

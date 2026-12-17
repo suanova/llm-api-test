@@ -95,12 +95,15 @@ type BenchmarkCase interface {
 
 // CacheTurn is the observation from one session turn.
 type CacheTurn struct {
-	Turn         int
-	PromptTokens int // total prompt tokens this request
-	Cached       int // tokens served from cache (read)
-	CacheWrite   int // tokens written to cache; 0 for chat (automatic cache)
-	Total        time.Duration
-	Err          error // non-nil: turn failed, session aborts
+	Turn          int
+	PromptTokens  int  // total prompt tokens this request
+	InputTokens   int  // raw provider input tokens (prompt_tokens / input_tokens)
+	Cached        int  // tokens served from cache (read)
+	CacheWrite    int  // tokens written to cache; 0 for chat (automatic cache)
+	HitObserved   bool // provider reported a cache-hit field this turn
+	InputObserved bool // provider reported an input-token field this turn
+	Total         time.Duration
+	Err           error // non-nil: turn failed, session aborts
 }
 
 // CacheCase is one simulated agent session. Turns are strictly sequential:

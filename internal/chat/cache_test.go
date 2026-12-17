@@ -118,3 +118,35 @@ func TestCacheSessionAbortsOnError(t *testing.T) {
 		t.Error("turn 2: want error, got nil")
 	}
 }
+
+func TestCacheSessionPresenceFlags(t *testing.T) {
+	turns := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		turns++
+		w.Header().Set("Content-Type", "application/json")
+		switch turns {
+		case 1: // zero value present: observed
+			io.WriteString(w, `{"choices":[{"message":{"content":"answer"}}],"usage":{"prompt_tokens":5000,"completion_tokens":20,"prompt_tokens_details":{"cached_tokens":0}}}`)
+		case 2: // hit field absent: missing
+			io.WriteString(w, `{"choices":[{"message":{"content":"answer"}}],"usage":{"prompt_tokens":5030,"completion_tokens":20}}`)
+		default: // DeepSeek-style zero present: observed
+			io.WriteString(w, `{"choices":[{"message":{"content":"answer"}}],"usage":{"prompt_tokens":5060,"completion_tokens":20,"prompt_cache_hit_tokens":0,"prompt_cache_miss_tokens":5060}}`)
+		}
+	}))
+	defer server.Close()
+
+	client := New(server.URL, "test-key", nil, false)
+	got := (&CacheCase{client: client}).RunSession(context.Background(), "m", 3, nil)
+	if len(got) != 3 {
+		t.Fatalf("got %d turns, want 3", len(got))
+	}
+	if !got[0].HitObserved || got[0].Cached != 0 || got[0].InputTokens != 5000 || !got[0].InputObserved {
+		t.Errorf("turn 1 = %+v, want observed zero hit with input 5000", got[0])
+	}
+	if got[1].HitObserved || got[1].InputObserved != true {
+		t.Errorf("turn 2 = %+v, want HitObserved=false InputObserved=true", got[1])
+	}
+	if !got[2].HitObserved {
+		t.Errorf("turn 3 = %+v, want DeepSeek-style zero field observed", got[2])
+	}
+}

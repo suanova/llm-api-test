@@ -264,6 +264,7 @@ func apiMockHandler(t *testing.T) http.HandlerFunc {
 			}
 		}
 	}
+	responsesCacheTurns := 0
 	responsesPayload := func(req *responses.Request) payload {
 		if s, ok := req.Input.(string); ok {
 			if ans := scenarioAnswer(s); ans != "" {
@@ -271,6 +272,12 @@ func apiMockHandler(t *testing.T) http.HandlerFunc {
 			}
 		}
 		switch {
+		case req.Instructions != nil && len(req.Tools) > 0:
+			responsesCacheTurns++
+			if responsesCacheTurns == 1 {
+				return payload{json: `{"output":[{"type":"message","content":[{"type":"output_text","text":"answer"}]}],"status":"completed","usage":{"input_tokens":5000,"output_tokens":20}}`}
+			}
+			return payload{json: `{"output":[{"type":"message","content":[{"type":"output_text","text":"answer"}]}],"status":"completed","usage":{"input_tokens":5030,"output_tokens":20,"input_tokens_details":{"cached_tokens":4970}}}`}
 		case len(req.Tools) > 0:
 			closure := false
 			if items, ok := req.Input.([]any); ok {
@@ -1107,13 +1114,13 @@ func TestCacheRun(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("exit code = %d, want 0\noutput:\n%s", code, out)
 	}
-	for _, id := range []string{"chat:cache", "messages:cache"} {
+	for _, id := range []string{"chat:cache", "responses:cache", "messages:cache"} {
 		if !strings.Contains(out, id) {
 			t.Errorf("output missing %q\noutput:\n%s", id, out)
 		}
 	}
-	if got := strings.Count(out, "Verdict: cache observed"); got != 2 {
-		t.Errorf("got %d 'cache observed' verdicts, want 2\noutput:\n%s", got, out)
+	if got := strings.Count(out, "Verdict: cache observed"); got != 3 {
+		t.Errorf("got %d 'cache observed' verdicts, want 3\noutput:\n%s", got, out)
 	}
 	if !strings.Contains(out, "Failed: 0/3") {
 		t.Errorf("output missing success line\noutput:\n%s", out)
@@ -1138,8 +1145,8 @@ func TestCacheOutJSON(t *testing.T) {
 	if err := json.Unmarshal(data, &reports); err != nil {
 		t.Fatalf("parse report: %v\n%s", err, data)
 	}
-	if len(reports) != 2 {
-		t.Fatalf("got %d reports, want 2 (chat + messages)", len(reports))
+	if len(reports) != 3 {
+		t.Fatalf("got %d reports, want 3 (chat + responses + messages)", len(reports))
 	}
 	for _, r := range reports {
 		if r.Verdict != "cache observed" || r.SessionHitRate <= 0 {
@@ -1172,9 +1179,9 @@ func TestCacheFlagValidation(t *testing.T) {
 	if code != 2 || !strings.Contains(out, "--no-stream does not apply") {
 		t.Errorf("--no-stream cache: code = %d, want 2 with explanation\noutput:\n%s", code, out)
 	}
-	code, out = runRoot(t, "--config", cfg, "cache", "--api-format", "responses")
-	if code != 2 || !strings.Contains(out, "has no cache test") {
-		t.Errorf("--api-format responses cache: code = %d, want 2 with 'has no cache test'\noutput:\n%s", code, out)
+	code, out = runRoot(t, "--config", cfg, "cache", "--api-format", "nonsense")
+	if code != 2 || !strings.Contains(out, "unknown --api-format") {
+		t.Errorf("--api-format nonsense cache: code = %d, want 2 with unknown format\noutput:\n%s", code, out)
 	}
 }
 
