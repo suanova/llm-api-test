@@ -7,6 +7,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"llm-api-test/internal/config"
+	"llm-api-test/internal/registry"
 )
 
 // cacheUsage is the non-streamed JSON body the fake server replies with.
@@ -20,6 +23,21 @@ func cacheUsage(cached, written, input int) string {
 func jsonInt(n int) string {
 	b, _ := json.Marshal(n)
 	return string(b)
+}
+
+// messageCacheControl reports whether a message carries a content-block
+// cache_control in its decoded JSON content.
+func messageCacheControl(m Message) bool {
+	blocks, ok := m.Content.([]any)
+	if !ok {
+		return false
+	}
+	for _, b := range blocks {
+		if bm, ok := b.(map[string]any); ok && bm["cache_control"] != nil {
+			return true
+		}
+	}
+	return false
 }
 
 func TestCacheSession(t *testing.T) {
@@ -52,10 +70,11 @@ func TestCacheSession(t *testing.T) {
 		if toolBPs != 1 {
 			t.Errorf("turn %d: %d tool breakpoints, want 1", turn, toolBPs)
 		}
-		// Exactly one history breakpoint, on the last message.
+		// Exactly one history breakpoint, inside the last message's content
+		// block (the Anthropic wire shape).
 		histBPs := 0
 		for i := range req.Messages {
-			if req.Messages[i].CacheControl != nil {
+			if messageCacheControl(req.Messages[i]) {
 				histBPs++
 				if i != len(req.Messages)-1 {
 					t.Errorf("turn %d: breakpoint on message %d, want only the last", turn, i)
@@ -88,11 +107,11 @@ func TestCacheSession(t *testing.T) {
 	if len(turns) != 3 {
 		t.Fatalf("got %d turns, want 3", len(turns))
 	}
-	if turns[0].Cached != 0 || turns[0].CacheWrite != 5000 || turns[0].PromptTokens != 5000 {
-		t.Errorf("turn 1 = %+v, want cached=0 written=5000 prompt=5000", turns[0])
+	if turns[0].Cached != 0 || turns[0].CacheWrite != 5000 || turns[0].InputTokens != 0 {
+		t.Errorf("turn 1 = %+v, want cached=0 written=5000 input=0", turns[0])
 	}
-	if turns[1].Cached != 4970 || turns[1].CacheWrite != 0 || turns[1].PromptTokens != 5030 {
-		t.Errorf("turn 2 = %+v, want cached=4970 written=0 prompt=5030", turns[1])
+	if turns[1].Cached != 4970 || turns[1].CacheWrite != 0 || turns[1].InputTokens != 60 {
+		t.Errorf("turn 2 = %+v, want cached=4970 written=0 input=60", turns[1])
 	}
 	for i, tr := range turns {
 		if tr.Err != nil {
@@ -104,10 +123,10 @@ func TestCacheSession(t *testing.T) {
 	}
 }
 
-// TestCacheSessionReportsTotalPrompt pins the Anthropic usage translation:
-// input_tokens is only the uncached remainder, so PromptTokens must include
-// cache reads and writes.
-func TestCacheSessionReportsTotalPrompt(t *testing.T) {
+// TestCacheSessionReportsRawUsage pins the raw Anthropic usage fields:
+// input_tokens is the uncached remainder and cache reads/writes are reported
+// separately; derived totals happen in the runner under the contract.
+func TestCacheSessionReportsRawUsage(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		io.WriteString(w, cacheUsage(1000, 50, 100))
@@ -119,8 +138,8 @@ func TestCacheSessionReportsTotalPrompt(t *testing.T) {
 	if len(turns) != 1 {
 		t.Fatalf("got %d turns, want 1", len(turns))
 	}
-	if turns[0].PromptTokens != 1150 || turns[0].Cached != 1000 || turns[0].CacheWrite != 50 {
-		t.Errorf("turn = %+v, want prompt=1150 cached=1000 written=50", turns[0])
+	if turns[0].InputTokens != 100 || turns[0].Cached != 1000 || turns[0].CacheWrite != 50 {
+		t.Errorf("turn = %+v, want input=100 cached=1000 written=50", turns[0])
 	}
 }
 
@@ -148,5 +167,80 @@ func TestCacheSessionAbortsOnError(t *testing.T) {
 	}
 	if turns[0].Err != nil || turns[1].Err != nil {
 		t.Error("turns before the failure must not carry errors")
+	}
+}
+
+func TestCacheSessionPresenceFlags(t *testing.T) {
+	turns := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		turns++
+		w.Header().Set("Content-Type", "application/json")
+		switch turns {
+		case 1:
+			io.WriteString(w, `{"content":[{"type":"text","text":"answer"}],"usage":{"input_tokens":5000,"output_tokens":20,"cache_read_input_tokens":0,"cache_creation_input_tokens":5000}}`)
+		default:
+			io.WriteString(w, `{"content":[{"type":"text","text":"answer"}],"usage":{"input_tokens":60,"output_tokens":20}}`)
+		}
+	}))
+	defer server.Close()
+
+	client := New(server.URL, "test-key", nil, false)
+	got := (&CacheCase{client: client}).RunSession(context.Background(), "m", 2, nil)
+	if !got[0].HitObserved || !got[0].InputObserved || got[0].InputTokens != 5000 {
+		t.Errorf("turn 1 = %+v, want observed hit/input with raw input 5000", got[0])
+	}
+	if got[1].HitObserved {
+		t.Errorf("turn 2 = %+v, want HitObserved=false when cache_read field absent", got[1])
+	}
+	if !got[1].InputObserved || got[1].InputTokens != 60 {
+		t.Errorf("turn 2 = %+v, want InputObserved=true raw input 60", got[1])
+	}
+}
+
+func TestCacheSessionNullHitFieldMissing(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"content":[{"type":"text","text":"answer"}],"usage":{"input_tokens":5000,"output_tokens":20,"cache_read_input_tokens":null}}`)
+	}))
+	defer server.Close()
+	got := (&CacheCase{client: New(server.URL, "test-key", nil, false)}).RunSession(context.Background(), "m", 1, nil)
+	if len(got) != 1 {
+		t.Fatalf("got %d turns, want 1", len(got))
+	}
+	if got[0].HitObserved {
+		t.Errorf("HitObserved = true for null cache field, want false: %+v", got[0])
+	}
+	if !got[0].InputObserved || got[0].InputTokens != 5000 {
+		t.Errorf("turn = %+v, want input observed with 5000", got[0])
+	}
+}
+
+func TestCacheReasoningEffort(t *testing.T) {
+	for _, tc := range []struct {
+		effort   string
+		wantType string
+	}{
+		{"none", "disabled"},
+		{"high", ""},
+	} {
+		t.Run(tc.effort, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				req := decodeRequest(t, r)
+				if tc.wantType == "" {
+					if req.Thinking != nil {
+						t.Errorf("thinking = %+v, want nil", req.Thinking)
+					}
+				} else if req.Thinking == nil || req.Thinking.Type != tc.wantType {
+					t.Errorf("thinking = %+v, want type %q", req.Thinking, tc.wantType)
+				}
+				w.Header().Set("Content-Type", "application/json")
+				io.WriteString(w, `{"content":[{"type":"text","text":"answer"}],"usage":{"input_tokens":10,"output_tokens":2}}`)
+			}))
+			defer server.Close()
+			bc := Format().Cache(registry.Params{Config: &config.Config{BaseURL: server.URL, APIKey: "k"}, ReasoningEffort: tc.effort})
+			if turns := bc.RunSession(context.Background(), "m", 1, nil); len(turns) != 1 || turns[0].Err != nil {
+				t.Fatalf("session failed: %+v", turns)
+			}
+		})
 	}
 }

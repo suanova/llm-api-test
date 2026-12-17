@@ -314,64 +314,215 @@ func (r BenchmarkReport) JSON(model, baseURL, apiFormat string) BenchmarkJSONRep
 
 // CacheJSONTurn is one session turn in JSON form.
 type CacheJSONTurn struct {
-	Turn         int    `json:"turn"`
-	PromptTokens int    `json:"prompt_tokens"`
-	Cached       int    `json:"cached"`
-	CacheWrite   int    `json:"cache_write"`
-	Miss         int    `json:"miss"`
-	TotalMS      int64  `json:"total_ms"`
-	Error        string `json:"error,omitempty"`
+	Turn          int    `json:"turn"`
+	InputTokens   int    `json:"input_tokens"`
+	InputObserved bool   `json:"input_observed"`
+	PromptTokens  int    `json:"prompt_tokens,omitempty"`
+	Cached        int    `json:"cached"`
+	CacheWrite    int    `json:"cache_write"`
+	HitObserved   bool   `json:"hit_observed"`
+	Miss          int    `json:"miss,omitempty"`
+	TotalMS       int64  `json:"total_ms"`
+	Error         string `json:"error,omitempty"`
 }
 
 // CacheJSONReport is one cache session.
 type CacheJSONReport struct {
-	Model           string          `json:"model"`
-	BaseURL         string          `json:"base_url"`
-	APIFormat       string          `json:"api_format"`
-	CaseID          string          `json:"case_id"`
-	Turns           []CacheJSONTurn `json:"turns"`
-	SessionHitRate  float64         `json:"session_token_hit_rate"`
-	WarmHitRate     float64         `json:"warm_token_hit_rate"`
-	RequestLevelHit float64         `json:"warm_request_hit_rate"`
-	CachedTokens    int64           `json:"cached_tokens_total"`
-	PromptTokens    int64           `json:"prompt_tokens_total"`
-	ColdTotalMS     int64           `json:"cold_total_ms"`
-	WarmTotalP50MS  int64           `json:"warm_total_p50_ms"`
-	FailedTurns     int             `json:"failed_turns"`
-	Verdict         string          `json:"verdict"`
+	Model              string          `json:"model"`
+	BaseURL            string          `json:"base_url"`
+	APIFormat          string          `json:"api_format"`
+	CaseID             string          `json:"case_id"`
+	Design             string          `json:"design"`
+	TotalInputContract string          `json:"total_input_contract"`
+	Turns              []CacheJSONTurn `json:"turns"`
+	SessionHitRate     *float64        `json:"session_token_hit_rate,omitempty"`
+	WarmHitRate        *float64        `json:"warm_token_hit_rate,omitempty"`
+	RequestLevelHit    float64         `json:"warm_request_hit_rate"`
+	HitObserved        int             `json:"hit_observed"`
+	HitMissing         int             `json:"hit_missing"`
+	WarmObserved       int             `json:"warm_observed"`
+	ColdTurnHit        bool            `json:"cold_turn_hit"`
+	TokenPairs         int             `json:"token_pairs"`
+	WarmTokenPairs     int             `json:"warm_token_pairs"`
+	InputTokensTotal   int64           `json:"input_tokens_total"`
+	CachedTokensTotal  int64           `json:"cached_tokens_total"`
+	PromptTokensTotal  int64           `json:"prompt_tokens_total,omitempty"`
+	ColdTotalMS        int64           `json:"cold_total_ms"`
+	WarmTotalP50MS     int64           `json:"warm_total_p50_ms"`
+	FailedTurns        int             `json:"failed_turns"`
+	Verdict            string          `json:"verdict"`
 }
 
 // CacheJSON converts a cache report into machine-readable form.
 func (r CacheReport) CacheJSON(model, baseURL, apiFormat string) CacheJSONReport {
 	j := CacheJSONReport{
-		Model:           model,
-		BaseURL:         baseURL,
-		APIFormat:       apiFormat,
-		CaseID:          r.CaseID,
-		SessionHitRate:  r.SessionHitRate,
-		WarmHitRate:     r.WarmHitRate,
-		RequestLevelHit: r.RequestLevelHit,
-		CachedTokens:    r.CachedTokens,
-		PromptTokens:    r.PromptTokens,
-		ColdTotalMS:     r.ColdTotal.Milliseconds(),
-		WarmTotalP50MS:  r.WarmTotalP50.Milliseconds(),
-		FailedTurns:     r.FailedTurns,
-		Verdict:         r.Verdict,
-		Turns:           make([]CacheJSONTurn, 0, len(r.Turns)),
+		Model:              model,
+		BaseURL:            baseURL,
+		APIFormat:          apiFormat,
+		CaseID:             r.CaseID,
+		Design:             "session",
+		TotalInputContract: string(r.TotalInputContract),
+		SessionHitRate:     r.SessionHitRate,
+		WarmHitRate:        r.WarmHitRate,
+		RequestLevelHit:    r.RequestLevelHit,
+		HitObserved:        r.HitObserved,
+		HitMissing:         r.HitMissing,
+		WarmObserved:       r.WarmObserved,
+		ColdTurnHit:        r.ColdTurnHit,
+		TokenPairs:         r.TokenPairs,
+		WarmTokenPairs:     r.WarmTokenPairs,
+		InputTokensTotal:   r.InputTokensTotal,
+		CachedTokensTotal:  r.CachedTokensTotal,
+		PromptTokensTotal:  r.PromptTokensTotal,
+		ColdTotalMS:        r.ColdTotal.Milliseconds(),
+		WarmTotalP50MS:     r.WarmTotalP50.Milliseconds(),
+		FailedTurns:        r.FailedTurns,
+		Verdict:            r.Verdict,
+		Turns:              make([]CacheJSONTurn, 0, len(r.Turns)),
 	}
 	for _, t := range r.Turns {
 		jt := CacheJSONTurn{
-			Turn:         t.Turn,
-			PromptTokens: t.PromptTokens,
-			Cached:       t.Cached,
-			CacheWrite:   t.CacheWrite,
-			Miss:         t.PromptTokens - t.Cached - t.CacheWrite,
-			TotalMS:      t.Total.Milliseconds(),
+			Turn:          t.Turn,
+			InputTokens:   t.InputTokens,
+			InputObserved: t.InputObserved,
+			Cached:        t.Cached,
+			CacheWrite:    t.CacheWrite,
+			HitObserved:   t.HitObserved,
+			TotalMS:       t.Total.Milliseconds(),
+		}
+		if total, known := cacheTurnTotal(t, r.TotalInputContract); known {
+			jt.PromptTokens = total
+			if t.HitObserved {
+				jt.Miss = total - t.Cached - t.CacheWrite
+			}
 		}
 		if t.Err != nil {
 			jt.Error = t.Err.Error()
 		}
 		j.Turns = append(j.Turns, jt)
+	}
+	return j
+}
+
+// CachePhaseJSONReport is one phase of a groups-design cache report.
+type CachePhaseJSONReport struct {
+	Phase              string     `json:"phase"`
+	Requests           int        `json:"requests"`
+	HitFieldObserved   int        `json:"hit_field_observed"`
+	HitFieldMissing    int        `json:"hit_field_missing"`
+	HitRequests        int        `json:"hit_requests"`
+	RequestHitRate     float64    `json:"request_hit_rate"`
+	TokenCoverage      *float64   `json:"token_coverage,omitempty"`
+	TokenCoveragePairs int        `json:"token_coverage_pairs"`
+	AssertPassed       int        `json:"assert_passed"`
+	Valid              *ValidJSON `json:"valid"`
+	TTFB               *StatsJSON `json:"ttfb,omitempty"`
+	TTFT               *StatsJSON `json:"ttft,omitempty"`
+	Total              StatsJSON  `json:"total"`
+}
+
+// CacheProbeJSON is one groups-design probe in JSON form.
+type CacheProbeJSON struct {
+	Group         int    `json:"group"`
+	Phase         string `json:"phase"`
+	Branch        string `json:"branch"`
+	InputTokens   int    `json:"input_tokens"`
+	Cached        int    `json:"cached"`
+	CacheWrite    int    `json:"cache_write"`
+	HitObserved   bool   `json:"hit_observed"`
+	InputObserved bool   `json:"input_observed"`
+	AssertOK      bool   `json:"assert_ok"`
+	TTFBMS        int64  `json:"ttfb_ms,omitempty"`
+	TTFTMS        int64  `json:"ttft_ms,omitempty"`
+	TotalMS       int64  `json:"total_ms"`
+	Error         string `json:"error,omitempty"`
+}
+
+// CacheGroupsJSONReport is one groups-design cache run.
+type CacheGroupsJSONReport struct {
+	Model               string                 `json:"model"`
+	BaseURL             string                 `json:"base_url"`
+	APIFormat           string                 `json:"api_format"`
+	CaseID              string                 `json:"case_id"`
+	Design              string                 `json:"design"`
+	Groups              int                    `json:"groups"`
+	TotalInputContract  string                 `json:"total_input_contract"`
+	Phases              []CachePhaseJSONReport `json:"phases"`
+	Probes              []CacheProbeJSON       `json:"probes"`
+	IndependentGroups   int                    `json:"independent_groups"`
+	PairedGroups        int                    `json:"paired_groups"`
+	WarmMinusColdTTFTMS *int64                 `json:"warm_minus_cold_ttft_ms,omitempty"`
+	ColdPollution       int                    `json:"cold_pollution"`
+	Assertion           *AssertionJSON         `json:"assertion,omitempty"`
+	Failed              int                    `json:"failed"`
+	Verdict             string                 `json:"verdict"`
+	ElapsedMS           int64                  `json:"elapsed_ms"`
+}
+
+// CacheGroupsJSON converts a groups report into machine-readable form.
+func (r CacheGroupsReport) CacheGroupsJSON(model, baseURL, apiFormat string) CacheGroupsJSONReport {
+	j := CacheGroupsJSONReport{
+		Model:              model,
+		BaseURL:            baseURL,
+		APIFormat:          apiFormat,
+		CaseID:             r.CaseID,
+		Design:             "groups",
+		Groups:             r.Groups,
+		TotalInputContract: string(r.TotalInputContract),
+		IndependentGroups:  r.IndependentGroups,
+		PairedGroups:       r.PairedGroups,
+		ColdPollution:      r.ColdPollution,
+		Failed:             r.Failed,
+		Verdict:            r.Verdict,
+		ElapsedMS:          r.Elapsed.Milliseconds(),
+		Phases:             make([]CachePhaseJSONReport, 0, len(r.Phases)),
+		Probes:             make([]CacheProbeJSON, 0, len(r.Probes)),
+	}
+	if r.WarmMinusColdTTFT != nil {
+		ms := r.WarmMinusColdTTFT.Milliseconds()
+		j.WarmMinusColdTTFTMS = &ms
+	}
+	if r.AssertionChecked > 0 {
+		j.Assertion = &AssertionJSON{Checked: r.AssertionChecked, Passed: r.AssertionPassed}
+	}
+	for _, ph := range r.Phases {
+		ttfb := statsJSON(ph.TTFB)
+		ttft := statsJSON(ph.TTFT)
+		j.Phases = append(j.Phases, CachePhaseJSONReport{
+			Phase:              ph.Phase,
+			Requests:           ph.Requests,
+			HitFieldObserved:   ph.HitObserved,
+			HitFieldMissing:    ph.HitMissing,
+			HitRequests:        ph.HitRequests,
+			RequestHitRate:     ph.RequestHitRate,
+			TokenCoverage:      ph.TokenCoverage,
+			TokenCoveragePairs: ph.TokenCoveragePairs,
+			AssertPassed:       ph.AssertPassed,
+			Valid:              &ValidJSON{TTFB: ph.ValidTTFB, TTFT: ph.ValidTTFT, Total: ph.ValidTotal},
+			TTFB:               &ttfb,
+			TTFT:               &ttft,
+			Total:              statsJSON(ph.Total),
+		})
+	}
+	for _, p := range r.Probes {
+		jp := CacheProbeJSON{
+			Group:         p.Group,
+			Phase:         p.Phase,
+			Branch:        p.Branch,
+			InputTokens:   p.InputTokens,
+			Cached:        p.Cached,
+			CacheWrite:    p.CacheWrite,
+			HitObserved:   p.HitObserved,
+			InputObserved: p.InputObserved,
+			AssertOK:      p.AssertOK,
+			TTFBMS:        p.TTFB.Milliseconds(),
+			TTFTMS:        p.TTFT.Milliseconds(),
+			TotalMS:       p.Total.Milliseconds(),
+		}
+		if p.Err != nil {
+			jp.Error = p.Err.Error()
+		}
+		j.Probes = append(j.Probes, jp)
 	}
 	return j
 }

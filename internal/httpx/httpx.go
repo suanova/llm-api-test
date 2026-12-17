@@ -4,6 +4,7 @@
 package httpx
 
 import (
+	"bytes"
 	"crypto/tls"
 	"encoding/json"
 	"fmt"
@@ -20,6 +21,28 @@ func FreshClient() *http.Client {
 	tr.DisableKeepAlives = true
 	tr.TLSNextProto = map[string]func(string, *tls.Conn) http.RoundTripper{}
 	return &http.Client{Transport: tr}
+}
+
+// JSONPathPresent reports whether every key in path exists as a member of the
+// nested JSON objects in raw and the leaf value is not null. It returns false
+// for non-object JSON, a missing key, or a null leaf.
+func JSONPathPresent(raw []byte, path ...string) bool {
+	if len(path) == 0 {
+		return len(raw) > 0
+	}
+	cur := raw
+	for _, key := range path {
+		var obj map[string]json.RawMessage
+		if err := json.Unmarshal(cur, &obj); err != nil {
+			return false
+		}
+		next, ok := obj[key]
+		if !ok {
+			return false
+		}
+		cur = next
+	}
+	return !bytes.Equal(bytes.TrimSpace(cur), []byte("null"))
 }
 
 // APIError is returned for non-2xx responses.

@@ -14,12 +14,12 @@ fields, echoed in the `-o report.json` output.
 | `compatibility` | 35 cases per model by default (11 chat / 13 responses / 11 messages; the 3 tool cases send a second closure request, so 38 requests per model); plus 31 opt-in probe cases (chat 13 / responses 8 / messages 10) when `--profile` is set or a probe is selected by name; a format's remaining cases are skipped (`NOT_RUN`) once its first selected case is a non-`PASS` `basic` | tiny prompts (`"Reply with exactly the word: pong"`, `"Say: hello"`, tool-closure prompt, parameter probes) | none for chat/responses (the provider's default); 1024 for messages, 4096 for `messages:thinking` (1024 of it a thinking budget) | ~1-2k total: most cases are a few dozen tokens, `responses:reasoning` (effort `high`, uncapped) and `messages:thinking` dominate. Seconds to ~a minute; the whole run is capped at 10 minutes |
 | `latency` | 10 iters × 5 concurrency = 50 requests; `--scenario all` runs 3 scenarios × 20 serial per format (180 requests across 3 formats) | `"Reply with exactly the word: pong"`, or the three scenario prompts (short arithmetic, 180-line prefix + arithmetic, JSON array 1..100) | 4096 (unused for pong; scenario answers are short except long-output) | ~1k default; scenario suite ≈ ~30k input + ~7k output per format, still cheap; seconds to a couple of minutes |
 | `throughput` | 3 iters × 3 concurrency = 9 requests | ~3000-word article task (short instruction, long generation) | 4096 \* | ~40-60k output; ~3-5 min |
-| `cache` | 1 session, 8 turns, history grows each turn | ~2k-token system prompt + 170-line knowledge base + 6 tool schemas, then one question per turn | 300 per turn | ~50k input per session (~90% served from cache on warm turns, billed at the provider's cache-read rate), ~2.4k output max |
+| `cache` | session: 1 session, 8 turns (default); groups: 8 groups × 4 phases per format = 32 streamed requests (96 across 3 formats) | session: ~2k-token system prompt + 170-line knowledge base + 6 tool schemas, then one question per turn; groups: 140-line inventory prefix per group branch + `Return exactly CACHE_OK.` | 300 per turn / probe | session ~50k input per session (~90% served from cache on warm turns), ~2.4k output max; groups ~48k input + ~5k output per format |
 | `soak` | 1 hour: ~120 short turns + 12 long turns (`--long-every 10`) | short: `"Reply with exactly the word: ok"`; long: ~400-500-word writing task | 64 / 512 | ~10-15k total; the cost is an hour of run time, not tokens |
 
 The rows are per default run: `chat` only, except for `compatibility`, which
-defaults to all three formats. `--api-format all` widens a benchmark command
-to 3 formats and a `cache`/`soak` run to 2 (each format is its own request
+defaults to all three formats. `--api-format all` widens a benchmark or
+`cache` run to 3 formats and a `soak` run to 2 (each format is its own request
 set or session, run in sequence), so multiply accordingly — and every model
 in the config multiplies again.
 
@@ -423,21 +423,81 @@ cache lines:
 
 ### Cache hit rate
 
-The `cache` command runs a session-shaped cache hit-rate test: a stable
-prefix (system prompt + tool definitions) plus a conversation history that
-grows one turn at a time, mirroring how agent clients (Claude Code, Codex)
-actually use prompt caching.
+The `cache` command measures whether prompt caching actually works end-to-end,
+in two designs:
+
+- **session** (default): a realistic agent session — a stable prefix (system
+  prompt + tool definitions) plus a conversation history that grows one turn
+  at a time (chat automatic cache, responses automatic cache, messages
+  `cache_control: ephemeral` breakpoints). Non-streamed.
+- **groups** (`--design groups`): a controlled cold/warm A/B measurement —
+  `--groups` independent groups (default 8) × 4 phases (`prewarm`, `warm1`,
+  `cold`, `warm2`) = 32 streamed requests per format, 96 across three formats.
+  Each group has a unique random warm prefix and a unique cold prefix (140
+  inventory lines + `Return exactly CACHE_OK.`); even groups run
+  `prewarm → warm1 → cold → warm2`, odd groups `prewarm → cold → warm1 →
+  warm2`; the command waits `--cache-wait` (default 3s) after each `prewarm`.
+  Responses are asserted to be exactly `CACHE_OK` (assertion failures exit 1).
 
 ```bash
-./llm-api-test cache                        # chat (default)
-./llm-api-test cache --api-format messages  # Anthropic-style cache_control
-./llm-api-test cache --api-format all       # both sessions
+./llm-api-test cache                        # session design, chat (default)
+./llm-api-test cache --api-format all       # chat + responses + messages sessions
 ./llm-api-test cache --turns 5              # shorter session
+./llm-api-test cache --design groups        # controlled groups design (8 groups)
+./llm-api-test cache --design groups --api-format all --groups 8 --cache-wait 3s --reasoning-effort none
+./llm-api-test cache --api-format messages --messages-total-input exclusive  # confirm messages total-input semantics
 ```
 
-Cache sessions are always non-streamed. The report shows per-turn
-cached/written tokens, session and warm-turn hit rates, and a verdict:
-`cache observed`, `no cache observed`, or `inconclusive`.
+- **Field accounting**: a cache field present with value 0 counts as observed;
+  an absent field is missing (counted, never treated as 0 hits). Reports show
+  `Hit fields: observed N, missing M` (session) or per-phase
+  `hit_field_observed` / `hit_field_missing` (groups). A session whose warm
+  turns never report a hit field is `inconclusive`, not `no cache observed`.
+- **Total-input contract**: chat/responses report inclusive input counts
+  automatically. For messages, `--messages-total-input` defaults to
+  `unconfirmed` — no token coverage / token-weighted rates are reported (raw
+  input/cached/written tokens and request-level hit rate still are). Pass
+  `exclusive` (`total = input_tokens + cache_read + cache_creation`) or
+  `inclusive` (`total = input_tokens`) once the endpoint's semantics are
+  confirmed. Reports carry `total_input_contract`.
+- **Groups report** (per format/model): per-phase requests, hit observed/miss,
+  hit requests, request hit rate, token coverage (when the contract is known),
+  and TTFB/TTFT/Total summaries; `Warm-vs-cold TTFT` median over groups where
+  warm1, cold and warm2 all have a TTFT; `Cold pollution` count (cold-phase
+  probes reporting cache hits — not a clean cold baseline); `Assertion`
+  passed/checked; verdict `cache observed` (any warm hit), `no cache observed`
+  (warm hit field observed, no hits), or `inconclusive` (no warm hit field
+  observed).
+- **Session report**: per-turn raw tokens, observed/missing counts, cold-turn
+  hit flag (turn 1 with cached tokens: the fixed prefix may already be warm
+  from a prior run), request-level hit rate over observed warm turns, and
+  token-weighted session/warm rates when the contract is known. Verdict adds
+  `inconclusive` when no warm turn reports a hit field.
+- **`--reasoning-effort E`** is passed to chat (`reasoning_effort`) /
+  responses (`reasoning.effort`); `none` sends `thinking: {"type": "disabled"}`
+  for messages. Default leaves the provider default; pass `none` to mirror the
+  reference package's thinking-disabled cache measurement.
+- `--no-stream` is rejected for both designs: sessions are always non-streamed,
+  group probes always streamed (for TTFT pairing).
+- `--turns` applies only to `--design session`; `--groups` / `--cache-wait`
+  only to `--design groups` (using them with the wrong design exits 2).
+
+Example groups output:
+
+```
+  chat:cache-groups  (8 groups x 4 phases = 32 requests, streamed)
+    Total input contract: inclusive
+    Phase    reqs  hit obs/miss  hits  req hit%  token cov  TTFT p50  Total p50
+    prewarm  8     8/0           0     0.0%      0.0%       1.1s      1.2s
+    warm1    8     8/0           8     100.0%    98.8%      220ms     300ms
+    cold     8     8/0           0     0.0%      0.0%       1.2s      1.3s
+    warm2    8     8/0           8     100.0%    98.8%      210ms     290ms
+    Warm-vs-cold TTFT: median -980ms over 8/8 paired groups
+    Cold pollution: 0
+    Assertion: 32/32
+    Verdict: cache observed
+    Failed: 0/32
+```
 
 ### Soak (long-duration stability)
 

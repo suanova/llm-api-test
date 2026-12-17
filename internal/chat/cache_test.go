@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"llm-api-test/internal/cases"
+	"llm-api-test/internal/config"
+	"llm-api-test/internal/registry"
 )
 
 func TestCacheSession(t *testing.T) {
@@ -54,11 +56,11 @@ func TestCacheSession(t *testing.T) {
 	if len(turns) != 3 {
 		t.Fatalf("got %d turns, want 3", len(turns))
 	}
-	if turns[0].Cached != 0 || turns[0].CacheWrite != 0 || turns[0].PromptTokens != 5000 {
-		t.Errorf("turn 1 = %+v, want cached=0 written=0 prompt=5000", turns[0])
+	if turns[0].Cached != 0 || turns[0].CacheWrite != 0 || turns[0].InputTokens != 5000 {
+		t.Errorf("turn 1 = %+v, want cached=0 written=0 input=5000", turns[0])
 	}
-	if turns[1].Cached != 4970 || turns[1].CacheWrite != 0 || turns[1].PromptTokens != 5030 {
-		t.Errorf("turn 2 = %+v, want cached=4970 written=0 prompt=5030", turns[1])
+	if turns[1].Cached != 4970 || turns[1].CacheWrite != 0 || turns[1].InputTokens != 5030 {
+		t.Errorf("turn 2 = %+v, want cached=4970 written=0 input=5030", turns[1])
 	}
 	for i, tr := range turns {
 		if tr.Err != nil {
@@ -116,5 +118,71 @@ func TestCacheSessionAbortsOnError(t *testing.T) {
 	}
 	if turns[1].Err == nil {
 		t.Error("turn 2: want error, got nil")
+	}
+}
+
+func TestCacheSessionPresenceFlags(t *testing.T) {
+	turns := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		turns++
+		w.Header().Set("Content-Type", "application/json")
+		switch turns {
+		case 1: // zero value present: observed
+			io.WriteString(w, `{"choices":[{"message":{"content":"answer"}}],"usage":{"prompt_tokens":5000,"completion_tokens":20,"prompt_tokens_details":{"cached_tokens":0}}}`)
+		case 2: // hit field absent: missing
+			io.WriteString(w, `{"choices":[{"message":{"content":"answer"}}],"usage":{"prompt_tokens":5030,"completion_tokens":20}}`)
+		default: // DeepSeek-style zero present: observed
+			io.WriteString(w, `{"choices":[{"message":{"content":"answer"}}],"usage":{"prompt_tokens":5060,"completion_tokens":20,"prompt_cache_hit_tokens":0,"prompt_cache_miss_tokens":5060}}`)
+		}
+	}))
+	defer server.Close()
+
+	client := New(server.URL, "test-key", nil, false)
+	got := (&CacheCase{client: client}).RunSession(context.Background(), "m", 3, nil)
+	if len(got) != 3 {
+		t.Fatalf("got %d turns, want 3", len(got))
+	}
+	if !got[0].HitObserved || got[0].Cached != 0 || got[0].InputTokens != 5000 || !got[0].InputObserved {
+		t.Errorf("turn 1 = %+v, want observed zero hit with input 5000", got[0])
+	}
+	if got[1].HitObserved || got[1].InputObserved != true {
+		t.Errorf("turn 2 = %+v, want HitObserved=false InputObserved=true", got[1])
+	}
+	if !got[2].HitObserved {
+		t.Errorf("turn 3 = %+v, want DeepSeek-style zero field observed", got[2])
+	}
+}
+
+func TestCacheSessionNullHitFieldMissing(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"choices":[{"message":{"content":"answer"}}],"usage":{"prompt_tokens":5000,"completion_tokens":20,"prompt_cache_hit_tokens":null}}`)
+	}))
+	defer server.Close()
+	got := (&CacheCase{client: New(server.URL, "test-key", nil, false)}).RunSession(context.Background(), "m", 1, nil)
+	if len(got) != 1 {
+		t.Fatalf("got %d turns, want 1", len(got))
+	}
+	if got[0].HitObserved {
+		t.Errorf("HitObserved = true for null cache field, want false: %+v", got[0])
+	}
+	if !got[0].InputObserved || got[0].InputTokens != 5000 {
+		t.Errorf("turn = %+v, want input observed with 5000", got[0])
+	}
+}
+
+func TestCacheReasoningEffort(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		req := decodeRequest(t, r)
+		if req.ReasoningEffort != "none" {
+			t.Errorf("reasoning_effort = %q, want none", req.ReasoningEffort)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"choices":[{"message":{"content":"answer"}}],"usage":{"prompt_tokens":10,"completion_tokens":2}}`)
+	}))
+	defer server.Close()
+	bc := Format().Cache(registry.Params{Config: &config.Config{BaseURL: server.URL, APIKey: "k"}, ReasoningEffort: "none"})
+	if turns := bc.RunSession(context.Background(), "m", 1, nil); len(turns) != 1 || turns[0].Err != nil {
+		t.Fatalf("session failed: %+v", turns)
 	}
 }

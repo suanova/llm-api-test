@@ -95,12 +95,14 @@ type BenchmarkCase interface {
 
 // CacheTurn is the observation from one session turn.
 type CacheTurn struct {
-	Turn         int
-	PromptTokens int // total prompt tokens this request
-	Cached       int // tokens served from cache (read)
-	CacheWrite   int // tokens written to cache; 0 for chat (automatic cache)
-	Total        time.Duration
-	Err          error // non-nil: turn failed, session aborts
+	Turn          int
+	InputTokens   int  // raw provider input tokens (prompt_tokens / input_tokens)
+	Cached        int  // tokens served from cache (read)
+	CacheWrite    int  // tokens written to cache; 0 for chat (automatic cache)
+	HitObserved   bool // provider reported a cache-hit field this turn
+	InputObserved bool // provider reported an input-token field this turn
+	Total         time.Duration
+	Err           error // non-nil: turn failed, session aborts
 }
 
 // CacheCase is one simulated agent session. Turns are strictly sequential:
@@ -112,6 +114,42 @@ type CacheCase interface {
 	Desc() string
 	RunSession(ctx context.Context, model string, turns int, progress func(done int)) []CacheTurn
 }
+
+// CacheProbe describes one groups-design cache request.
+type CacheProbe struct {
+	Group  int
+	Phase  string // prewarm | warm1 | cold | warm2
+	Branch string // warm | cold
+	Prompt string
+}
+
+// CacheProbeResult is one groups-design probe's observed outcome.
+type CacheProbeResult struct {
+	InputTokens       int    // raw provider input token count (prompt_tokens / input_tokens)
+	Cached            int    // cache-hit tokens reported
+	CacheWrite        int    // cache-write tokens reported
+	HitObserved       bool   // provider reported a cache-hit field (value may be 0)
+	InputObserved     bool   // provider reported an input-token field
+	Content           string // response text, used for the CACHE_OK assertion
+	TTFB, TTFT, Total time.Duration
+	Err               error
+}
+
+// CacheGroupCase sends one groups-design probe; all probes are streamed.
+type CacheGroupCase interface {
+	ID() string
+	Desc() string
+	RunProbe(ctx context.Context, model string, probe CacheProbe) *CacheProbeResult
+}
+
+// TotalInputContract says how cached tokens relate to the reported input count.
+type TotalInputContract string
+
+const (
+	ContractInclusive   TotalInputContract = "inclusive"   // input count includes cache reads/writes
+	ContractExclusive   TotalInputContract = "exclusive"   // input count excludes cache reads/writes
+	ContractUnconfirmed TotalInputContract = "unconfirmed" // semantics unknown; no coverage
+)
 
 // SoakClass is the coarse outcome of one soak turn (design.md "soak").
 type SoakClass string
@@ -171,10 +209,11 @@ type Params struct {
 // Format describes one API format (chat, responses, messages). The format
 // packages build their cases from Params.
 type Format struct {
-	Name      string
-	Desc      string
-	Cases     func(Params) []CompatCase // ordered: basic first
-	Benchmark func(Params) BenchmarkCase
-	Cache     func(Params) CacheCase // nil when the format has no cache test
-	Soak      func(Params) SoakCase  // nil when the format has no soak test
+	Name        string
+	Desc        string
+	Cases       func(Params) []CompatCase // ordered: basic first
+	Benchmark   func(Params) BenchmarkCase
+	Cache       func(Params) CacheCase      // nil when the format has no cache test
+	CacheGroups func(Params) CacheGroupCase // nil when the format has no groups cache test
+	Soak        func(Params) SoakCase       // nil when the format has no soak test
 }

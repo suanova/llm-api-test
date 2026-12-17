@@ -51,10 +51,16 @@ type Request struct {
 	MaxOutputTokens *int       `json:"max_output_tokens,omitempty"`
 }
 
+// InputTokensDetails reports the cached share of input tokens.
+type InputTokensDetails struct {
+	CachedTokens int `json:"cached_tokens"`
+}
+
 // Usage holds token counts from the response.
 type Usage struct {
-	InputTokens  int `json:"input_tokens"`
-	OutputTokens int `json:"output_tokens"`
+	InputTokens        int                 `json:"input_tokens"`
+	OutputTokens       int                 `json:"output_tokens"`
+	InputTokensDetails *InputTokensDetails `json:"input_tokens_details,omitempty"`
 }
 
 // OutputItem is one entry in the response output array.

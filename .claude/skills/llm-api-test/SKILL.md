@@ -29,7 +29,7 @@ probes; only the five types below):
 | `compatibility` | does the API implement the feature surface and protocol contract? (35 default cases: positive, tool closure, stream/usage, 15 negative; plus 31 opt-in sampling probes judged against a reviewed baseline profile) | chat, responses, messages | cheap |
 | `latency` | how fast is a short request (TTFB/TTFT/Total)? (`--scenario` adds three deterministic workloads with answer checks) | chat, responses, messages | cheap |
 | `throughput` | how fast does it generate (tokens/s, long prompt)? | chat, responses, messages | **expensive — opt-in** |
-| `cache` | does prompt caching actually hit in a session? | chat, messages | ~1-2 min |
+| `cache` | does prompt caching actually hit in a session (or the controlled groups cold/warm A/B design)? | chat, responses, messages | ~1-2 min (session); ~2-4 min (groups) |
 | `soak` | is it stable over a long window (drops, stalls, idle resets)? | chat, messages | **1h+ — never unprompted** |
 
 Types **combine freely** in one job: run the chosen subset as separate
@@ -48,7 +48,10 @@ token/wall-clock figures in "Cost of a default run".
    - benchmark: default `--api-format chat`. **Throughput is opt-in and
      expensive** — never run the `throughput` command unless the user asked
      for it. `latency` is cheap; offer it freely.
-   - cache/soak: `chat`/`messages` only (no `responses` in v1).
+   - cache: all three formats; choose `--design session` (default, realistic
+     agent session) or `--design groups` (controlled cold/warm A/B; default 8
+     groups × 4 phases per format = 32 streamed requests). soak:
+     `chat`/`messages` only (no `responses`).
 2. **Providers**: discover `config.*.yaml` files in the repo root, show the
    user the list, and ask which to test. The user may also name configs
    directly. Config files hold real API keys — never print their contents.
@@ -93,7 +96,7 @@ full table and caveats.
 |---|---|---|---|
 | `latency` | 10×5 = 50 short req (or `--scenario all`: 3 × 20 serial per format) | ~1k total default; scenario suite ~30k input + ~7k output per format | seconds (scenario suite: ~1-3 min) |
 | `throughput` | 3×3 = 9 long req | ~40-60k **output** | ~3-5 min |
-| `cache` | 8-turn session | ~50k input, mostly cache-hit on warm turns | ~1-2 min |
+| `cache` | 8-turn session (or `--design groups`: 8 groups × 4 phases per format) | ~50k input, mostly cache-hit on warm turns; groups ~48k input + ~5k output per format | ~1-2 min (session); ~2-4 min (groups) |
 | `soak` | 1h: ~120 short + 12 long turns | ~10-15k total | 1h (the run time is the cost) |
 
 So the expensive things are `throughput` (≈ same output tokens as an hour of
@@ -211,25 +214,44 @@ selector. Without a profile they are observation-only (`INCONCLUSIVE`, detail
 ### Cache hit rate
 
 ```bash
-./llm-api-test cache -c <config> --api-format chat|messages|all --turns 8
+./llm-api-test cache -c <config> --api-format chat|responses|messages|all --turns 8
+./llm-api-test cache -c <config> --design groups --api-format all --groups 8 --cache-wait 3s --reasoning-effort none
+./llm-api-test cache -c <config> --api-format messages --messages-total-input exclusive
 ```
 
-- Session-shaped: a stable prefix (system prompt + tool definitions) with a
-  history growing one turn at a time — mirrors how Claude Code (explicit
-  `cache_control` breakpoints) and Codex (automatic prefix cache) actually
-  use caching. Repeated identical requests would not represent real agent
-  traffic.
-- Always non-streamed. Reports per-turn cached/written tokens, session and
-  warm-turn hit rates, and a verdict (`cache observed` / `no cache
-  observed` / `inconclusive`). `no cache observed` is a valid result — it is
-  exactly what a proxy that strips `cache_control` looks like.
-- `chat` needs no cache parameters (automatic cache); `messages` uses three
+- **Session design** (default, `--design session`): a stable prefix (system
+  prompt + tool definitions) with a history growing one turn at a time —
+  mirrors how Claude Code (explicit `cache_control` breakpoints) and Codex
+  (automatic prefix cache) actually use caching. Non-streamed. `chat` and
+  `responses` use automatic prefix cache; `messages` uses three
   `cache_control: ephemeral` breakpoints (system, last tool, last history
-  message). v1 excludes `responses`.
+  message).
+- **Groups design** (`--design groups`): `--groups` independent groups
+  (default 8) × 4 phases (`prewarm`, `warm1`, `cold`, `warm2`), serial,
+  streamed; unique random warm/cold prefixes (140-line inventory prefix +
+  `Return exactly CACHE_OK.`), even/odd phase order swap, `--cache-wait`
+  (default 3s) after prewarm, `CACHE_OK` assertion. Reports per-phase
+  observed/missing, hit requests, request hit rate, token coverage, timing,
+  paired warm-vs-cold TTFT median, cold-pollution count, and a verdict.
+- **Missing fields are not zero**: field presence comes from raw usage JSON
+  (value 0 = observed, absent key = missing). A session whose warm turns
+  never report a hit field is `inconclusive`, not `no cache observed`.
+- **Total-input contract**: chat/responses are `inclusive`. `messages`
+  defaults to `unconfirmed` (`--messages-total-input`): token coverage /
+  token-weighted rates are omitted (`n/a`) until you confirm the endpoint's
+  semantics with `exclusive` (input + cache_read + cache_creation) or
+  `inclusive` (input).
+- `--reasoning-effort none` disables thinking on all three formats (messages
+  maps `none` → `thinking: {"type":"disabled"}`); pass it for cache runs to
+  mirror the reference package's thinking-disabled measurement (and to keep
+  reasoning from consuming the 300-token answer cap).
+- `--no-stream` is rejected for both designs (session always non-streamed,
+  groups always streamed for TTFT pairing); `--turns` is session-only,
+  `--groups`/`--cache-wait` are groups-only.
 - A live progress line goes to **stderr** (`[cache] elapsed 5s, 3/8 turns
-  completed`); the report prints to stdout. Same for `compatibility`
-  (`[compat] ... cases completed`) — a silent stderr means the run is
-  genuinely stuck, not just slow.
+  completed`, or `.../32 probes completed` for groups); the report prints to
+  stdout. Same for `compatibility` (`[compat] ... cases completed`) — a
+  silent stderr means the run is genuinely stuck, not just slow.
 
 ### Soak (long-duration stability)
 

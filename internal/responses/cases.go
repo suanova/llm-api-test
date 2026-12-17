@@ -36,5 +36,11 @@ func Format() registry.Format {
 				reasoningEffort: p.ReasoningEffort,
 			}
 		},
+		Cache: func(p registry.Params) registry.CacheCase {
+			return &CacheCase{client: New(p.Config.BaseURL, p.Config.APIKey, p.Debug, false), reasoningEffort: p.ReasoningEffort} // always non-streamed
+		},
+		CacheGroups: func(p registry.Params) registry.CacheGroupCase {
+			return &CacheGroupCase{client: New(p.Config.BaseURL, p.Config.APIKey, p.Debug, true), reasoningEffort: p.ReasoningEffort} // always streamed
+		},
 	}
 }

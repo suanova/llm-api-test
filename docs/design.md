@@ -640,38 +640,73 @@ against a 3-format mock in streamed and `--no-stream` modes, round-trips the
 evidence), and covers the probe matrix: profile generation, the reviewed gate,
 profile match/mismatch/missing-probe verdicts, and observation-only probes.
 
-## cache — cache hit-rate test (session-shaped)
+## cache — cache hit-rate test (session and groups designs)
 
 Measures whether prompt caching actually works end-to-end and how effective
-it is, shaped like a real agent session (Claude Code / Codex) rather than
-repeated identical requests: a stable prefix (system prompt + tool
-definitions) plus a conversation history that grows one turn at a time, the
-only variation being the newest user question.
+it is, in two designs:
+
+- **session** (default): a real agent session (Claude Code / Codex) — a stable
+  prefix (system prompt + tool definitions) plus a conversation history that
+  grows one turn at a time, the only variation being the newest user question.
+- **groups** (`--design groups`): a controlled cold/warm A/B measurement
+  (independent groups × 4 phases; see "Groups design" below).
 
 The compatibility cases (`messages:cache_control`,
 `responses:prompt_cache_key`) only verify that the endpoint *accepts* cache
 parameters; they cannot detect a proxy that strips or ignores them. This
 command verifies caching end-to-end by observing the cache fields in the
-usage of every turn.
+usage of every request.
 
 Flags:
 
 ```
-      --api-format string   API format to test: all, chat, messages (default "chat")
-      --turns int           session turns (default 8)
+      --api-format string            all, chat, responses, messages (default "chat")
+      --design string                session | groups (default "session")
+      --turns int                    session turns, 2-8 (session design, default 8)
+      --groups int                   groups per format, 1-50 (groups design, default 8)
+      --cache-wait duration          wait after each prewarm probe (groups design, default 3s)
+      --messages-total-input string  unconfirmed | exclusive | inclusive (default "unconfirmed")
+      --reasoning-effort string      passed to chat/responses; messages none disables thinking
 ```
 
-- v1 formats: `chat` (automatic prefix cache, Codex-style) and `messages`
-  (explicit `cache_control` breakpoints, Claude Code-style). `responses` is
-  excluded — its cache surface is the DeepSeek-specific `prompt_cache_key`,
-  lowest value. The two mechanisms are not comparable, so only `chat` runs by
-  default; pass `--api-format messages` (or `all` for both) to measure the
-  other one.
-- Always non-streamed: cache fields only appear in the final non-streamed
-  usage; caching semantics are independent of streaming. `--no-stream` does
-  not apply.
-- No artificial delay between turns: natural request cadence keeps the
+- All three formats are supported in both designs: `chat` (automatic prefix
+  cache), `responses` (automatic prefix cache; session uses stable
+  `instructions`, the 6 tools and a growing `input` history; usage
+  `input_tokens_details.cached_tokens`), and `messages` (explicit
+  `cache_control` breakpoints). Only `chat` runs by default; pass
+  `--api-format messages` / `responses` or `all` for the others.
+- Session requests are always non-streamed; groups probes are always streamed
+  (for TTFT pairing). `--no-stream` is rejected for both designs with a
+  design-specific message.
+- `--turns` applies only to `--design session`; `--groups` / `--cache-wait`
+  only to `--design groups` (explicitly passing them with the wrong design
+  exits 2). Invalid design/format/contract values and out-of-range counts
+  exit 2.
+- No artificial delay between session turns: natural request cadence keeps the
   session inside the cache TTL window. TTL/eviction probing is future work.
+- Timeout scales with total cache requests across formats/models (session:
+  formats × models × turns × 120s; groups: formats × models × groups × 4 ×
+  120s plus formats × models × groups × cache-wait), 10-minute floor.
+
+### Field presence and total-input contract
+
+- Cache field presence is judged from the raw usage JSON: a key with value
+  `0` is observed; an absent key is missing. Hit paths: chat
+  `prompt_tokens_details.cached_tokens` or `prompt_cache_hit_tokens`;
+  responses `input_tokens_details.cached_tokens`; messages
+  `cache_read_input_tokens` (write: `cache_creation_input_tokens`). Input
+  paths: `prompt_tokens` / `input_tokens`.
+- Total-input contract: `chat`/`responses` are `inclusive` automatically.
+  `messages` defaults to `unconfirmed` (`--messages-total-input`):
+  - `exclusive`: total = `input_tokens + cache_read_input_tokens +
+    cache_creation_input_tokens`;
+  - `inclusive`: total = `input_tokens`;
+  - `unconfirmed`: no token coverage / token-weighted rates are computed;
+    raw input/cached/written tokens and request-level hit rates are still
+    reported.
+- Token coverage / token-weighted rates use only valid pairs (hit field and
+  input field observed) under a known contract; missing fields are never
+  counted as zero hits. Reports carry `total_input_contract`.
 
 ### Interface (internal/registry)
 
@@ -679,55 +714,101 @@ Flags:
 // CacheTurn is the observation from one session turn.
 type CacheTurn struct {
 	Turn          int
-	PromptTokens  int           // total prompt tokens this request
-	Cached        int           // tokens served from cache (read)
-	CacheWrite    int           // tokens written to cache; 0 for chat (automatic cache)
+	InputTokens   int  // raw provider input tokens (prompt_tokens / input_tokens)
+	Cached        int  // cache-hit tokens reported
+	CacheWrite    int  // cache-write tokens reported
+	HitObserved   bool // provider reported a cache-hit field this turn
+	InputObserved bool // provider reported an input-token field this turn
 	Total         time.Duration
-	Err           error         // non-nil: turn failed, session aborts
+	Err           error // non-nil: turn failed, session aborts
 }
 
-// CacheCase is one simulated agent session. Turns are strictly sequential:
-// each turn grows the conversation history, mirroring real agent usage.
-// The session stops at the first failed turn. progress, when non-nil, is
-// called with the number of completed turns after each turn.
 type CacheCase interface {
 	ID() string
 	Desc() string
 	RunSession(ctx context.Context, model string, turns int, progress func(done int)) []CacheTurn
 }
+
+// CacheProbe describes one groups-design request.
+type CacheProbe struct {
+	Group  int
+	Phase  string // prewarm | warm1 | cold | warm2
+	Branch string // warm | cold
+	Prompt string
+}
+
+// CacheProbeResult is one groups-design probe outcome.
+type CacheProbeResult struct {
+	InputTokens   int
+	Cached        int
+	CacheWrite    int
+	HitObserved   bool
+	InputObserved bool
+	Content       string // response text, asserted == CACHE_OK
+	TTFB, TTFT, Total time.Duration
+	Err           error
+}
+
+type CacheGroupCase interface {
+	ID() string
+	Desc() string
+	RunProbe(ctx context.Context, model string, probe CacheProbe) *CacheProbeResult
+}
+
+type TotalInputContract string
+
+const (
+	ContractInclusive   TotalInputContract = "inclusive"
+	ContractExclusive   TotalInputContract = "exclusive"
+	ContractUnconfirmed TotalInputContract = "unconfirmed"
+)
 ```
 
-Miss tokens per turn are derived: `PromptTokens - Cached - CacheWrite`.
+Session formatters fill raw tokens and presence flags; the runner derives
+total prompt tokens (`cacheTurnTotal`), miss counts and token-weighted rates
+under the contract. `Format` gains `CacheGroups func(Params) CacheGroupCase`.
+Miss tokens per known-contract turn are derived: `total - Cached - CacheWrite
+= Miss`.
 
-### Metrics
+### Session metrics
 
 | Metric | Definition |
 |---|---|
-| session hit rate (token-weighted) | ΣCached / ΣPromptTokens over all turns (matches Claude Code /status semantics) |
-| warm hit rate (token-weighted) | turns 2..N only |
-| request-level hit rate | warm turns with Cached > 0 / warm turns executed |
-| cold vs warm Total | turn 1 vs p50 of turns 2..N; fallback signal when a provider reports no cache fields |
+| hit fields observed / missing | turns with / without a reported hit field; missing ≠ 0 hits |
+| session hit rate (token-weighted) | ΣCached / Σ derived total over valid pairs (all turns); `n/a` when the contract is unconfirmed or no valid pair exists |
+| warm hit rate (token-weighted) | same over turns 2..N |
+| request-level hit rate | warm turns with Cached > 0 / warm turns with an observed hit field |
+| cold turn hit | turn 1 reported Cached > 0 (prefix may already be cached from a prior run — pollution flag) |
+| cold vs warm Total | turn 1 vs p50 of turns 2..N |
 
 ### Error semantics
 
-Any turn failure (HTTP error, timeout) records `Err` on that turn and the
-session **aborts immediately** — a broken history makes remaining turns
-meaningless. The report shows `failed at turn k`.
+Any session turn failure (HTTP error, timeout) records `Err` on that turn and
+the session **aborts immediately** — a broken history makes remaining turns
+meaningless. The report shows `failed at turn k`. Groups probes are
+independent: a failed probe records its error and the run continues (all
+groups stay accounted); failed probes count in `requests` and, when no usage
+was observed, in `hit_field_missing`; any failed probe or failed `CACHE_OK`
+assertion makes the command exit 1.
 
 ### messages — explicit cache_control
 
-Usage adds `cache_creation_input_tokens` and `cache_read_input_tokens`.
-Three `cache_control: ephemeral` breakpoints (Anthropic limit is 4),
-mirroring Claude Code's layout:
+Usage adds `cache_creation_input_tokens` and `cache_read_input_tokens`. The
+raw `input_tokens` (uncached remainder), `cache_read_input_tokens` and
+`cache_creation_input_tokens` are stored on the turn; the total-input contract
+decides whether a derived total and token rates are reported. Three
+`cache_control: ephemeral` breakpoints (Anthropic limit is 4), mirroring
+Claude Code's layout:
 
 | breakpoint | covers |
 |---|---|
 | system block | [system] |
 | last tool definition | [system + tools] |
-| last history message | [system + tools + all history] |
+| last message content block | [system + tools + all history] |
 
 Each turn resends the full previous history plus one new user question; the
-breakpoint on the last history message makes the read = everything before the
+breakpoint sits inside the newest message's text content block (the Anthropic
+wire shape — never a message-level field) so the read = everything before the
 previous turn's tail, and the write = the two newest messages. Steady-state
 read share is 85–95%, matching real sessions.
 
@@ -742,84 +823,195 @@ short user questions, `max_tokens` ≈ 300.
 Usage adds `prompt_tokens_details.cached_tokens`, plus DeepSeek-style
 `prompt_cache_hit_tokens` / `prompt_cache_miss_tokens` fallback (DeepSeek
 reports those instead). Cached = `cached_tokens`, falling back to
-`prompt_cache_hit_tokens` when `prompt_tokens_details` is absent;
-`CacheWrite` is always 0. No breakpoints — hits require an exact
-token-prefix match above the provider's automatic-cache threshold (≈1k
-tokens; our prefix is several k). Turn 1 is a full miss; hits are observable
-from turn 2.
+`prompt_cache_hit_tokens`; `CacheWrite` is always 0. The hit field is
+observed when either `prompt_tokens_details.cached_tokens` or
+`prompt_cache_hit_tokens` is present in the raw usage JSON. No breakpoints —
+hits require an exact token-prefix match above the provider's
+automatic-cache threshold (≈1k tokens; our prefix is several k). Turn 1 is a
+full miss; hits are observable from turn 2.
 
-### Verdicts
+### responses — automatic prefix cache
+
+Non-streamed session mirroring chat: stable `instructions` (the shared
+system prompt), the 6 tools in the responses wire shape, and a growing
+`input` history of user/assistant messages; `max_output_tokens: 300`. Usage
+maps `input_tokens` and `input_tokens_details.cached_tokens`; the hit field
+is observed when `input_tokens_details.cached_tokens` is present.
+
+### Session verdicts
 
 | Verdict | Condition |
 |---|---|
-| cache observed | any warm turn with Cached > 0 |
-| no cache observed | session completed, Cached == 0 on every turn (a valid outcome: the endpoint's caching does not work) |
-| inconclusive | session aborted with no hits before the failure |
+| cache observed | any warm turn with Cached > 0 (hit field observed) |
+| no cache observed | warm hit fields observed and Cached == 0 on every warm turn |
+| inconclusive | no warm turn reported a hit field, or the session aborted with no hits before the failure |
 
 ### Text report
 
 ```
   messages:cache  (8 turns, non-streamed)
+    Total input contract: exclusive
     Turn  prompt  cached  written  miss  read%   total
       1    5234       0    5234    0   0.0%   1.24s
       2    5311    5234      77    0  98.6%   340ms
       ...
     Session hit rate: 86.9% (cached 38255 / prompt 44028)
     Warm turns: 98.6% token-weighted, 7/7 request-level
+    Hit fields: observed 8, missing 0
+    Cold turn hit: no
     Cold 1.24s vs warm p50 310ms
     Verdict: cache observed
     Failed: 0/8
 ```
 
+Under `unconfirmed` (messages default) the table shows raw `input` tokens and
+cached/written (`-` when missing), no derived `miss`/`read%`, and the
+token-weighted lines become `Token coverage: n/a (messages total_input
+unconfirmed; pass --messages-total-input exclusive|inclusive)` plus
+`Warm turns: N/M request-level (hit fields observed)`. Missing-derived cells
+render `-`; values are never silently zeroed.
+
+### Groups design
+
+Per (format, model): `groups` independent groups (default 8, 1-50) × 4 phases
+(`prewarm`, `warm1`, `cold`, `warm2`) = 32 probes, serial, streamed. Even
+groups run `prewarm → warm1 → cold → warm2`; odd groups
+`prewarm → cold → warm1 → warm2`. Each group has a unique warm prefix and a
+unique cold prefix: `sha256("<namespace>:<format>:<group>:<branch>")` hex
+(namespace random per run) + a newline + 140 synthetic inventory lines
+(`inventory_%04d: synthetic record code %d, inert ledger entry %d.`) + `\nReturn
+exactly CACHE_OK.` After each group's `prewarm` probe the runner waits
+`--cache-wait` (default 3s; context-aware). Probes stream (TTFB/TTFT/Total)
+with a 300-token generation cap; messages probes carry an ephemeral
+`cache_control` breakpoint so Anthropic-style endpoints cache the prompt.
+Every probe asserts trimmed content == `CACHE_OK` (failed probes continue;
+assertion or request failures make the command exit 1).
+
+Per phase: `requests`, `hit_field_observed`, `hit_field_missing`,
+`hit_requests` (Cached > 0), `request_hit_rate = hits / observed`,
+`token_coverage = Σ Cached / Σ total` over valid pairs with a known contract
+(nil for unconfirmed / no pairs), `assert_passed`, and TTFB/TTFT/Total
+summaries with valid counts. Failed probes' partial observations (timings,
+usage) participate wherever observed. Per group: when `warm1`, `cold` and
+`warm2` all have `TTFT > 0`, `delta = (TTFT(warm1) + TTFT(warm2))/2 −
+TTFT(cold)`; report `independent_groups`, `paired_groups`, and the signed
+median delta (equal count: average of the two middle values). `cold_pollution`
+counts cold probes with `Cached > 0`. Verdict: any warm probe with `Cached >
+0` → `cache observed`; else any warm probe with a hit field observed → `no
+cache observed`; else `inconclusive`.
+
 ### JSON report
 
-`-o report.json`, one object per (model, api_format):
+`-o report.json`, one object per (model, api_format) run:
 
 ```go
-type CacheReport struct {
-	Model           string      `json:"model"`
-	BaseURL         string      `json:"base_url"`
-	APIFormat       string      `json:"api_format"`
-	Turns           []CacheTurn `json:"turns"`
-	SessionHitRate  float64     `json:"session_token_hit_rate"`
-	WarmHitRate     float64     `json:"warm_token_hit_rate"`
-	RequestLevelHit float64     `json:"warm_request_hit_rate"`
-	CachedTokens    int64       `json:"cached_tokens_total"`
-	PromptTokens    int64       `json:"prompt_tokens_total"`
-	ColdTotalMS     int64       `json:"cold_total_ms"`
-	WarmTotalP50MS  int64       `json:"warm_total_p50_ms"`
-	FailedTurns     int         `json:"failed_turns"`
-	Verdict         string      `json:"verdict"`
+type CacheJSONReport struct {
+	Model              string          `json:"model"`
+	BaseURL            string          `json:"base_url"`
+	APIFormat          string          `json:"api_format"`
+	CaseID             string          `json:"case_id"`
+	Design             string          `json:"design"` // session
+	TotalInputContract string          `json:"total_input_contract"`
+	Turns              []CacheJSONTurn `json:"turns"`
+	SessionHitRate     *float64        `json:"session_token_hit_rate,omitempty"`
+	WarmHitRate        *float64        `json:"warm_token_hit_rate,omitempty"`
+	RequestLevelHit    float64         `json:"warm_request_hit_rate"`
+	HitObserved        int             `json:"hit_observed"`
+	HitMissing         int             `json:"hit_missing"`
+	WarmObserved       int             `json:"warm_observed"`
+	ColdTurnHit        bool            `json:"cold_turn_hit"`
+	TokenPairs         int             `json:"token_pairs"`
+	WarmTokenPairs     int             `json:"warm_token_pairs"`
+	InputTokensTotal   int64           `json:"input_tokens_total"`
+	CachedTokensTotal  int64           `json:"cached_tokens_total"`
+	PromptTokensTotal  int64           `json:"prompt_tokens_total,omitempty"`
+	ColdTotalMS        int64           `json:"cold_total_ms"`
+	WarmTotalP50MS     int64           `json:"warm_total_p50_ms"`
+	FailedTurns        int             `json:"failed_turns"`
+	Verdict            string          `json:"verdict"`
+}
+
+type CacheJSONTurn struct {
+	Turn          int    `json:"turn"`
+	InputTokens   int    `json:"input_tokens"`
+	InputObserved bool   `json:"input_observed"`
+	PromptTokens  int    `json:"prompt_tokens,omitempty"`
+	Cached        int    `json:"cached"`
+	CacheWrite    int    `json:"cache_write"`
+	HitObserved   bool   `json:"hit_observed"`
+	Miss          int    `json:"miss,omitempty"`
+	TotalMS       int64  `json:"total_ms"`
+	Error         string `json:"error,omitempty"`
+}
+
+type CacheGroupsJSONReport struct {
+	Model               string                 `json:"model"`
+	BaseURL             string                 `json:"base_url"`
+	APIFormat           string                 `json:"api_format"`
+	CaseID              string                 `json:"case_id"`
+	Design              string                 `json:"design"` // groups
+	Groups              int                    `json:"groups"`
+	TotalInputContract  string                 `json:"total_input_contract"`
+	Phases              []CachePhaseJSONReport `json:"phases"`
+	Probes              []CacheProbeJSON       `json:"probes"`
+	IndependentGroups   int                    `json:"independent_groups"`
+	PairedGroups        int                    `json:"paired_groups"`
+	WarmMinusColdTTFTMS *int64                 `json:"warm_minus_cold_ttft_ms,omitempty"`
+	ColdPollution       int                    `json:"cold_pollution"`
+	Assertion           *AssertionJSON         `json:"assertion,omitempty"`
+	Failed              int                    `json:"failed"`
+	Verdict             string                 `json:"verdict"`
+	ElapsedMS           int64                  `json:"elapsed_ms"`
 }
 ```
+
+Phase entries carry `phase`, `requests`, `hit_field_observed`,
+`hit_field_missing`, `hit_requests`, `request_hit_rate`, optional
+`token_coverage` + `token_coverage_pairs`, `assert_passed`, `valid`, `ttfb`,
+`ttft`, `total`. Probe entries carry `group`, `phase`, `branch`,
+`input_tokens`, `cached`, `cache_write`, `hit_observed`, `input_observed`,
+`assert_ok`, `ttfb_ms`, `ttft_ms`, `total_ms`, `error`. `prompt_tokens_total`,
+`session_token_hit_rate`, `warm_token_hit_rate` and per-turn
+`prompt_tokens`/`miss` are omitted when unknown (unconfirmed contract or no
+valid pairs).
 
 ### Implementation
 
 ```
 internal/cases/cache.go        shared system prompt, tool schemas, question list
-internal/registry/registry.go  CacheTurn, CacheCase
+internal/cases/cache_groups.go group plan, namespace, prefixes, prompts
+internal/registry/registry.go  CacheTurn, CacheCase, CacheProbe/Result, CacheGroupCase, contract enum
 internal/messages/cache.go     CacheCase (breakpoint session)
-internal/messages/client.go    usage: cache_creation_input_tokens, cache_read_input_tokens
+internal/messages/cache_group.go CacheGroupCase probes (ephemeral breakpoint)
+internal/responses/cache.go    CacheCase (instructions + tools + input history)
+internal/responses/cache_group.go CacheGroupCase probes
 internal/chat/cache.go         CacheCase (automatic-cache session)
-internal/chat/client.go        usage: prompt_tokens_details.cached_tokens + DeepSeek fallback
-internal/runner/cache.go       RunCache, CacheReport, FormatCacheReport, verdicts
-internal/runner/json.go        cache JSON schema
-internal/cmd/cache.go          cache subcommand + root wiring
+internal/chat/cache_group.go   CacheGroupCase probes
+internal/runner/cache.go       RunCache, CacheReport, FormatCacheReport, contract math, verdicts
+internal/runner/cache_groups.go RunCacheGroups, CacheGroupsReport, FormatCacheGroupsReport, pairing
+internal/runner/json.go        cache JSON schemas
+internal/cmd/cache.go          cache subcommand, designs, flags, validation, timeout
 ```
 
 ### Tests
 
-Per-format httptest servers verify the request shape (breakpoint placement,
-growing history, tools present) and return canned usage; an error mid-session
-aborts at the failing turn. Runner tests cover the aggregation math and all
-three verdicts. The cmd integration test drives `cache` end-to-end against
-chat+messages mocks and round-trips the `-o` JSON.
+Per-format httptest servers verify session/probe request shapes (breakpoint
+placement, growing history, tools present, streamed probes, reasoning-effort
+mapping), usage extraction including present-zero vs absent cache fields, and
+responses `input_tokens_details` parsing; an error mid-session aborts at the
+failing turn. Runner tests cover contract math (inclusive/exclusive/
+unconfirmed), presence accounting, verdicts, groups aggregation (phase stats,
+coverage, pairing, pollution, failed-probe partials) and text/JSON. The cmd
+integration tests drive both designs end-to-end against 3-format mocks
+(including groups assertion/failure continuation and messages contract flag)
+and round-trip the `-o` JSON.
 
 ### Future work
 
 - TTL/eviction probe (wait past the cache window, resend, expect a miss)
-- Tool-call round trips with fabricated tool results
-- `responses` format (prompt_cache_key / automatic caching)
+- Tool-call round trips with fabricated results during cache probes
+- Per-protocol cache field path configuration beyond the messages
+  total-input contract flag
 
 ## soak — long-duration stream stability test
 

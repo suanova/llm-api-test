@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"llm-api-test/internal/cases"
+	"llm-api-test/internal/httpx"
 	"llm-api-test/internal/registry"
 )
 
@@ -14,7 +15,8 @@ import (
 // simply match exactly, so the session content is byte-identical across
 // turns (design.md "cache").
 type CacheCase struct {
-	client *Client
+	client          *Client
+	reasoningEffort string
 }
 
 func (c *CacheCase) ID() string { return "chat:cache" }
@@ -35,6 +37,7 @@ func (c *CacheCase) RunSession(ctx context.Context, model string, turns int, pro
 			Messages:            history,
 			Tools:               cacheTools(),
 			MaxCompletionTokens: &maxTokens,
+			ReasoningEffort:     c.reasoningEffort,
 		}
 		start := time.Now()
 		res, err := c.client.Send(ctx, req)
@@ -48,13 +51,20 @@ func (c *CacheCase) RunSession(ctx context.Context, model string, turns int, pro
 		}
 		turn.Total = time.Since(start)
 		if res.Usage != nil {
-			turn.PromptTokens = res.Usage.PromptTokens
+			turn.InputTokens = res.Usage.PromptTokens
 			if res.Usage.PromptTokensDetails != nil {
 				turn.Cached = res.Usage.PromptTokensDetails.CachedTokens
 			} else if res.Usage.PromptCacheHitTokens > 0 {
 				turn.Cached = res.Usage.PromptCacheHitTokens // DeepSeek-style
 			}
 		}
+		usageRaw := res.Exchange.Usage
+		if len(usageRaw) == 0 {
+			usageRaw = httpx.JSONMember([]byte(res.Raw), "usage")
+		}
+		turn.InputObserved = httpx.JSONPathPresent(usageRaw, "prompt_tokens")
+		turn.HitObserved = httpx.JSONPathPresent(usageRaw, "prompt_tokens_details", "cached_tokens") ||
+			httpx.JSONPathPresent(usageRaw, "prompt_cache_hit_tokens")
 		result = append(result, turn)
 		history = append(history, Message{Role: "assistant", Content: res.Content})
 	}
