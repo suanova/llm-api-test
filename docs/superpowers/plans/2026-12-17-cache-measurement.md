@@ -2126,6 +2126,7 @@ func TestCacheGroupsRun(t *testing.T) {
 		t.Errorf("cold hits = %d, want 0", r.Phases[2].HitRequests)
 	}
 }
+```
 
 Add `TestCacheGroupsAllFormats`:
 
