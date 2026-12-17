@@ -1018,3 +1018,38 @@ func TestChatNegativeCaseFailures(t *testing.T) {
 		t.Fatal("case not found")
 	})
 }
+
+func TestStreamIncompletePreservesEvidence(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hj, ok := w.(http.Hijacker)
+		if !ok {
+			t.Error("response writer is not a hijacker")
+			return
+		}
+		conn, buf, err := hj.Hijack()
+		if err != nil {
+			t.Errorf("hijack: %v", err)
+			return
+		}
+		body := "data: {\"choices\":[{\"delta\":{\"content\":\"Hi\"}}]}\n\n" +
+			"data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n" +
+			"data: {\"choices\":[],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":5,\"total_tokens\":15}}\n\n"
+		io.WriteString(buf, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: 9999\r\n\r\n"+body)
+		buf.Flush()
+		conn.Close()
+	}))
+	defer server.Close()
+
+	client := New(server.URL, "test-key", nil, true)
+	res := (&BasicCase{client: client}).Run(context.Background(), "m")
+	if res.Verdict != registry.VerdictInconclusive {
+		t.Fatalf("Verdict = %q, want INCONCLUSIVE (detail %s)", res.Verdict, res.Detail)
+	}
+	ex := res.Exchanges[0]
+	if ex.Finish != "stop" || ex.Terminal != "finish_reason" {
+		t.Errorf("Finish/Terminal = %q/%q, want stop/finish_reason", ex.Finish, ex.Terminal)
+	}
+	if len(ex.UsageIssues) != 0 {
+		t.Errorf("UsageIssues = %v, want none (usage was observed)", ex.UsageIssues)
+	}
+}

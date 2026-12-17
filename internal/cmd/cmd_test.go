@@ -123,7 +123,7 @@ func apiMockHandler(t *testing.T) http.HandlerFunc {
 					`{"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}`,
 					"[DONE]",
 				},
-				json: `{"choices":[{"message":{"content":"{\"name\":\"Alice\"}"}}],"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}`,
+				json: `{"choices":[{"message":{"content":"{\"name\":\"Alice\"}"},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}`,
 			}
 		case len(req.Messages) > 0 && req.Messages[0].Role == "system":
 			return payload{
@@ -132,7 +132,7 @@ func apiMockHandler(t *testing.T) http.HandlerFunc {
 					`{"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}`,
 					"[DONE]",
 				},
-				json: `{"choices":[{"message":{"content":"hello"}}],"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}`,
+				json: `{"choices":[{"message":{"content":"hello"},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}`,
 			}
 		default:
 			return payload{
@@ -141,7 +141,7 @@ func apiMockHandler(t *testing.T) http.HandlerFunc {
 					`{"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}`,
 					"[DONE]",
 				},
-				json: `{"choices":[{"message":{"content":"pong"}}],"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}`,
+				json: `{"choices":[{"message":{"content":"pong"},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}`,
 			}
 		}
 	}
@@ -181,7 +181,7 @@ func apiMockHandler(t *testing.T) http.HandlerFunc {
 					`{"type":"response.completed","response":{"usage":{"input_tokens":10,"output_tokens":5}}}`,
 					"[DONE]",
 				},
-				json: `{"output":[{"type":"message","content":[{"type":"output_text","text":"hello"}]}],"usage":{"input_tokens":10,"output_tokens":5}}`,
+				json: `{"output":[{"type":"message","content":[{"type":"output_text","text":"hello"}]}],"status":"completed","usage":{"input_tokens":10,"output_tokens":5}}`,
 			}
 		case req.Text != nil && req.Text.Format != nil:
 			return payload{
@@ -190,7 +190,7 @@ func apiMockHandler(t *testing.T) http.HandlerFunc {
 					`{"type":"response.completed","response":{"usage":{"input_tokens":10,"output_tokens":5}}}`,
 					"[DONE]",
 				},
-				json: `{"output":[{"type":"message","content":[{"type":"output_text","text":"{\"name\":\"Alice\"}"}]}],"usage":{"input_tokens":10,"output_tokens":5}}`,
+				json: `{"output":[{"type":"message","content":[{"type":"output_text","text":"{\"name\":\"Alice\"}"}]}],"status":"completed","usage":{"input_tokens":10,"output_tokens":5}}`,
 			}
 		default:
 			return payload{
@@ -199,7 +199,7 @@ func apiMockHandler(t *testing.T) http.HandlerFunc {
 					`{"type":"response.completed","response":{"usage":{"input_tokens":10,"output_tokens":5}}}`,
 					"[DONE]",
 				},
-				json: `{"output":[{"type":"message","content":[{"type":"output_text","text":"pong"}]}],"usage":{"input_tokens":10,"output_tokens":5}}`,
+				json: `{"output":[{"type":"message","content":[{"type":"output_text","text":"pong"}]}],"status":"completed","usage":{"input_tokens":10,"output_tokens":5}}`,
 			}
 		}
 	}
@@ -253,7 +253,7 @@ func apiMockHandler(t *testing.T) http.HandlerFunc {
 					`{"type":"message_delta","usage":{"input_tokens":10,"output_tokens":5}}`,
 					`{"type":"message_stop"}`,
 				},
-				json: `{"content":[{"type":"text","text":"hello"}],"usage":{"input_tokens":10,"output_tokens":5}}`,
+				json: `{"content":[{"type":"text","text":"hello"}],"stop_reason":"end_turn","usage":{"input_tokens":10,"output_tokens":5}}`,
 			}
 		default:
 			return payload{
@@ -264,7 +264,7 @@ func apiMockHandler(t *testing.T) http.HandlerFunc {
 					`{"type":"message_delta","usage":{"input_tokens":10,"output_tokens":5}}`,
 					`{"type":"message_stop"}`,
 				},
-				json: `{"content":[{"type":"text","text":"pong"}],"usage":{"input_tokens":10,"output_tokens":5}}`,
+				json: `{"content":[{"type":"text","text":"pong"}],"stop_reason":"end_turn","usage":{"input_tokens":10,"output_tokens":5}}`,
 			}
 		}
 	}
@@ -372,6 +372,23 @@ func TestCompatibilityAllPass(t *testing.T) {
 	cfg := writeConfig(t, t.TempDir(), server.URL)
 
 	code, out := runRoot(t, "--config", cfg, "compatibility")
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0\noutput:\n%s", code, out)
+	}
+	for _, id := range allCaseIDs {
+		if !lineHas(out, id, "PASS") {
+			t.Errorf("output missing %q PASS\noutput:\n%s", id, out)
+		}
+	}
+}
+
+// The --no-stream mode runs the same 35 cases against plain JSON responses.
+func TestCompatibilityNoStreamAllPass(t *testing.T) {
+	server := httptest.NewServer(apiMockHandler(t))
+	defer server.Close()
+	cfg := writeConfig(t, t.TempDir(), server.URL)
+
+	code, out := runRoot(t, "--config", cfg, "--no-stream", "compatibility")
 	if code != 0 {
 		t.Fatalf("exit code = %d, want 0\noutput:\n%s", code, out)
 	}

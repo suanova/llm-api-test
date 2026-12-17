@@ -261,6 +261,38 @@ func TestToolUseClosure(t *testing.T) {
 	}
 }
 
+func TestToolUseClosurePlain(t *testing.T) {
+	var requests []*Request
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		req := decodeRequest(t, r)
+		requests = append(requests, req)
+		w.Header().Set("Content-Type", "application/json")
+		if len(requests) == 1 {
+			io.WriteString(w, `{"content":[{"type":"tool_use","id":"tu1","name":"get_weather","input":{"location":"Shanghai"}}],"stop_reason":"tool_use","usage":{"input_tokens":10,"output_tokens":5}}`)
+			return
+		}
+		io.WriteString(w, `{"content":[{"type":"text","text":"RCPT_91"}],"stop_reason":"end_turn","usage":{"input_tokens":10,"output_tokens":5}}`)
+	}))
+	defer server.Close()
+
+	client := New(server.URL, "test-key", nil, false)
+	res := (&ToolUseCase{client: client}).Run(context.Background(), "m")
+	if !res.Pass() {
+		t.Fatalf("expected pass, got: %s", res.Detail)
+	}
+	if len(res.Exchanges) != 2 || len(requests) != 2 {
+		t.Fatalf("exchanges/requests = %d/%d, want 2/2", len(res.Exchanges), len(requests))
+	}
+	assistant := requests[1].Messages[1]
+	blocks, ok := assistant.Content.([]any)
+	if !ok || len(blocks) != 1 {
+		t.Fatalf("assistant content = %#v, want one replayed tool_use block", assistant.Content)
+	}
+	if blocks[0].(map[string]any)["id"] != "tu1" {
+		t.Errorf("assistant block = %v, want tool_use tu1", blocks[0])
+	}
+}
+
 func TestToolUseClosureFailures(t *testing.T) {
 	tests := []struct {
 		name     string

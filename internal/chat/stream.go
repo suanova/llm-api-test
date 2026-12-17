@@ -101,8 +101,11 @@ func (c *Client) sendStream(ctx context.Context, req *Request) (*Result, error) 
 	parser := sse.NewParser(tr)
 	var content, reasoning, raw strings.Builder
 	var prevChunk time.Time
+	toolCalls := map[int]*ToolCall{}
+	var terminalMarkers []string
 	// failed builds the result for a mid-stream error. Transport/read errors
-	// mark the exchange incomplete; malformed chunks do not.
+	// mark the exchange incomplete; malformed chunks do not. Observed finish,
+	// terminal markers, usage issues and tool calls are kept in the evidence.
 	failed := func(err error, incomplete bool) (*Result, error) {
 		m := &res.Metrics
 		m.Total = time.Since(start)
@@ -110,14 +113,17 @@ func (c *Client) sendStream(ctx context.Context, req *Request) (*Result, error) 
 		res.Content = content.String()
 		res.ReasoningContent = reasoning.String()
 		res.Raw = raw.String()
-		res.Exchange.Raw = res.Raw
-		res.Exchange.Incomplete = incomplete
-		res.Exchange.Err = err.Error()
-		res.Exchange.TimingMS = registry.TimingMSFrom(*m)
+		res.ToolCalls = assembleToolCalls(toolCalls)
+		ex := &res.Exchange
+		ex.Finish = res.Finish
+		ex.Terminal = strings.Join(terminalMarkers, "+")
+		ex.UsageIssues = usageIssues(ex.Usage)
+		ex.Raw = res.Raw
+		ex.Incomplete = incomplete
+		ex.Err = err.Error()
+		ex.TimingMS = registry.TimingMSFrom(*m)
 		return res, err
 	}
-	toolCalls := map[int]*ToolCall{}
-	var terminalMarkers []string
 	for {
 		ev, err := parser.Next()
 		if err == io.EOF {
@@ -194,17 +200,7 @@ func (c *Client) sendStream(ctx context.Context, req *Request) (*Result, error) 
 		}
 	}
 
-	if len(toolCalls) > 0 {
-		indexes := make([]int, 0, len(toolCalls))
-		for idx := range toolCalls {
-			indexes = append(indexes, idx)
-		}
-		sort.Ints(indexes)
-		res.ToolCalls = make([]ToolCall, 0, len(indexes))
-		for _, idx := range indexes {
-			res.ToolCalls = append(res.ToolCalls, *toolCalls[idx])
-		}
-	}
+	res.ToolCalls = assembleToolCalls(toolCalls)
 
 	m := &res.Metrics
 	m.Total = time.Since(start)
@@ -222,4 +218,22 @@ func (c *Client) sendStream(ctx context.Context, req *Request) (*Result, error) 
 		httpx.DumpResponse(c.oc.Debug, resp, []byte(res.Raw))
 	}
 	return res, nil
+}
+
+// assembleToolCalls orders the merged streamed tool calls by their delta
+// index.
+func assembleToolCalls(toolCalls map[int]*ToolCall) []ToolCall {
+	if len(toolCalls) == 0 {
+		return nil
+	}
+	indexes := make([]int, 0, len(toolCalls))
+	for idx := range toolCalls {
+		indexes = append(indexes, idx)
+	}
+	sort.Ints(indexes)
+	out := make([]ToolCall, 0, len(indexes))
+	for _, idx := range indexes {
+		out = append(out, *toolCalls[idx])
+	}
+	return out
 }

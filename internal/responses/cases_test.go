@@ -275,6 +275,37 @@ func TestToolCallClosure(t *testing.T) {
 	}
 }
 
+func TestToolCallClosurePlain(t *testing.T) {
+	var requests []*Request
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		req := decodeRequest(t, r)
+		requests = append(requests, req)
+		w.Header().Set("Content-Type", "application/json")
+		if len(requests) == 1 {
+			io.WriteString(w, `{"output":[{"type":"function_call","id":"fc_1","call_id":"call_9","name":"get_weather","arguments":"{\"location\":\"Shanghai\"}"}],"status":"completed","usage":{"input_tokens":10,"output_tokens":5}}`)
+			return
+		}
+		io.WriteString(w, `{"output":[{"type":"message","content":[{"type":"output_text","text":"RCPT_91"}]}],"status":"completed","usage":{"input_tokens":10,"output_tokens":5}}`)
+	}))
+	defer server.Close()
+
+	client := New(server.URL, "test-key", nil, false)
+	res := (&ToolCallCase{client: client}).Run(context.Background(), "m")
+	if !res.Pass() {
+		t.Fatalf("expected pass, got: %s", res.Detail)
+	}
+	if len(res.Exchanges) != 2 || len(requests) != 2 {
+		t.Fatalf("exchanges/requests = %d/%d, want 2/2", len(res.Exchanges), len(requests))
+	}
+	items, ok := requests[1].Input.([]any)
+	if !ok || len(items) != 3 {
+		t.Fatalf("closure input = %#v, want 3 items", requests[1].Input)
+	}
+	if items[1].(map[string]any)["call_id"] != "call_9" || items[2].(map[string]any)["type"] != "function_call_output" {
+		t.Errorf("closure items = %#v, want replayed call_9 and output item", items)
+	}
+}
+
 func TestToolCallClosureFailures(t *testing.T) {
 	tests := []struct {
 		name     string
