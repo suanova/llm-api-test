@@ -12,9 +12,10 @@ type PromptCacheKeyCase struct {
 	client *Client
 }
 
-func (c *PromptCacheKeyCase) ID() string   { return "responses:prompt_cache_key" }
-func (c *PromptCacheKeyCase) Name() string { return "prompt_cache_key" }
-func (c *PromptCacheKeyCase) Desc() string { return "POST /responses accepts `prompt_cache_key`" }
+func (c *PromptCacheKeyCase) ID() string                    { return "responses:prompt_cache_key" }
+func (c *PromptCacheKeyCase) Name() string                  { return "prompt_cache_key" }
+func (c *PromptCacheKeyCase) Intent() registry.CompatIntent { return registry.IntentPositive }
+func (c *PromptCacheKeyCase) Desc() string                  { return "POST /responses accepts `prompt_cache_key`" }
 
 func (c *PromptCacheKeyCase) Run(ctx context.Context, model string) *registry.CompatResult {
 	req := &Request{
@@ -24,10 +25,10 @@ func (c *PromptCacheKeyCase) Run(ctx context.Context, model string) *registry.Co
 	}
 	res, err := c.client.Send(ctx, req)
 	if err != nil {
-		return cases.Fail("request failed: %v", err)
+		return cases.FailEx(responsesExchanges(res), "request failed: %v", err)
 	}
 	if res.Content == "" && len(res.ToolCalls) == 0 {
-		return cases.FailRaw(res.Raw, "no output text")
+		return cases.FailEx(responsesExchanges(res), "no output text")
 	}
-	return cases.Pass("prompt_cache_key accepted", res.Raw)
+	return cases.PassEx(responsesExchanges(res), "prompt_cache_key accepted")
 }

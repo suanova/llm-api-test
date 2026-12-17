@@ -14,8 +14,9 @@ type TextFormatCase struct {
 	client *Client
 }
 
-func (c *TextFormatCase) ID() string   { return "responses:text.format" }
-func (c *TextFormatCase) Name() string { return "text.format" }
+func (c *TextFormatCase) ID() string                    { return "responses:text.format" }
+func (c *TextFormatCase) Name() string                  { return "text.format" }
+func (c *TextFormatCase) Intent() registry.CompatIntent { return registry.IntentPositive }
 func (c *TextFormatCase) Desc() string {
 	return "POST /responses accepts `text.format` (json_schema) and returns schema-conformant JSON"
 }
@@ -52,16 +53,16 @@ func (c *TextFormatCase) Run(ctx context.Context, model string) *registry.Compat
 	}
 	res, err := c.client.Send(ctx, req)
 	if err != nil {
-		return cases.Fail("request failed: %v", err)
+		return cases.FailEx(responsesExchanges(res), "request failed: %v", err)
 	}
 	var v struct {
 		Name string `json:"name"`
 	}
 	if err := json.Unmarshal([]byte(res.Content), &v); err != nil {
-		return cases.FailRaw(res.Raw, "response is not schema-conformant JSON: %v", err)
+		return cases.FailEx(responsesExchanges(res), "response is not schema-conformant JSON: %v", err)
 	}
 	if v.Name == "" {
-		return cases.FailRaw(res.Raw, "response JSON misses required field 'name'")
+		return cases.FailEx(responsesExchanges(res), "response JSON misses required field 'name'")
 	}
-	return cases.Pass("schema-conformant JSON", res.Raw)
+	return cases.PassEx(responsesExchanges(res), "schema-conformant JSON")
 }

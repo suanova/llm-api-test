@@ -14,17 +14,22 @@ import (
 
 // Fail returns a failing CompatResult.
 func Fail(format string, args ...any) *registry.CompatResult {
-	return &registry.CompatResult{Detail: fmt.Sprintf(format, args...)}
+	return &registry.CompatResult{Verdict: registry.VerdictFail, Detail: fmt.Sprintf(format, args...)}
 }
 
 // FailRaw is Fail with the raw response body attached (shown with --verbose).
 func FailRaw(raw string, format string, args ...any) *registry.CompatResult {
-	return &registry.CompatResult{Detail: fmt.Sprintf(format, args...), Raw: raw}
+	return &registry.CompatResult{Verdict: registry.VerdictFail, Detail: fmt.Sprintf(format, args...), Raw: raw}
 }
 
 // Pass returns a passing CompatResult.
 func Pass(detail string, raw string) *registry.CompatResult {
-	return &registry.CompatResult{Pass: true, Detail: detail, Raw: raw}
+	return &registry.CompatResult{Verdict: registry.VerdictPass, Detail: detail, Raw: raw}
+}
+
+// Inconclusive returns a result with no capability verdict.
+func Inconclusive(format string, args ...any) *registry.CompatResult {
+	return &registry.CompatResult{Verdict: registry.VerdictInconclusive, Detail: fmt.Sprintf(format, args...)}
 }
 
 // MustJSON marshals v to JSON, panicking only on impossible inputs. Handy for

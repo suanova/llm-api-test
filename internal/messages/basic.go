@@ -13,9 +13,10 @@ type BasicCase struct {
 	client *Client
 }
 
-func (c *BasicCase) ID() string   { return "messages:basic" }
-func (c *BasicCase) Name() string { return "basic" }
-func (c *BasicCase) Desc() string { return "POST /v1/messages returns a text content block" }
+func (c *BasicCase) ID() string                    { return "messages:basic" }
+func (c *BasicCase) Name() string                  { return "basic" }
+func (c *BasicCase) Intent() registry.CompatIntent { return registry.IntentPositive }
+func (c *BasicCase) Desc() string                  { return "POST /v1/messages returns a text content block" }
 
 func (c *BasicCase) Run(ctx context.Context, model string) *registry.CompatResult {
 	req := &Request{
@@ -25,10 +26,10 @@ func (c *BasicCase) Run(ctx context.Context, model string) *registry.CompatResul
 	}
 	res, err := c.client.Send(ctx, req)
 	if err != nil {
-		return cases.Fail("request failed: %v", err)
+		return cases.FailEx(messagesExchanges(res), "request failed: %v", err)
 	}
 	if res.Content == "" && len(res.ToolCalls) == 0 {
-		return cases.FailRaw(res.Raw, "no text content block")
+		return cases.FailEx(messagesExchanges(res), "no text content block")
 	}
-	return cases.Pass("text content block present", res.Raw)
+	return cases.PassEx(messagesExchanges(res), "text content block present")
 }

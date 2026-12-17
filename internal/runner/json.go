@@ -64,10 +64,13 @@ type CompatJSONReport struct {
 // CompatJSONCase is one compatibility test result. Detail is the failure
 // reason ("skipped: basic failed" for gated tests) and is omitted on pass.
 type CompatJSONCase struct {
-	ID      string `json:"id"`
-	Name    string `json:"name"`
-	Support bool   `json:"support"`
-	Detail  string `json:"detail,omitempty"`
+	ID       string              `json:"id"`
+	Name     string              `json:"name"`
+	Intent   string              `json:"intent"`
+	Verdict  string              `json:"verdict"`
+	Support  bool                `json:"support"`
+	Detail   string              `json:"detail,omitempty"`
+	Evidence []registry.Exchange `json:"evidence,omitempty"`
 }
 
 // BuildCompatJSON converts compatibility results into a JSON report.
@@ -81,8 +84,15 @@ func BuildCompatJSON(model, baseURL, apiFormat string, stream bool, results []Ca
 		Cases:     make([]CompatJSONCase, 0, len(results)),
 	}
 	for _, r := range results {
-		c := CompatJSONCase{ID: r.Case.ID(), Name: r.Case.Name(), Support: r.Result.Pass}
-		if !r.Result.Pass {
+		c := CompatJSONCase{
+			ID:       r.Case.ID(),
+			Name:     r.Case.Name(),
+			Intent:   string(r.Case.Intent()),
+			Verdict:  string(r.Result.Verdict),
+			Support:  r.Result.Pass(),
+			Evidence: r.Result.Exchanges,
+		}
+		if !r.Result.Pass() {
 			c.Detail = r.Result.Detail
 		}
 		rep.Cases = append(rep.Cases, c)

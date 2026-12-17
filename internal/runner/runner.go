@@ -48,7 +48,7 @@ func RunCompat(ctx context.Context, cases []registry.CompatCase, model string, p
 		if basicFailed {
 			results = append(results, CaseResult{
 				Case:   cs,
-				Result: &registry.CompatResult{Detail: "skipped: basic failed"},
+				Result: &registry.CompatResult{Verdict: registry.VerdictNotRun, Detail: "skipped: basic failed"},
 			})
 			done.Add(1)
 			continue
@@ -56,7 +56,7 @@ func RunCompat(ctx context.Context, cases []registry.CompatCase, model string, p
 		res := cs.Run(ctx, model)
 		done.Add(1)
 		results = append(results, CaseResult{Case: cs, Result: res})
-		if i == 0 && !res.Pass {
+		if i == 0 && res.Verdict != registry.VerdictPass {
 			basicFailed = true
 		}
 	}
@@ -72,10 +72,10 @@ func compatProgressLine(elapsed time.Duration, done, total int) string {
 		elapsed.Round(time.Second), done, total)
 }
 
-// AnyFailed reports whether any result is not passing.
+// AnyFailed reports whether any result is not a PASS.
 func AnyFailed(results []CaseResult) bool {
 	for _, r := range results {
-		if !r.Result.Pass {
+		if r.Result.Verdict != registry.VerdictPass {
 			return true
 		}
 	}

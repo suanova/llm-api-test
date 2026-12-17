@@ -264,9 +264,10 @@
                 s    one character per case, in surfaces/cases order:
                        P  pass
                        F  incompatibility — failed, and not a timeout/transport error
-                       U  did not complete — timeout or transport error. NOT a
-                          capability verdict; the cell tooltip must say what
-                          evidence exists (re-verified, or none)
+                       U  did not complete / inconclusive — timeout, transport
+                          error, or probe. NOT a capability verdict; the cell
+                          tooltip must say what evidence exists (re-verified,
+                          or none)
                        N  not run — gated behind a failed `basic` case
                      Whitespace is ignored, so group the characters per surface.
               Bar order is derived (most passes first); the matrix keeps this order.
@@ -312,7 +313,7 @@ const REPORT = {
   tiles: [
     { k: "pass",  from: "P", of: "total", label: "cases passed",       d: "Deterministic passes only." },
     { k: "fail",  from: "F",              label: "incompatibilities",  d: "Not a timeout or transport failure." },
-    { k: "warn",  from: "U",              label: "did not complete",   d: "Timeouts/transport. Not a capability verdict." },
+    { k: "warn",  from: "U",              label: "did not complete",   d: "Timeouts/transport or inconclusive probes. Not a capability verdict." },
     { k: "block", from: "N",              label: "not run",            d: "Gated behind a failed <code>basic</code> case." }
   ],
 

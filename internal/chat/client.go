@@ -7,6 +7,7 @@ package chat
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"time"
@@ -18,8 +19,11 @@ import (
 
 // Message is a single chat message.
 type Message struct {
-	Role    string `json:"role"`
-	Content string `json:"content,omitempty"`
+	Role             string     `json:"role"`
+	Content          string     `json:"content,omitempty"`
+	ToolCalls        []ToolCall `json:"tool_calls,omitempty"`
+	ToolCallID       string     `json:"tool_call_id,omitempty"`
+	ReasoningContent string     `json:"reasoning_content,omitempty"`
 }
 
 // ToolCall is a tool call in an assistant response.
@@ -57,6 +61,7 @@ type Request struct {
 	Stream              bool            `json:"stream,omitempty"`
 	StreamOptions       *StreamOptions  `json:"stream_options,omitempty"`
 	Tools               []Tool          `json:"tools,omitempty"`
+	ToolChoice          string          `json:"tool_choice,omitempty"`
 	ResponseFormat      json.RawMessage `json:"response_format,omitempty"`
 	Seed                *int            `json:"seed,omitempty"`
 	Temperature         *float64        `json:"temperature,omitempty"`
@@ -109,9 +114,11 @@ func (u *Usage) reasoningTokens() int {
 type Response struct {
 	Choices []struct {
 		Message struct {
-			Content   string     `json:"content"`
-			ToolCalls []ToolCall `json:"tool_calls"`
+			Content          string     `json:"content"`
+			ReasoningContent string     `json:"reasoning_content"`
+			ToolCalls        []ToolCall `json:"tool_calls"`
 		} `json:"message"`
+		FinishReason *string `json:"finish_reason"`
 	} `json:"choices"`
 	Usage *Usage `json:"usage"`
 }
@@ -119,11 +126,14 @@ type Response struct {
 // Result is the outcome of one chat completion request, shared by the
 // compatibility cases (content, tool calls) and the benchmark (metrics).
 type Result struct {
-	Content   string
-	ToolCalls []ToolCall
-	Usage     *Usage
-	Raw       string
-	Metrics   registry.Metrics
+	Content          string
+	ReasoningContent string
+	ToolCalls        []ToolCall
+	Usage            *Usage
+	Finish           string
+	Raw              string
+	Metrics          registry.Metrics
+	Exchange         registry.Exchange
 }
 
 // Client sends chat completion requests, streamed or not.
@@ -142,30 +152,59 @@ func (c *Client) Send(ctx context.Context, req *Request) (*Result, error) {
 	if c.Stream {
 		return c.sendStream(ctx, req)
 	}
-	return c.sendPlain(ctx, req)
+	body, err := json.Marshal(req)
+	if err != nil {
+		return nil, fmt.Errorf("encode request: %w", err)
+	}
+	return c.sendPlainBody(ctx, body, registry.AuthDefault)
 }
 
-// sendPlain sends a non-streaming request and parses the JSON response.
-func (c *Client) sendPlain(ctx context.Context, req *Request) (*Result, error) {
+// SendRaw posts a pre-encoded JSON body non-streamed with the given auth
+// mode. Negative compatibility cases use it to send malformed requests.
+func (c *Client) SendRaw(ctx context.Context, body []byte, auth registry.AuthMode) (*Result, error) {
+	return c.sendPlainBody(ctx, body, auth)
+}
+
+// sendPlainBody sends an already-encoded non-streamed request body.
+func (c *Client) sendPlainBody(ctx context.Context, body []byte, auth registry.AuthMode) (*Result, error) {
 	start := time.Now()
-	status, data, err := c.oc.PostJSON(ctx, "/chat/completions", req)
+	status, data, err := c.oc.PostJSONRaw(ctx, "/chat/completions", body, auth)
 	if err != nil {
-		return nil, err
+		res := &Result{Exchange: registry.Exchange{
+			Request:    body,
+			Incomplete: true,
+			Err:        err.Error(),
+			TimingMS:   registry.TimingMS{TotalMS: time.Since(start).Milliseconds()},
+		}}
+		return res, err
+	}
+	res := &Result{Raw: string(data)}
+	ex := registry.Exchange{
+		Request:    body,
+		HTTPStatus: status,
+		Raw:        string(data),
+		TimingMS:   registry.TimingMS{TotalMS: time.Since(start).Milliseconds()},
 	}
 	if status < 200 || status >= 300 {
-		return nil, fmt.Errorf("HTTP %d: %s", status, httpx.Truncate(string(data), 500))
+		errText := fmt.Sprintf("HTTP %d: %s", status, httpx.Truncate(string(data), 500))
+		ex.Error = httpx.JSONMember(data, "error")
+		ex.Err = errText
+		res.Exchange = ex
+		return res, errors.New(errText)
 	}
 	var out Response
 	if err := json.Unmarshal(data, &out); err != nil {
-		return nil, fmt.Errorf("decode response: %w", err)
-	}
-	res := &Result{
-		Raw:     string(data),
-		Metrics: registry.Metrics{Total: time.Since(start)},
+		ex.Err = err.Error()
+		res.Exchange = ex
+		return res, fmt.Errorf("decode response: %w", err)
 	}
 	if len(out.Choices) > 0 {
 		res.Content = out.Choices[0].Message.Content
+		res.ReasoningContent = out.Choices[0].Message.ReasoningContent
 		res.ToolCalls = out.Choices[0].Message.ToolCalls
+		if out.Choices[0].FinishReason != nil {
+			res.Finish = *out.Choices[0].FinishReason
+		}
 	}
 	if out.Usage != nil {
 		res.Usage = out.Usage
@@ -174,5 +213,54 @@ func (c *Client) sendPlain(ctx context.Context, req *Request) (*Result, error) {
 		res.Metrics.CachedTokens = out.Usage.cachedTokens()
 		res.Metrics.ReasoningTokens = out.Usage.reasoningTokens()
 	}
+	res.Metrics.Total = time.Since(start)
+	ex.Finish = res.Finish
+	ex.Terminal = res.Finish
+	ex.Usage = httpx.JSONMember(data, "usage")
+	ex.UsageIssues = usageIssues(ex.Usage)
+	ex.TimingMS = registry.TimingMSFrom(res.Metrics)
+	res.Exchange = ex
 	return res, nil
+}
+
+// usageIssues checks the raw usage object: prompt_tokens, completion_tokens
+// and total_tokens must be present non-negative integers, and the first two
+// must sum to total_tokens.
+func usageIssues(raw json.RawMessage) []string {
+	var m map[string]json.RawMessage
+	if len(raw) == 0 || json.Unmarshal(raw, &m) != nil || len(m) == 0 {
+		return []string{"usage missing"}
+	}
+	intval := func(key string) (int, bool) {
+		rawValue, ok := m[key]
+		if !ok {
+			return 0, false
+		}
+		var n int
+		if err := json.Unmarshal(rawValue, &n); err != nil || n < 0 {
+			return 0, false
+		}
+		return n, true
+	}
+	var issues []string
+	for _, key := range []string{"prompt_tokens", "completion_tokens", "total_tokens"} {
+		if _, ok := intval(key); !ok {
+			issues = append(issues, key+" missing or not a non-negative integer")
+		}
+	}
+	prompt, okPrompt := intval("prompt_tokens")
+	completion, okCompletion := intval("completion_tokens")
+	total, okTotal := intval("total_tokens")
+	if okPrompt && okCompletion && okTotal && prompt+completion != total {
+		issues = append(issues, fmt.Sprintf("total_tokens (%d) != prompt_tokens (%d) + completion_tokens (%d)", total, prompt, completion))
+	}
+	return issues
+}
+
+// chatExchanges returns the single exchange of res, or nil when res is nil.
+func chatExchanges(res *Result) []registry.Exchange {
+	if res == nil {
+		return nil
+	}
+	return []registry.Exchange{res.Exchange}
 }

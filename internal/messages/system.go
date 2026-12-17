@@ -13,9 +13,10 @@ type SystemCase struct {
 	client *Client
 }
 
-func (c *SystemCase) ID() string   { return "messages:system" }
-func (c *SystemCase) Name() string { return "system" }
-func (c *SystemCase) Desc() string { return "POST /v1/messages accepts and follows a system prompt" }
+func (c *SystemCase) ID() string                    { return "messages:system" }
+func (c *SystemCase) Name() string                  { return "system" }
+func (c *SystemCase) Intent() registry.CompatIntent { return registry.IntentPositive }
+func (c *SystemCase) Desc() string                  { return "POST /v1/messages accepts and follows a system prompt" }
 
 func (c *SystemCase) Run(ctx context.Context, model string) *registry.CompatResult {
 	zero := 0.0
@@ -31,15 +32,17 @@ func (c *SystemCase) Run(ctx context.Context, model string) *registry.CompatResu
 		Temperature: &zero,
 	}
 	res, err := c.client.Send(ctx, req)
+	exs := messagesExchanges(res)
 	if cases.TemperatureRejected(err) {
 		req.Temperature = nil
 		res, err = c.client.Send(ctx, req)
+		exs = append(exs, messagesExchanges(res)...)
 	}
 	if err != nil {
-		return cases.Fail("request failed: %v", err)
+		return cases.FailEx(exs, "request failed: %v", err)
 	}
 	if strings.TrimSpace(res.Content) != "hello" {
-		return cases.FailRaw(res.Raw, "system prompt not followed (got %q)", res.Content)
+		return cases.FailEx(exs, "system prompt not followed (got %q)", res.Content)
 	}
-	return cases.Pass("system prompt followed", res.Raw)
+	return cases.PassEx(exs, "system prompt followed")
 }

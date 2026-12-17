@@ -12,9 +12,10 @@ type VerbosityCase struct {
 	client *Client
 }
 
-func (c *VerbosityCase) ID() string   { return "responses:text.verbosity" }
-func (c *VerbosityCase) Name() string { return "text.verbosity" }
-func (c *VerbosityCase) Desc() string { return "POST /responses accepts `text.verbosity`" }
+func (c *VerbosityCase) ID() string                    { return "responses:text.verbosity" }
+func (c *VerbosityCase) Name() string                  { return "text.verbosity" }
+func (c *VerbosityCase) Intent() registry.CompatIntent { return registry.IntentPositive }
+func (c *VerbosityCase) Desc() string                  { return "POST /responses accepts `text.verbosity`" }
 
 func (c *VerbosityCase) Run(ctx context.Context, model string) *registry.CompatResult {
 	req := &Request{
@@ -24,10 +25,10 @@ func (c *VerbosityCase) Run(ctx context.Context, model string) *registry.CompatR
 	}
 	res, err := c.client.Send(ctx, req)
 	if err != nil {
-		return cases.Fail("request failed: %v", err)
+		return cases.FailEx(responsesExchanges(res), "request failed: %v", err)
 	}
 	if res.Content == "" && len(res.ToolCalls) == 0 {
-		return cases.FailRaw(res.Raw, "no output text")
+		return cases.FailEx(responsesExchanges(res), "no output text")
 	}
-	return cases.Pass("text.verbosity accepted", res.Raw)
+	return cases.PassEx(responsesExchanges(res), "text.verbosity accepted")
 }

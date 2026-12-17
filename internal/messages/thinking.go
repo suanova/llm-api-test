@@ -12,8 +12,9 @@ type ThinkingCase struct {
 	client *Client
 }
 
-func (c *ThinkingCase) ID() string   { return "messages:thinking" }
-func (c *ThinkingCase) Name() string { return "thinking" }
+func (c *ThinkingCase) ID() string                    { return "messages:thinking" }
+func (c *ThinkingCase) Name() string                  { return "thinking" }
+func (c *ThinkingCase) Intent() registry.CompatIntent { return registry.IntentPositive }
 func (c *ThinkingCase) Desc() string {
 	return "POST /v1/messages accepts `thinking` (extended thinking)"
 }
@@ -27,10 +28,10 @@ func (c *ThinkingCase) Run(ctx context.Context, model string) *registry.CompatRe
 	}
 	res, err := c.client.Send(ctx, req)
 	if err != nil {
-		return cases.Fail("request failed: %v", err)
+		return cases.FailEx(messagesExchanges(res), "request failed: %v", err)
 	}
 	if res.Content == "" && len(res.ToolCalls) == 0 {
-		return cases.FailRaw(res.Raw, "no text content block")
+		return cases.FailEx(messagesExchanges(res), "no text content block")
 	}
-	return cases.Pass("thinking accepted", res.Raw)
+	return cases.PassEx(messagesExchanges(res), "thinking accepted")
 }

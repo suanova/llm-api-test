@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"llm-api-test/internal/cases"
 	"llm-api-test/internal/config"
 	"llm-api-test/internal/registry"
 )
@@ -62,7 +63,7 @@ func TestBasicStream(t *testing.T) {
 
 	client := New(server.URL, "test-key", nil, true)
 	res := (&BasicCase{client: client}).Run(context.Background(), "m")
-	if !res.Pass {
+	if !res.Pass() {
 		t.Fatalf("expected pass, got: %s", res.Detail)
 	}
 }
@@ -80,7 +81,7 @@ func TestBasicPlain(t *testing.T) {
 
 	client := New(server.URL, "test-key", nil, false)
 	res := (&BasicCase{client: client}).Run(context.Background(), "m")
-	if !res.Pass {
+	if !res.Pass() {
 		t.Fatalf("expected pass, got: %s", res.Detail)
 	}
 }
@@ -102,7 +103,7 @@ func TestBasicStreamResponseFailed(t *testing.T) {
 
 	client := New(server.URL, "test-key", nil, true)
 	res := (&BasicCase{client: client}).Run(context.Background(), "m")
-	if res.Pass {
+	if res.Pass() {
 		t.Fatal("expected fail for a streamed response.failed event")
 	}
 	if !strings.Contains(res.Detail, "Agent capabilities are not enabled") {
@@ -128,7 +129,7 @@ func TestInstructions(t *testing.T) {
 
 	client := New(server.URL, "test-key", nil, true)
 	res := (&InstructionsCase{client: client}).Run(context.Background(), "m")
-	if !res.Pass {
+	if !res.Pass() {
 		t.Fatalf("expected pass, got: %s", res.Detail)
 	}
 }
@@ -145,7 +146,7 @@ func TestReasoning(t *testing.T) {
 
 	client := New(server.URL, "test-key", nil, true)
 	res := (&ReasoningCase{client: client}).Run(context.Background(), "m")
-	if !res.Pass {
+	if !res.Pass() {
 		t.Fatalf("expected pass, got: %s", res.Detail)
 	}
 }
@@ -162,7 +163,7 @@ func TestTextFormat(t *testing.T) {
 
 	client := New(server.URL, "test-key", nil, true)
 	res := (&TextFormatCase{client: client}).Run(context.Background(), "m")
-	if !res.Pass {
+	if !res.Pass() {
 		t.Fatalf("expected pass, got: %s", res.Detail)
 	}
 }
@@ -175,7 +176,7 @@ func TestTextFormatBadJSON(t *testing.T) {
 
 	client := New(server.URL, "test-key", nil, true)
 	res := (&TextFormatCase{client: client}).Run(context.Background(), "m")
-	if res.Pass {
+	if res.Pass() {
 		t.Fatal("expected fail for non-JSON response")
 	}
 	if !strings.Contains(res.Detail, "not schema-conformant") {
@@ -195,7 +196,7 @@ func TestVerbosity(t *testing.T) {
 
 	client := New(server.URL, "test-key", nil, true)
 	res := (&VerbosityCase{client: client}).Run(context.Background(), "m")
-	if !res.Pass {
+	if !res.Pass() {
 		t.Fatalf("expected pass, got: %s", res.Detail)
 	}
 }
@@ -212,24 +213,30 @@ func TestPromptCacheKey(t *testing.T) {
 
 	client := New(server.URL, "test-key", nil, true)
 	res := (&PromptCacheKeyCase{client: client}).Run(context.Background(), "m")
-	if !res.Pass {
+	if !res.Pass() {
 		t.Fatalf("expected pass, got: %s", res.Detail)
 	}
 }
 
-func TestToolCall(t *testing.T) {
+func TestToolCallClosure(t *testing.T) {
+	var requests []*Request
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		req := decodeRequest(t, r)
+		requests = append(requests, req)
 		if len(req.Tools) != 1 || req.Tools[0].Name != "get_weather" {
 			t.Errorf("request tools = %+v, want get_weather", req.Tools)
 		}
-		// Real wire shape: the function name is on output_item.added/done,
-		// never on function_call_arguments.done.
+		if len(requests) == 1 {
+			writeSSE(w,
+				`{"type":"response.output_item.done","item":{"type":"function_call","id":"fc_1","call_id":"call_9","name":"get_weather","arguments":"{\"location\":\"Shanghai\"}"}}`,
+				`{"type":"response.completed","response":{"status":"completed","usage":{"input_tokens":10,"output_tokens":5}}}`,
+				"[DONE]",
+			)
+			return
+		}
 		writeSSE(w,
-			`{"type":"response.output_item.added","item":{"type":"function_call","id":"call_1","name":"get_weather","arguments":"","status":"in_progress"}}`,
-			`{"type":"response.function_call_arguments.delta","delta":"{\"location\":\"Shanghai\"}"}`,
-			`{"type":"response.function_call_arguments.done","arguments":"{\"location\": \"Shanghai\"}","item_id":"call_1"}`,
-			`{"type":"response.output_item.done","item":{"type":"function_call","id":"call_1","name":"get_weather","arguments":"{\"location\": \"Shanghai\"}","status":"completed"}}`,
+			`{"type":"response.output_text.delta","delta":"RCPT_91"}`,
+			`{"type":"response.completed","response":{"status":"completed","usage":{"input_tokens":10,"output_tokens":5}}}`,
 			"[DONE]",
 		)
 	}))
@@ -237,8 +244,115 @@ func TestToolCall(t *testing.T) {
 
 	client := New(server.URL, "test-key", nil, true)
 	res := (&ToolCallCase{client: client}).Run(context.Background(), "m")
-	if !res.Pass {
+	if !res.Pass() {
 		t.Fatalf("expected pass, got: %s", res.Detail)
+	}
+	if len(res.Exchanges) != 2 {
+		t.Fatalf("Exchanges = %d, want 2", len(res.Exchanges))
+	}
+	if len(requests) != 2 {
+		t.Fatalf("requests = %d, want 2", len(requests))
+	}
+	closure := requests[1]
+	if closure.ToolChoice != "none" {
+		t.Errorf("closure tool_choice = %q, want none", closure.ToolChoice)
+	}
+	items, ok := closure.Input.([]any)
+	if !ok || len(items) != 3 {
+		t.Fatalf("closure input = %#v, want 3 items", closure.Input)
+	}
+	user := items[0].(map[string]any)
+	if user["role"] != "user" || user["content"] != cases.ToolClosurePrompt {
+		t.Errorf("first input item = %v, want user message with closure prompt", user)
+	}
+	callItem := items[1].(map[string]any)
+	if callItem["type"] != "function_call" || callItem["call_id"] != "call_9" {
+		t.Errorf("call item = %v, want function_call with call_id call_9", callItem)
+	}
+	outItem := items[2].(map[string]any)
+	if outItem["type"] != "function_call_output" || outItem["call_id"] != "call_9" || outItem["output"] != "RCPT_91" {
+		t.Errorf("output item = %v, want function_call_output with receipt", outItem)
+	}
+}
+
+func TestToolCallClosurePlain(t *testing.T) {
+	var requests []*Request
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		req := decodeRequest(t, r)
+		requests = append(requests, req)
+		w.Header().Set("Content-Type", "application/json")
+		if len(requests) == 1 {
+			io.WriteString(w, `{"output":[{"type":"function_call","id":"fc_1","call_id":"call_9","name":"get_weather","arguments":"{\"location\":\"Shanghai\"}"}],"status":"completed","usage":{"input_tokens":10,"output_tokens":5}}`)
+			return
+		}
+		io.WriteString(w, `{"output":[{"type":"message","content":[{"type":"output_text","text":"RCPT_91"}]}],"status":"completed","usage":{"input_tokens":10,"output_tokens":5}}`)
+	}))
+	defer server.Close()
+
+	client := New(server.URL, "test-key", nil, false)
+	res := (&ToolCallCase{client: client}).Run(context.Background(), "m")
+	if !res.Pass() {
+		t.Fatalf("expected pass, got: %s", res.Detail)
+	}
+	if len(res.Exchanges) != 2 || len(requests) != 2 {
+		t.Fatalf("exchanges/requests = %d/%d, want 2/2", len(res.Exchanges), len(requests))
+	}
+	items, ok := requests[1].Input.([]any)
+	if !ok || len(items) != 3 {
+		t.Fatalf("closure input = %#v, want 3 items", requests[1].Input)
+	}
+	if items[1].(map[string]any)["call_id"] != "call_9" || items[2].(map[string]any)["type"] != "function_call_output" {
+		t.Errorf("closure items = %#v, want replayed call_9 and output item", items)
+	}
+}
+
+func TestToolCallClosureFailures(t *testing.T) {
+	tests := []struct {
+		name     string
+		callID   string
+		args     string
+		callName string
+		closure  string
+		wantReqs int
+		wantErr  string
+	}{
+		{"wrong name", "call_9", `{"location":"Shanghai"}`, "other_tool", "RCPT_91", 1, "unexpected function call"},
+		{"wrong args", "call_9", `{"location":"Beijing"}`, "get_weather", "RCPT_91", 1, "Beijing"},
+		{"missing id", "", `{"location":"Shanghai"}`, "get_weather", "RCPT_91", 1, "id is empty"},
+		{"wrong closure text", "call_9", `{"location":"Shanghai"}`, "get_weather", "nope", 2, "closure"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			reqs := 0
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				reqs++
+				if reqs == 1 {
+					writeSSE(w,
+						`{"type":"response.output_item.done","item":{"type":"function_call","id":"fc_1","call_id":"`+tc.callID+`","name":"`+tc.callName+`","arguments":`+jsonString(tc.args)+`}}`,
+						`{"type":"response.completed","response":{"status":"completed","usage":{"input_tokens":10,"output_tokens":5}}}`,
+						"[DONE]",
+					)
+					return
+				}
+				writeSSE(w,
+					`{"type":"response.output_text.delta","delta":"`+tc.closure+`"}`,
+					`{"type":"response.completed","response":{"status":"completed","usage":{"input_tokens":10,"output_tokens":5}}}`,
+					"[DONE]",
+				)
+			}))
+			defer server.Close()
+			client := New(server.URL, "test-key", nil, true)
+			res := (&ToolCallCase{client: client}).Run(context.Background(), "m")
+			if res.Verdict != registry.VerdictFail {
+				t.Fatalf("Verdict = %q, want FAIL (detail %s)", res.Verdict, res.Detail)
+			}
+			if !strings.Contains(res.Detail, tc.wantErr) {
+				t.Errorf("Detail = %q, want %q", res.Detail, tc.wantErr)
+			}
+			if reqs != tc.wantReqs {
+				t.Errorf("requests = %d, want %d", reqs, tc.wantReqs)
+			}
+		})
 	}
 }
 
@@ -256,7 +370,9 @@ func TestFormat(t *testing.T) {
 	want := []string{
 		"responses:basic", "responses:instructions", "responses:reasoning",
 		"responses:text.format", "responses:text.verbosity", "responses:prompt_cache_key",
-		"responses:tool-call",
+		"responses:tool-call", "responses:stream-usage",
+		"responses:auth-invalid", "responses:auth-missing", "responses:missing-model",
+		"responses:missing-required", "responses:invalid-param",
 	}
 	if len(cases) != len(want) {
 		t.Fatalf("got %d cases, want %d", len(cases), len(want))
@@ -369,7 +485,7 @@ func TestHTTPError(t *testing.T) {
 
 	client := New(server.URL, "test-key", nil, true)
 	res := (&BasicCase{client: client}).Run(context.Background(), "m")
-	if res.Pass {
+	if res.Pass() {
 		t.Fatal("expected fail")
 	}
 	if !strings.Contains(res.Detail, "HTTP 400") {
@@ -402,7 +518,7 @@ func TestTextFormatStrictSchema(t *testing.T) {
 	defer server.Close()
 
 	client := New(server.URL, "test-key", nil, true)
-	if res := (&TextFormatCase{client: client}).Run(context.Background(), "m"); !res.Pass {
+	if res := (&TextFormatCase{client: client}).Run(context.Background(), "m"); !res.Pass() {
 		t.Fatalf("expected pass, got: %s", res.Detail)
 	}
 	if !format.Strict {
@@ -419,7 +535,8 @@ func TestTextFormatStrictSchema(t *testing.T) {
 func TestTextFormatPromptMentionsJSON(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		req := decodeRequest(t, r)
-		if !strings.Contains(strings.ToLower(req.Input), "json") {
+		input, _ := req.Input.(string)
+		if !strings.Contains(strings.ToLower(input), "json") {
 			t.Errorf("request input = %q, want it to mention json", req.Input)
 		}
 		respStream(w, `{"name":"Alice"}`)
@@ -427,7 +544,7 @@ func TestTextFormatPromptMentionsJSON(t *testing.T) {
 	defer server.Close()
 
 	client := New(server.URL, "test-key", nil, true)
-	if res := (&TextFormatCase{client: client}).Run(context.Background(), "m"); !res.Pass {
+	if res := (&TextFormatCase{client: client}).Run(context.Background(), "m"); !res.Pass() {
 		t.Fatalf("expected pass, got: %s", res.Detail)
 	}
 }
@@ -455,10 +572,320 @@ func TestInstructionsRetriesWithoutTemperature(t *testing.T) {
 
 	client := New(server.URL, "test-key", nil, true)
 	res := (&InstructionsCase{client: client}).Run(context.Background(), "m")
-	if !res.Pass {
+	if !res.Pass() {
 		t.Fatalf("expected pass after retry, got: %s", res.Detail)
 	}
 	if calls != 2 {
 		t.Errorf("calls = %d, want 2", calls)
 	}
+}
+
+// --- exchange evidence, replay data and auth modes ---
+
+func TestInputItemListMarshals(t *testing.T) {
+	req := &Request{
+		Model: "m",
+		Input: []json.RawMessage{cases.MustJSON(map[string]any{"role": "user", "content": "hi"})},
+	}
+	b, err := json.Marshal(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded map[string]any
+	if err := json.Unmarshal(b, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	items, ok := decoded["input"].([]any)
+	if !ok || len(items) != 1 {
+		t.Fatalf("input = %#v, want one-item list", decoded["input"])
+	}
+	item := items[0].(map[string]any)
+	if item["role"] != "user" || item["content"] != "hi" {
+		t.Errorf("item = %#v, want user/hi", item)
+	}
+}
+
+func TestStreamToolCallCallIDAndOutputItems(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		writeSSE(w,
+			`{"type":"response.output_item.done","item":{"type":"function_call","id":"fc_1","call_id":"call_9","name":"get_weather","arguments":"{\"location\":\"Shanghai\"}"}}`,
+			`{"type":"response.completed","response":{"status":"completed","usage":{"input_tokens":10,"output_tokens":5}}}`,
+			"[DONE]",
+		)
+	}))
+	defer server.Close()
+
+	client := New(server.URL, "test-key", nil, true)
+	res, err := client.Send(context.Background(), &Request{Model: "m", Input: "hi"})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(res.ToolCalls) != 1 || res.ToolCalls[0].CallID != "call_9" {
+		t.Fatalf("ToolCalls = %+v, want one call with call_9", res.ToolCalls)
+	}
+	if len(res.OutputItems) != 1 || !strings.Contains(string(res.OutputItems[0]), "call_9") {
+		t.Errorf("OutputItems = %s, want raw item with call_9", res.OutputItems)
+	}
+}
+
+func TestExchangeTerminalAndUsage(t *testing.T) {
+	tests := []struct {
+		name       string
+		events     []string
+		wantFinish string
+		wantIssues int
+	}{
+		{
+			"consistent",
+			[]string{
+				`{"type":"response.output_text.delta","delta":"pong"}`,
+				`{"type":"response.completed","response":{"status":"completed","usage":{"input_tokens":10,"output_tokens":5}}}`,
+			},
+			"completed", 0,
+		},
+		{
+			"missing usage",
+			[]string{
+				`{"type":"response.output_text.delta","delta":"pong"}`,
+				`{"type":"response.completed","response":{"status":"completed"}}`,
+			},
+			"completed", 1,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				writeSSE(w, tc.events...)
+			}))
+			defer server.Close()
+
+			client := New(server.URL, "test-key", nil, true)
+			res, err := client.Send(context.Background(), &Request{Model: "m", Input: "hi"})
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			ex := res.Exchange
+			if ex.Terminal != "response.completed" {
+				t.Errorf("Terminal = %q, want response.completed", ex.Terminal)
+			}
+			if ex.Finish != tc.wantFinish {
+				t.Errorf("Finish = %q, want %q", ex.Finish, tc.wantFinish)
+			}
+			if len(ex.UsageIssues) != tc.wantIssues {
+				t.Fatalf("UsageIssues = %v, want %d", ex.UsageIssues, tc.wantIssues)
+			}
+			if tc.wantIssues == 1 && !strings.Contains(ex.UsageIssues[0], "usage missing") {
+				t.Errorf("issue = %q, want usage missing", ex.UsageIssues[0])
+			}
+		})
+	}
+}
+
+func TestResponseFailedExchange(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		writeSSE(w,
+			`{"type":"response.failed","response":{"status":"failed","error":{"code":"InvalidParameter","message":"bad param"}}}`,
+			"[DONE]",
+		)
+	}))
+	defer server.Close()
+
+	client := New(server.URL, "test-key", nil, true)
+	res := (&BasicCase{client: client}).Run(context.Background(), "m")
+	if res.Verdict != registry.VerdictFail {
+		t.Fatalf("Verdict = %q, want FAIL", res.Verdict)
+	}
+	if len(res.Exchanges) != 1 || !strings.Contains(string(res.Exchanges[0].Error), "InvalidParameter") {
+		t.Errorf("Exchanges = %+v, want error object with InvalidParameter", res.Exchanges)
+	}
+}
+
+func TestTransportErrorInconclusive(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	url := server.URL
+	server.Close()
+
+	client := New(url, "test-key", nil, true)
+	res := (&BasicCase{client: client}).Run(context.Background(), "m")
+	if res.Verdict != registry.VerdictInconclusive {
+		t.Fatalf("Verdict = %q, want INCONCLUSIVE (detail %s)", res.Verdict, res.Detail)
+	}
+	if len(res.Exchanges) != 1 || !res.Exchanges[0].Incomplete {
+		t.Errorf("Exchanges = %+v, want one incomplete exchange", res.Exchanges)
+	}
+}
+
+func TestSendRawAuthModes(t *testing.T) {
+	var gotAuth string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAuth = r.Header.Get("Authorization")
+		w.WriteHeader(http.StatusUnauthorized)
+		io.WriteString(w, `{"error":{"type":"authentication_error","message":"bad key"}}`)
+	}))
+	defer server.Close()
+
+	client := New(server.URL, "test-key", nil, true)
+	body := []byte(`{"model":"m","input":"hi"}`)
+	res, err := client.SendRaw(context.Background(), body, registry.AuthMissing)
+	if err == nil || res == nil {
+		t.Fatalf("expected res+err for HTTP 401, got %v/%v", res, err)
+	}
+	if gotAuth != "" {
+		t.Errorf("Authorization = %q, want absent", gotAuth)
+	}
+	if res.Exchange.HTTPStatus != 401 || !strings.Contains(string(res.Exchange.Error), "authentication_error") {
+		t.Errorf("Exchange = %+v, want 401 with parsed error", res.Exchange)
+	}
+	_, _ = client.SendRaw(context.Background(), body, registry.AuthInvalid)
+	if gotAuth != "Bearer invalid-test-credential" {
+		t.Errorf("Authorization = %q, want invalid credential", gotAuth)
+	}
+}
+
+func TestStreamIncompleteOnReadError(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hj, ok := w.(http.Hijacker)
+		if !ok {
+			t.Error("response writer is not a hijacker")
+			return
+		}
+		conn, buf, err := hj.Hijack()
+		if err != nil {
+			t.Errorf("hijack: %v", err)
+			return
+		}
+		body := "data: {\"type\":\"response.output_text.delta\",\"delta\":\"Hi\"}\n\n"
+		io.WriteString(buf, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: 9999\r\n\r\n"+body)
+		buf.Flush()
+		conn.Close()
+	}))
+	defer server.Close()
+
+	client := New(server.URL, "test-key", nil, true)
+	res := (&BasicCase{client: client}).Run(context.Background(), "m")
+	if res.Verdict != registry.VerdictInconclusive {
+		t.Fatalf("Verdict = %q, want INCONCLUSIVE (detail %s)", res.Verdict, res.Detail)
+	}
+	if len(res.Exchanges) != 1 || !res.Exchanges[0].Incomplete {
+		t.Errorf("Exchanges = %+v, want one incomplete exchange", res.Exchanges)
+	}
+}
+
+// --- negative and error-contract cases ---
+
+func runResponsesNegative(t *testing.T, id string, handler http.HandlerFunc) *registry.CompatResult {
+	t.Helper()
+	server := httptest.NewServer(handler)
+	defer server.Close()
+	for _, c := range negativeCases(New(server.URL, "test-key", nil, true)) {
+		if c.ID() == id {
+			return c.Run(context.Background(), "m")
+		}
+	}
+	t.Fatalf("negative case %s not found", id)
+	return nil
+}
+
+func TestResponsesNegativeCasesRejected(t *testing.T) {
+	for _, c := range negativeCases(New("http://unused", "test-key", nil, true)) {
+		if c.Intent() != registry.IntentNegative {
+			t.Errorf("%s intent = %q, want negative", c.ID(), c.Intent())
+		}
+	}
+	tests := []struct {
+		id     string
+		status int
+		check  func(t *testing.T, r *http.Request, body map[string]any)
+	}{
+		{"responses:auth-invalid", 401, func(t *testing.T, r *http.Request, _ map[string]any) {
+			if got := r.Header.Get("Authorization"); got != "Bearer invalid-test-credential" {
+				t.Errorf("Authorization = %q, want invalid credential", got)
+			}
+		}},
+		{"responses:auth-missing", 401, func(t *testing.T, r *http.Request, _ map[string]any) {
+			if got := r.Header.Get("Authorization"); got != "" {
+				t.Errorf("Authorization = %q, want absent", got)
+			}
+		}},
+		{"responses:missing-model", 400, func(t *testing.T, _ *http.Request, body map[string]any) {
+			if _, ok := body["model"]; ok {
+				t.Error("body has model, want it omitted")
+			}
+		}},
+		{"responses:missing-required", 400, func(t *testing.T, _ *http.Request, body map[string]any) {
+			if _, ok := body["input"]; ok {
+				t.Error("body has input, want it omitted")
+			}
+		}},
+		{"responses:invalid-param", 400, func(t *testing.T, _ *http.Request, body map[string]any) {
+			if body["max_output_tokens"] != float64(-1) {
+				t.Errorf("max_output_tokens = %v, want -1", body["max_output_tokens"])
+			}
+		}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.id, func(t *testing.T) {
+			res := runResponsesNegative(t, tc.id, func(w http.ResponseWriter, r *http.Request) {
+				var body map[string]any
+				if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+					t.Errorf("decode body: %v", err)
+				}
+				if tc.check != nil {
+					tc.check(t, r, body)
+				}
+				w.WriteHeader(tc.status)
+				io.WriteString(w, `{"error":{"type":"invalid_request_error","message":"bad"}}`)
+			})
+			if res.Verdict != registry.VerdictPass {
+				t.Fatalf("Verdict = %q, want PASS (detail %s)", res.Verdict, res.Detail)
+			}
+			if !strings.Contains(res.Detail, "rejected as expected") {
+				t.Errorf("Detail = %q, want rejected as expected", res.Detail)
+			}
+		})
+	}
+}
+
+func TestResponsesNegativeCaseFailures(t *testing.T) {
+	t.Run("accepted", func(t *testing.T) {
+		res := runResponsesNegative(t, "responses:auth-invalid", func(w http.ResponseWriter, r *http.Request) {
+			io.WriteString(w, `{}`)
+		})
+		if res.Verdict != registry.VerdictFail || !strings.Contains(res.Detail, "expected rejection") {
+			t.Errorf("res = %+v, want FAIL expected rejection", res)
+		}
+	})
+	t.Run("server error", func(t *testing.T) {
+		res := runResponsesNegative(t, "responses:auth-invalid", func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusInternalServerError)
+			io.WriteString(w, `{"error":{"type":"server_error"}}`)
+		})
+		if res.Verdict != registry.VerdictFail {
+			t.Errorf("Verdict = %q, want FAIL", res.Verdict)
+		}
+	})
+	t.Run("no error object", func(t *testing.T) {
+		res := runResponsesNegative(t, "responses:auth-invalid", func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusBadRequest)
+			io.WriteString(w, "<html>bad</html>")
+		})
+		if res.Verdict != registry.VerdictFail || !strings.Contains(res.Detail, "without error object") {
+			t.Errorf("res = %+v, want FAIL without error object", res)
+		}
+	})
+	t.Run("transport error", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+		url := server.URL
+		server.Close()
+		for _, c := range negativeCases(New(url, "test-key", nil, true)) {
+			if c.ID() == "responses:auth-invalid" {
+				res := c.Run(context.Background(), "m")
+				if res.Verdict != registry.VerdictInconclusive {
+					t.Fatalf("Verdict = %q, want INCONCLUSIVE (detail %s)", res.Verdict, res.Detail)
+				}
+				return
+			}
+		}
+		t.Fatal("case not found")
+	})
 }

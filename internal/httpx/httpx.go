@@ -42,6 +42,16 @@ func PrettyJSON(b []byte) string {
 	return string(out)
 }
 
+// JSONMember returns the raw value of a top-level member of a JSON object.
+// It returns nil when the input is not a JSON object or the key is absent.
+func JSONMember(raw []byte, key string) json.RawMessage {
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return nil
+	}
+	return m[key]
+}
+
 // redactHeaders are header values never dumped in the clear.
 var redactHeaders = map[string]bool{
 	"authorization": true,

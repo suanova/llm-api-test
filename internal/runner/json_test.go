@@ -1,7 +1,9 @@
 package runner
 
 import (
+	"encoding/json"
 	"math"
+	"strings"
 	"testing"
 	"time"
 
@@ -75,5 +77,53 @@ func TestBenchmarkJSONRequests(t *testing.T) {
 	}
 	if j.CachedTokens != 4970 || math.Abs(j.CacheHitRate-4970.0/5030) > 1e-9 {
 		t.Errorf("cache fields wrong: %+v", j)
+	}
+}
+
+// fakeIntentCase wraps fakeCase with a non-default intent.
+type fakeIntentCase struct {
+	*fakeCase
+	intent registry.CompatIntent
+}
+
+func (f fakeIntentCase) Intent() registry.CompatIntent { return f.intent }
+
+func TestBuildCompatJSONVerdictIntentEvidence(t *testing.T) {
+	run := 0
+	results := []CaseResult{{
+		Case: fakeIntentCase{
+			fakeCase: &fakeCase{id: "f:auth", name: "auth", res: &registry.CompatResult{Verdict: registry.VerdictPass}, run: &run},
+			intent:   registry.IntentNegative,
+		},
+		Result: &registry.CompatResult{
+			Verdict:   registry.VerdictPass,
+			Exchanges: []registry.Exchange{{HTTPStatus: 401, Error: json.RawMessage(`{"message":"bad key"}`)}},
+		},
+	}}
+	j := BuildCompatJSON("m", "http://x", "chat", true, results)
+	if len(j.Cases) != 1 {
+		t.Fatalf("Cases = %d, want 1", len(j.Cases))
+	}
+	c := j.Cases[0]
+	if c.Intent != "negative" {
+		t.Errorf("Intent = %q, want negative", c.Intent)
+	}
+	if c.Verdict != "PASS" {
+		t.Errorf("Verdict = %q, want PASS", c.Verdict)
+	}
+	if !c.Support {
+		t.Error("Support = false, want true")
+	}
+	if len(c.Evidence) != 1 {
+		t.Fatalf("Evidence = %d, want 1", len(c.Evidence))
+	}
+	b, err := json.Marshal(j)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"http_status":401`, `"intent":"negative"`} {
+		if !strings.Contains(string(b), want) {
+			t.Errorf("json missing %s: %s", want, b)
+		}
 	}
 }

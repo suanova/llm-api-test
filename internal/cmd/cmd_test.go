@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"llm-api-test/internal/chat"
 	"llm-api-test/internal/messages"
@@ -65,10 +66,13 @@ func sse(w http.ResponseWriter, payload string) {
 
 // allCaseIDs are the compatibility tests across all three formats.
 var allCaseIDs = []string{
-	"chat:basic", "chat:system-message", "chat:response_format", "chat:seed", "chat:tool-call",
+	"chat:basic", "chat:system-message", "chat:response_format", "chat:seed", "chat:tool-call", "chat:stream-usage",
+	"chat:auth-invalid", "chat:auth-missing", "chat:missing-model", "chat:missing-required", "chat:invalid-param",
 	"responses:basic", "responses:instructions", "responses:reasoning", "responses:text.format",
-	"responses:text.verbosity", "responses:prompt_cache_key", "responses:tool-call",
-	"messages:basic", "messages:system", "messages:thinking", "messages:cache_control", "messages:tool-use",
+	"responses:text.verbosity", "responses:prompt_cache_key", "responses:tool-call", "responses:stream-usage",
+	"responses:auth-invalid", "responses:auth-missing", "responses:missing-model", "responses:missing-required", "responses:invalid-param",
+	"messages:basic", "messages:system", "messages:thinking", "messages:cache_control", "messages:tool-use", "messages:stream-usage",
+	"messages:auth-invalid", "messages:auth-missing", "messages:missing-model", "messages:missing-required", "messages:invalid-param",
 }
 
 // apiMockHandler serves passable responses for all three formats, switching
@@ -91,57 +95,84 @@ func apiMockHandler(t *testing.T) http.HandlerFunc {
 			}
 			return payload{json: `{"choices":[{"message":{"content":"answer"}}],"usage":{"prompt_tokens":5030,"completion_tokens":20,"prompt_tokens_details":{"cached_tokens":4970}}}`}
 		case len(req.Tools) > 0:
+			for _, m := range req.Messages {
+				if m.Role == "tool" {
+					return payload{
+						events: []string{
+							`{"choices":[{"delta":{"content":"RCPT_91"}}]}`,
+							`{"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}`,
+							"[DONE]",
+						},
+						json: `{"choices":[{"message":{"content":"RCPT_91"},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}`,
+					}
+				}
+			}
 			return payload{
 				events: []string{
-					`{"choices":[{"delta":{"tool_calls":[{"id":"c1","type":"function","function":{"name":"get_weather","arguments":"{}"}}]}}]}`,
-					`{"usage":{"prompt_tokens":10,"completion_tokens":5}}`,
+					`{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","type":"function","function":{"name":"get_weather","arguments":"{\"location\":\"Shanghai\"}"}}]}}]}`,
+					`{"choices":[{"delta":{},"finish_reason":"tool_calls"}]}`,
+					`{"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}`,
 					"[DONE]",
 				},
-				json: `{"choices":[{"message":{"tool_calls":[{"id":"c1","type":"function","function":{"name":"get_weather","arguments":"{}"}}]}}],"usage":{"prompt_tokens":10,"completion_tokens":5}}`,
+				json: `{"choices":[{"message":{"tool_calls":[{"id":"c1","type":"function","function":{"name":"get_weather","arguments":"{\"location\":\"Shanghai\"}"}}]},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}`,
 			}
 		case req.ResponseFormat != nil:
 			return payload{
 				events: []string{
 					`{"choices":[{"delta":{"content":"{\"name\":\"Alice\"}"}}]}`,
-					`{"usage":{"prompt_tokens":10,"completion_tokens":5}}`,
+					`{"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}`,
 					"[DONE]",
 				},
-				json: `{"choices":[{"message":{"content":"{\"name\":\"Alice\"}"}}],"usage":{"prompt_tokens":10,"completion_tokens":5}}`,
+				json: `{"choices":[{"message":{"content":"{\"name\":\"Alice\"}"},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}`,
 			}
 		case len(req.Messages) > 0 && req.Messages[0].Role == "system":
 			return payload{
 				events: []string{
 					`{"choices":[{"delta":{"content":"hello"}}]}`,
-					`{"usage":{"prompt_tokens":10,"completion_tokens":5}}`,
+					`{"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}`,
 					"[DONE]",
 				},
-				json: `{"choices":[{"message":{"content":"hello"}}],"usage":{"prompt_tokens":10,"completion_tokens":5}}`,
+				json: `{"choices":[{"message":{"content":"hello"},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}`,
 			}
 		default:
 			return payload{
 				events: []string{
 					`{"choices":[{"delta":{"content":"pong"}}]}`,
-					`{"usage":{"prompt_tokens":10,"completion_tokens":5}}`,
+					`{"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}`,
 					"[DONE]",
 				},
-				json: `{"choices":[{"message":{"content":"pong"}}],"usage":{"prompt_tokens":10,"completion_tokens":5}}`,
+				json: `{"choices":[{"message":{"content":"pong"},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}`,
 			}
 		}
 	}
 	responsesPayload := func(req *responses.Request) payload {
 		switch {
 		case len(req.Tools) > 0:
-			// Real wire shape: the function name is on output_item.added/done,
-			// never on function_call_arguments.done.
+			closure := false
+			if items, ok := req.Input.([]any); ok {
+				for _, it := range items {
+					if m, ok := it.(map[string]any); ok && m["type"] == "function_call_output" {
+						closure = true
+					}
+				}
+			}
+			if closure {
+				return payload{
+					events: []string{
+						`{"type":"response.output_text.delta","delta":"RCPT_91"}`,
+						`{"type":"response.completed","response":{"status":"completed","usage":{"input_tokens":10,"output_tokens":5}}}`,
+						"[DONE]",
+					},
+					json: `{"output":[{"type":"message","content":[{"type":"output_text","text":"RCPT_91"}]}],"status":"completed","usage":{"input_tokens":10,"output_tokens":5}}`,
+				}
+			}
 			return payload{
 				events: []string{
-					`{"type":"response.output_item.added","item":{"type":"function_call","id":"call_1","name":"get_weather","arguments":"","status":"in_progress"}}`,
-					`{"type":"response.function_call_arguments.delta","delta":"{}"}`,
-					`{"type":"response.function_call_arguments.done","arguments":"{}","item_id":"call_1"}`,
-					`{"type":"response.output_item.done","item":{"type":"function_call","id":"call_1","name":"get_weather","arguments":"{}","status":"completed"}}`,
+					`{"type":"response.output_item.done","item":{"type":"function_call","id":"fc_1","call_id":"call_1","name":"get_weather","arguments":"{\"location\":\"Shanghai\"}"}}`,
+					`{"type":"response.completed","response":{"status":"completed","usage":{"input_tokens":10,"output_tokens":5}}}`,
 					"[DONE]",
 				},
-				json: `{"output":[{"type":"function_call","name":"get_weather","arguments":"{}"}],"usage":{"input_tokens":10,"output_tokens":5}}`,
+				json: `{"output":[{"type":"function_call","id":"fc_1","call_id":"call_1","name":"get_weather","arguments":"{\"location\":\"Shanghai\"}"}],"status":"completed","usage":{"input_tokens":10,"output_tokens":5}}`,
 			}
 		case req.Instructions != nil:
 			return payload{
@@ -150,7 +181,7 @@ func apiMockHandler(t *testing.T) http.HandlerFunc {
 					`{"type":"response.completed","response":{"usage":{"input_tokens":10,"output_tokens":5}}}`,
 					"[DONE]",
 				},
-				json: `{"output":[{"type":"message","content":[{"type":"output_text","text":"hello"}]}],"usage":{"input_tokens":10,"output_tokens":5}}`,
+				json: `{"output":[{"type":"message","content":[{"type":"output_text","text":"hello"}]}],"status":"completed","usage":{"input_tokens":10,"output_tokens":5}}`,
 			}
 		case req.Text != nil && req.Text.Format != nil:
 			return payload{
@@ -159,7 +190,7 @@ func apiMockHandler(t *testing.T) http.HandlerFunc {
 					`{"type":"response.completed","response":{"usage":{"input_tokens":10,"output_tokens":5}}}`,
 					"[DONE]",
 				},
-				json: `{"output":[{"type":"message","content":[{"type":"output_text","text":"{\"name\":\"Alice\"}"}]}],"usage":{"input_tokens":10,"output_tokens":5}}`,
+				json: `{"output":[{"type":"message","content":[{"type":"output_text","text":"{\"name\":\"Alice\"}"}]}],"status":"completed","usage":{"input_tokens":10,"output_tokens":5}}`,
 			}
 		default:
 			return payload{
@@ -168,7 +199,7 @@ func apiMockHandler(t *testing.T) http.HandlerFunc {
 					`{"type":"response.completed","response":{"usage":{"input_tokens":10,"output_tokens":5}}}`,
 					"[DONE]",
 				},
-				json: `{"output":[{"type":"message","content":[{"type":"output_text","text":"pong"}]}],"usage":{"input_tokens":10,"output_tokens":5}}`,
+				json: `{"output":[{"type":"message","content":[{"type":"output_text","text":"pong"}]}],"status":"completed","usage":{"input_tokens":10,"output_tokens":5}}`,
 			}
 		}
 	}
@@ -183,13 +214,35 @@ func apiMockHandler(t *testing.T) http.HandlerFunc {
 			}
 			return payload{json: `{"content":[{"type":"text","text":"answer"}],"usage":{"input_tokens":5030,"output_tokens":20,"cache_read_input_tokens":4970}}`}
 		case len(req.Tools) > 0:
+			for _, m := range req.Messages {
+				if blocks, ok := m.Content.([]any); ok {
+					for _, b := range blocks {
+						if bm, ok := b.(map[string]any); ok && bm["type"] == "tool_result" {
+							return payload{
+								events: []string{
+									`{"type":"message_start","message":{"usage":{"input_tokens":10,"output_tokens":1}}}`,
+									`{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`,
+									`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"RCPT_91"}}`,
+									`{"type":"content_block_stop","index":0}`,
+									`{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":5}}`,
+									`{"type":"message_stop"}`,
+								},
+								json: `{"content":[{"type":"text","text":"RCPT_91"}],"stop_reason":"end_turn","usage":{"input_tokens":10,"output_tokens":5}}`,
+							}
+						}
+					}
+				}
+			}
 			return payload{
 				events: []string{
-					`{"type":"content_block_start","content_block":{"type":"tool_use","id":"tu1","name":"get_weather","input":{}}}`,
-					`{"type":"content_block_stop"}`,
+					`{"type":"message_start","message":{"usage":{"input_tokens":10,"output_tokens":1}}}`,
+					`{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"tu1","name":"get_weather","input":{}}}`,
+					`{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"location\":\"Shanghai\"}"}}`,
+					`{"type":"content_block_stop","index":0}`,
+					`{"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":5}}`,
 					`{"type":"message_stop"}`,
 				},
-				json: `{"content":[{"type":"tool_use","id":"tu1","name":"get_weather","input":{}}],"usage":{"input_tokens":10,"output_tokens":5}}`,
+				json: `{"content":[{"type":"tool_use","id":"tu1","name":"get_weather","input":{"location":"Shanghai"}}],"stop_reason":"tool_use","usage":{"input_tokens":10,"output_tokens":5}}`,
 			}
 		case len(req.System) > 0:
 			return payload{
@@ -200,7 +253,7 @@ func apiMockHandler(t *testing.T) http.HandlerFunc {
 					`{"type":"message_delta","usage":{"input_tokens":10,"output_tokens":5}}`,
 					`{"type":"message_stop"}`,
 				},
-				json: `{"content":[{"type":"text","text":"hello"}],"usage":{"input_tokens":10,"output_tokens":5}}`,
+				json: `{"content":[{"type":"text","text":"hello"}],"stop_reason":"end_turn","usage":{"input_tokens":10,"output_tokens":5}}`,
 			}
 		default:
 			return payload{
@@ -211,12 +264,15 @@ func apiMockHandler(t *testing.T) http.HandlerFunc {
 					`{"type":"message_delta","usage":{"input_tokens":10,"output_tokens":5}}`,
 					`{"type":"message_stop"}`,
 				},
-				json: `{"content":[{"type":"text","text":"pong"}],"usage":{"input_tokens":10,"output_tokens":5}}`,
+				json: `{"content":[{"type":"text","text":"pong"}],"stop_reason":"end_turn","usage":{"input_tokens":10,"output_tokens":5}}`,
 			}
 		}
 	}
 
 	serve := func(w http.ResponseWriter, stream bool, p payload) {
+		// Keep every exchange above one millisecond so timing evidence is
+		// non-zero in the JSON report.
+		time.Sleep(time.Millisecond)
 		if stream {
 			w.Header().Set("Content-Type", "text/event-stream")
 			for _, ev := range p.events {
@@ -229,27 +285,83 @@ func apiMockHandler(t *testing.T) http.HandlerFunc {
 	}
 
 	return func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Fatalf("read request: %v", err)
+		}
+		reject := func(status int, typ, param, msg string) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(status)
+			json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{
+				"message": msg, "type": typ, "param": param, "code": "invalid_api_key",
+			}})
+		}
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/chat/completions"), strings.HasSuffix(r.URL.Path, "/responses"):
+			if auth := r.Header.Get("Authorization"); auth != "Bearer test-key" {
+				reject(http.StatusUnauthorized, "authentication_error", "", "invalid api key")
+				return
+			}
+		case strings.HasSuffix(r.URL.Path, "/messages"):
+			if key := r.Header.Get("x-api-key"); key != "test-key" {
+				reject(http.StatusUnauthorized, "authentication_error", "", "invalid api key")
+				return
+			}
+		default:
+			t.Fatalf("unexpected path %s", r.URL.Path)
+		}
+		var raw map[string]json.RawMessage
+		if err := json.Unmarshal(body, &raw); err != nil {
+			reject(http.StatusBadRequest, "invalid_request_error", "", "invalid json")
+			return
+		}
+		if _, ok := raw["model"]; !ok {
+			reject(http.StatusBadRequest, "invalid_request_error", "model", "model is required")
+			return
+		}
 		switch {
 		case strings.HasSuffix(r.URL.Path, "/chat/completions"):
 			var req chat.Request
-			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			if err := json.Unmarshal(body, &req); err != nil {
 				t.Fatalf("decode chat request: %v", err)
+			}
+			if len(req.Messages) == 0 {
+				reject(http.StatusBadRequest, "invalid_request_error", "messages", "messages is required")
+				return
+			}
+			if req.MaxCompletionTokens != nil && *req.MaxCompletionTokens < 0 {
+				reject(http.StatusBadRequest, "invalid_request_error", "max_completion_tokens", "must be positive")
+				return
 			}
 			serve(w, req.Stream, chatPayload(&req))
 		case strings.HasSuffix(r.URL.Path, "/responses"):
 			var req responses.Request
-			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			if err := json.Unmarshal(body, &req); err != nil {
 				t.Fatalf("decode responses request: %v", err)
+			}
+			if _, ok := raw["input"]; !ok && req.Instructions == nil {
+				reject(http.StatusBadRequest, "invalid_request_error", "input", "input is required")
+				return
+			}
+			if req.MaxOutputTokens != nil && *req.MaxOutputTokens < 0 {
+				reject(http.StatusBadRequest, "invalid_request_error", "max_output_tokens", "must be positive")
+				return
 			}
 			serve(w, req.Stream, responsesPayload(&req))
 		case strings.HasSuffix(r.URL.Path, "/messages"):
 			var req messages.Request
-			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			if err := json.Unmarshal(body, &req); err != nil {
 				t.Fatalf("decode messages request: %v", err)
 			}
+			if len(req.Messages) == 0 {
+				reject(http.StatusBadRequest, "invalid_request_error", "messages", "messages is required")
+				return
+			}
+			if req.MaxTokens < 0 {
+				reject(http.StatusBadRequest, "invalid_request_error", "max_tokens", "must be positive")
+				return
+			}
 			serve(w, req.Stream, messagesPayload(&req))
-		default:
-			t.Fatalf("unexpected path %s", r.URL.Path)
 		}
 	}
 }
@@ -260,6 +372,23 @@ func TestCompatibilityAllPass(t *testing.T) {
 	cfg := writeConfig(t, t.TempDir(), server.URL)
 
 	code, out := runRoot(t, "--config", cfg, "compatibility")
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0\noutput:\n%s", code, out)
+	}
+	for _, id := range allCaseIDs {
+		if !lineHas(out, id, "PASS") {
+			t.Errorf("output missing %q PASS\noutput:\n%s", id, out)
+		}
+	}
+}
+
+// The --no-stream mode runs the same 35 cases against plain JSON responses.
+func TestCompatibilityNoStreamAllPass(t *testing.T) {
+	server := httptest.NewServer(apiMockHandler(t))
+	defer server.Close()
+	cfg := writeConfig(t, t.TempDir(), server.URL)
+
+	code, out := runRoot(t, "--config", cfg, "--no-stream", "compatibility")
 	if code != 0 {
 		t.Fatalf("exit code = %d, want 0\noutput:\n%s", code, out)
 	}
@@ -285,8 +414,53 @@ func TestCompatibilityFailure(t *testing.T) {
 	if !lineHas(out, "chat:basic", "FAIL") {
 		t.Errorf("output missing basic failure\noutput:\n%s", out)
 	}
+	if !lineHas(out, "chat:seed", "NOT_RUN") {
+		t.Errorf("output missing NOT_RUN for skipped case\noutput:\n%s", out)
+	}
 	if !strings.Contains(out, "skipped: basic failed") {
 		t.Errorf("output missing skip note\noutput:\n%s", out)
+	}
+}
+
+// A transport failure (no HTTP response) makes the basic case INCONCLUSIVE
+// and gates the rest to NOT_RUN; the run still exits 1.
+func TestCompatibilityTransportFailureInconclusive(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	url := server.URL
+	server.Close()
+	cfg := writeConfig(t, t.TempDir(), url)
+	outPath := filepath.Join(t.TempDir(), "report.json")
+
+	code, out := runRoot(t, "--config", cfg, "-o", outPath, "compatibility")
+	if code != 1 {
+		t.Fatalf("exit code = %d, want 1\noutput:\n%s", code, out)
+	}
+	if !lineHas(out, "chat:basic", "INCONCLUSIVE") {
+		t.Errorf("output missing INCONCLUSIVE basic\noutput:\n%s", out)
+	}
+	if !lineHas(out, "chat:seed", "NOT_RUN") {
+		t.Errorf("output missing NOT_RUN skipped case\noutput:\n%s", out)
+	}
+	data, err := os.ReadFile(outPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reports []runner.CompatJSONReport
+	if err := json.Unmarshal(data, &reports); err != nil {
+		t.Fatalf("parse report: %v", err)
+	}
+	for _, r := range reports {
+		if r.Support {
+			t.Errorf("report %s support = true, want false", r.APIFormat)
+		}
+		if len(r.Cases) == 0 || r.Cases[0].Verdict != "INCONCLUSIVE" {
+			t.Errorf("report %s first case = %+v, want INCONCLUSIVE basic", r.APIFormat, r.Cases)
+		}
+		for _, c := range r.Cases[1:] {
+			if c.Verdict != "NOT_RUN" || c.Detail != "skipped: basic failed" {
+				t.Errorf("report %s case %s = %+v, want NOT_RUN skipped", r.APIFormat, c.ID, c)
+			}
+		}
 	}
 }
 
@@ -445,16 +619,53 @@ func TestCompatOutJSON(t *testing.T) {
 		if r.Model != "m1" || r.BaseURL == "" {
 			t.Errorf("report metadata missing: %+v", r)
 		}
+		hasEvidence := false
 		for _, c := range r.Cases {
 			if !c.Support {
 				t.Errorf("case %s not passing: %+v", c.ID, c)
 			}
+			if c.Verdict != "PASS" {
+				t.Errorf("case %s verdict = %q, want PASS", c.ID, c.Verdict)
+			}
+			if c.Intent != "positive" && c.Intent != "negative" && c.Intent != "probe" {
+				t.Errorf("case %s intent = %q, want a known intent", c.ID, c.Intent)
+			}
+			if c.Support != (c.Verdict == "PASS") {
+				t.Errorf("case %s support = %v but verdict = %q", c.ID, c.Support, c.Verdict)
+			}
+			if isNegativeID(c.ID) && c.Intent != "negative" {
+				t.Errorf("negative case %s intent = %q, want negative", c.ID, c.Intent)
+			}
+			for _, ex := range c.Evidence {
+				if ex.HTTPStatus != 0 && ex.TimingMS.TotalMS > 0 && len(ex.Request) > 0 {
+					hasEvidence = true
+				}
+			}
+			switch c.ID {
+			case "chat:tool-call", "responses:tool-call", "messages:tool-use":
+				if len(c.Evidence) != 2 {
+					t.Errorf("tool case %s evidence = %d, want 2 exchanges", c.ID, len(c.Evidence))
+				}
+			}
+		}
+		if !hasEvidence {
+			t.Errorf("report %s has no populated exchange evidence", r.APIFormat)
 		}
 	}
 	// Failure detail is omitted on pass.
 	if reports[0].Cases[0].Detail != "" {
 		t.Errorf("passing case has detail %q, want omitted", reports[0].Cases[0].Detail)
 	}
+}
+
+// isNegativeID reports whether a case ID is one of the negative contracts.
+func isNegativeID(id string) bool {
+	for _, suffix := range []string{":auth-invalid", ":auth-missing", ":missing-model", ":missing-required", ":invalid-param"} {
+		if strings.HasSuffix(id, suffix) {
+			return true
+		}
+	}
+	return false
 }
 
 func TestLatencyOutJSON(t *testing.T) {

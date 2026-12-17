@@ -26,7 +26,7 @@ probes; only the five types below):
 
 | Type | What it answers | API formats | Cost |
 |---|---|---|---|
-| `compatibility` | does the API implement the feature surface? (17 cases) | chat, responses, messages | cheap |
+| `compatibility` | does the API implement the feature surface and protocol contract? (35 cases: positive, tool closure, stream/usage, 15 negative) | chat, responses, messages | cheap |
 | `latency` | how fast is a short request (TTFB/TTFT/Total)? | chat, responses, messages | cheap |
 | `throughput` | how fast does it generate (tokens/s, long prompt)? | chat, responses, messages | **expensive — opt-in** |
 | `cache` | does prompt caching actually hit in a session? | chat, messages | ~1-2 min |
@@ -106,11 +106,18 @@ exceed 4096 tokens/request and take minutes.
 ./llm-api-test compatibility -c <config> --api-format chat
 ./llm-api-test compatibility -c <config> responses:instructions   # one case
 ./llm-api-test compatibility -c <config> seed            # every case named seed
-./llm-api-test list                                       # available cases (17)
+./llm-api-test list                                       # available cases (35)
 ```
 
 Requests stream by default; `--no-stream` disables. `-o report.json` writes
-the JSON report (text still goes to stdout).
+the JSON report (text still goes to stdout). Each case result carries
+`intent` (`positive` / `negative` / `probe`), `verdict` (`PASS` / `FAIL` /
+`INCONCLUSIVE` / `NOT_RUN`), `support`, and an `evidence` array with each
+exchange's request, HTTP status, finish/terminal marker, raw usage and
+`usage_issues`, error object, timing and raw response. Exit code is 0 only
+when every case is `PASS`; a non-`PASS` basic case gates the format's rest to
+`NOT_RUN` (`skipped: basic failed`). Negative cases pass when the endpoint
+rejects the request with a 4xx and an error object.
 
 ### Benchmark
 
@@ -207,9 +214,16 @@ the JSON report (text still goes to stdout).
 
 ### Reading results
 
-- `PASS/FAIL` lines: read the detail text — `FAIL` on a 2xx/3xx response is
-  an incompatibility (e.g. unsupported param, unexpected response shape),
-  not necessarily an outage.
+- Verdict lines (`PASS`/`FAIL`/`INCONCLUSIVE`/`NOT_RUN`): read the detail
+  text — `FAIL` on a 2xx/3xx response is an incompatibility (e.g. unsupported
+  param, unexpected response shape), not necessarily an outage. `INCONCLUSIVE`
+  means no capability verdict (no HTTP response, or a read error/timeout
+  before completion); `NOT_RUN` means gated behind a failed `basic` case.
+  Negative cases (`auth-*`, `missing-*`, `invalid-param`) pass when the
+  endpoint rejects with a 4xx and an error object.
+- The `-o` JSON `evidence` array is the raw material for baseline diffs:
+  compare `http_status`, `error`, `finish`, `terminal`, `usage`/`usage_issues`
+  and `timing_ms` per case across two runs.
 - Compatibility exact-match cases (`chat:system-message`,
   `responses:instructions`, `messages:system`, the `name` field in
   `response_format`/`text.format`) assert exact model output and can flake
@@ -286,10 +300,10 @@ contract:
 - **Matrix** — rows are models, columns are cases grouped under a band per API
   surface, one cell per (model, case). The same shape covers a 1-model
   `--api-format chat` run (1 × 5) and a 20-model sweep; only the width changes.
-- **Cell states** — `P` pass · `F` incompatibility · `U` did not complete
-  (timeout/transport — *not* a capability verdict) · `N` not run (gated behind a
-  failed `basic` case). Case names come from `./llm-api-test list` and the run's
-  `-o` JSON.
+- **Cell states** — `P` pass · `F` incompatibility · `U` did not complete /
+  inconclusive (timeout/transport or probe — *not* a capability verdict) · `N`
+  not run (gated behind a failed `basic` case). Case names come from
+  `./llm-api-test list` and the run's `-o` JSON.
 - **Counts are derived, never typed.** A tile that corresponds to a cell count
   takes its number from the data (`from:`), so it cannot contradict the matrix.
   Only a figure that is genuinely not one count (e.g. a "333/340" that folds in

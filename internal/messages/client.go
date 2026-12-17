@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -32,7 +33,7 @@ type SystemBlock struct {
 // Message is a single user/assistant message.
 type Message struct {
 	Role         string        `json:"role"`
-	Content      string        `json:"content,omitempty"`
+	Content      any           `json:"content,omitempty"`
 	CacheControl *CacheControl `json:"cache_control,omitempty"`
 }
 
@@ -52,14 +53,15 @@ type Tool struct {
 
 // Request is the Messages API request body.
 type Request struct {
-	Model       string        `json:"model"`
-	MaxTokens   int           `json:"max_tokens"`
-	System      []SystemBlock `json:"system,omitempty"`
-	Messages    []Message     `json:"messages"`
-	Stream      bool          `json:"stream,omitempty"`
-	Tools       []Tool        `json:"tools,omitempty"`
-	Thinking    *Thinking     `json:"thinking,omitempty"`
-	Temperature *float64      `json:"temperature,omitempty"`
+	Model       string          `json:"model"`
+	MaxTokens   int             `json:"max_tokens"`
+	System      []SystemBlock   `json:"system,omitempty"`
+	Messages    []Message       `json:"messages"`
+	Stream      bool            `json:"stream,omitempty"`
+	Tools       []Tool          `json:"tools,omitempty"`
+	ToolChoice  json.RawMessage `json:"tool_choice,omitempty"`
+	Thinking    *Thinking       `json:"thinking,omitempty"`
+	Temperature *float64        `json:"temperature,omitempty"`
 }
 
 // Usage holds token counts from the response.
@@ -81,12 +83,14 @@ type ContentBlock struct {
 
 // Response is the non-streaming Messages API response body.
 type Response struct {
-	Content []ContentBlock `json:"content"`
-	Usage   *Usage         `json:"usage"`
+	Content    []ContentBlock `json:"content"`
+	Usage      *Usage         `json:"usage"`
+	StopReason string         `json:"stop_reason"`
 }
 
 // ToolCall is a tool use in the response.
 type ToolCall struct {
+	ID    string
 	Name  string
 	Input json.RawMessage
 }
@@ -96,9 +100,12 @@ type ToolCall struct {
 type Result struct {
 	Content   string
 	ToolCalls []ToolCall
+	Blocks    []json.RawMessage
 	Usage     *Usage
+	Finish    string
 	Raw       string
 	Metrics   registry.Metrics
+	Exchange  registry.Exchange
 }
 
 // Client sends messages requests, streamed or not. Unlike the OpenAI
@@ -127,17 +134,38 @@ func (c *Client) Send(ctx context.Context, req *Request) (*Result, error) {
 	if c.Stream {
 		return c.sendStream(ctx, req)
 	}
-	return c.sendPlain(ctx, req)
+	body, err := json.Marshal(req)
+	if err != nil {
+		return nil, fmt.Errorf("encode request: %w", err)
+	}
+	return c.sendPlainBody(ctx, body, registry.AuthDefault)
+}
+
+// SendRaw posts a pre-encoded JSON body non-streamed with the given auth
+// mode. Negative compatibility cases use it to send malformed requests.
+func (c *Client) SendRaw(ctx context.Context, body []byte, auth registry.AuthMode) (*Result, error) {
+	return c.sendPlainBody(ctx, body, auth)
 }
 
 // do posts the request and returns the raw response.
 func (c *Client) do(ctx context.Context, body []byte) (*http.Response, error) {
+	return c.doAuth(ctx, body, registry.AuthDefault)
+}
+
+// doAuth posts the request with an explicit credential mode.
+func (c *Client) doAuth(ctx context.Context, body []byte, auth registry.AuthMode) (*http.Response, error) {
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/messages", bytes.NewReader(body))
 	if err != nil {
 		return nil, err
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
-	httpReq.Header.Set("x-api-key", c.apiKey)
+	switch auth {
+	case registry.AuthDefault:
+		httpReq.Header.Set("x-api-key", c.apiKey)
+	case registry.AuthInvalid:
+		httpReq.Header.Set("x-api-key", registry.InvalidCredential)
+	case registry.AuthMissing:
+	}
 	httpReq.Header.Set("anthropic-version", "2023-06-01")
 	if c.debug != nil {
 		httpx.DumpRequest(c.debug, httpReq, body)
@@ -149,42 +177,64 @@ func (c *Client) do(ctx context.Context, body []byte) (*http.Response, error) {
 	return resp, nil
 }
 
-// sendPlain sends a non-streaming request and parses the JSON response.
-func (c *Client) sendPlain(ctx context.Context, req *Request) (*Result, error) {
-	body, err := json.Marshal(req)
-	if err != nil {
-		return nil, fmt.Errorf("encode request: %w", err)
-	}
+// sendPlainBody sends an already-encoded non-streamed request body.
+func (c *Client) sendPlainBody(ctx context.Context, body []byte, auth registry.AuthMode) (*Result, error) {
 	start := time.Now()
-	resp, err := c.do(ctx, body)
+	resp, err := c.doAuth(ctx, body, auth)
 	if err != nil {
-		return nil, err
+		res := &Result{Exchange: registry.Exchange{
+			Request:    body,
+			Incomplete: true,
+			Err:        err.Error(),
+			TimingMS:   registry.TimingMS{TotalMS: time.Since(start).Milliseconds()},
+		}}
+		return res, err
 	}
 	defer resp.Body.Close()
 	data, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return nil, fmt.Errorf("read body: %w", err)
+		res := &Result{Exchange: registry.Exchange{
+			Request:    body,
+			HTTPStatus: resp.StatusCode,
+			Incomplete: true,
+			Err:        err.Error(),
+			TimingMS:   registry.TimingMS{TotalMS: time.Since(start).Milliseconds()},
+		}}
+		return res, fmt.Errorf("read body: %w", err)
 	}
 	if c.debug != nil {
 		httpx.DumpResponse(c.debug, resp, data)
 	}
+	ex := registry.Exchange{
+		Request:    body,
+		HTTPStatus: resp.StatusCode,
+		Raw:        string(data),
+		TimingMS:   registry.TimingMS{TotalMS: time.Since(start).Milliseconds()},
+	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("HTTP %d: %s", resp.StatusCode, httpx.Truncate(string(data), 500))
+		errText := fmt.Sprintf("HTTP %d: %s", resp.StatusCode, httpx.Truncate(string(data), 500))
+		ex.Error = httpx.JSONMember(data, "error")
+		ex.Err = errText
+		return &Result{Raw: string(data), Exchange: ex}, errors.New(errText)
 	}
 	var out Response
 	if err := json.Unmarshal(data, &out); err != nil {
-		return nil, fmt.Errorf("decode response: %w", err)
+		ex.Err = err.Error()
+		return &Result{Raw: string(data), Exchange: ex}, fmt.Errorf("decode response: %w", err)
 	}
-	res := &Result{
-		Raw:     string(data),
-		Metrics: registry.Metrics{Total: time.Since(start)},
-	}
+	res := &Result{Raw: string(data)}
 	for _, block := range out.Content {
 		switch block.Type {
 		case "text":
 			res.Content += block.Text
 		case "tool_use":
-			res.ToolCalls = append(res.ToolCalls, ToolCall{Name: block.Name, Input: block.Input})
+			res.ToolCalls = append(res.ToolCalls, ToolCall{ID: block.ID, Name: block.Name, Input: block.Input})
+		}
+	}
+	if contentRaw := httpx.JSONMember(data, "content"); contentRaw != nil {
+		var blocks []json.RawMessage
+		if json.Unmarshal(contentRaw, &blocks) == nil {
+			res.Blocks = blocks
 		}
 	}
 	if out.Usage != nil {
@@ -192,5 +242,51 @@ func (c *Client) sendPlain(ctx context.Context, req *Request) (*Result, error) {
 		res.Metrics.PromptTokens = out.Usage.InputTokens
 		res.Metrics.CompletionTokens = out.Usage.OutputTokens
 	}
+	res.Finish = out.StopReason
+	res.Metrics.Total = time.Since(start)
+	ex.Finish = res.Finish
+	ex.Terminal = res.Finish
+	ex.Usage = httpx.JSONMember(data, "usage")
+	ex.UsageIssues = usageIssues(ex.Usage)
+	ex.TimingMS = registry.TimingMSFrom(res.Metrics)
+	res.Exchange = ex
 	return res, nil
+}
+
+// usageIssues checks the raw usage object: input_tokens and output_tokens
+// must be present non-negative integers; cache token fields, when present,
+// must be non-negative integers too.
+func usageIssues(raw json.RawMessage) []string {
+	var m map[string]json.RawMessage
+	if len(raw) == 0 || json.Unmarshal(raw, &m) != nil || len(m) == 0 {
+		return []string{"usage missing"}
+	}
+	var issues []string
+	check := func(key string, required bool) {
+		rawValue, ok := m[key]
+		if !ok {
+			if required {
+				issues = append(issues, key+" missing or not a non-negative integer")
+			}
+			return
+		}
+		var n int
+		if json.Unmarshal(rawValue, &n) != nil || n < 0 {
+			issues = append(issues, key+" missing or not a non-negative integer")
+		}
+	}
+	check("input_tokens", true)
+	check("output_tokens", true)
+	check("cache_creation_input_tokens", false)
+	check("cache_read_input_tokens", false)
+	return issues
+}
+
+// messagesExchanges returns the single exchange of res, or nil when res is
+// nil.
+func messagesExchanges(res *Result) []registry.Exchange {
+	if res == nil {
+		return nil
+	}
+	return []registry.Exchange{res.Exchange}
 }

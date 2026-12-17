@@ -11,7 +11,7 @@ func Format() registry.Format {
 		Desc: "OpenAI Responses (POST /responses)",
 		Cases: func(p registry.Params) []registry.CompatCase {
 			client := New(p.Config.BaseURL, p.Config.APIKey, p.Debug, p.Stream)
-			return []registry.CompatCase{
+			return append([]registry.CompatCase{
 				&BasicCase{client: client},
 				&InstructionsCase{client: client},
 				&ReasoningCase{client: client},
@@ -19,7 +19,8 @@ func Format() registry.Format {
 				&VerbosityCase{client: client},
 				&PromptCacheKeyCase{client: client},
 				&ToolCallCase{client: client},
-			}
+				&StreamUsageCase{client: client},
+			}, negativeCases(client)...)
 		},
 		Benchmark: func(p registry.Params) registry.BenchmarkCase {
 			return &BenchmarkCase{

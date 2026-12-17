@@ -13,8 +13,9 @@ type CacheControlCase struct {
 	client *Client
 }
 
-func (c *CacheControlCase) ID() string   { return "messages:cache_control" }
-func (c *CacheControlCase) Name() string { return "cache_control" }
+func (c *CacheControlCase) ID() string                    { return "messages:cache_control" }
+func (c *CacheControlCase) Name() string                  { return "cache_control" }
+func (c *CacheControlCase) Intent() registry.CompatIntent { return registry.IntentPositive }
 func (c *CacheControlCase) Desc() string {
 	return "POST /v1/messages accepts `cache_control` on system blocks"
 }
@@ -32,10 +33,10 @@ func (c *CacheControlCase) Run(ctx context.Context, model string) *registry.Comp
 	}
 	res, err := c.client.Send(ctx, req)
 	if err != nil {
-		return cases.Fail("request failed: %v", err)
+		return cases.FailEx(messagesExchanges(res), "request failed: %v", err)
 	}
 	if res.Content == "" && len(res.ToolCalls) == 0 {
-		return cases.FailRaw(res.Raw, "no text content block")
+		return cases.FailEx(messagesExchanges(res), "no text content block")
 	}
-	return cases.Pass("cache_control accepted", res.Raw)
+	return cases.PassEx(messagesExchanges(res), "cache_control accepted")
 }
