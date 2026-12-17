@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"llm-api-test/internal/cases"
+	"llm-api-test/internal/config"
+	"llm-api-test/internal/registry"
 )
 
 func TestCacheSession(t *testing.T) {
@@ -148,5 +150,21 @@ func TestCacheSessionPresenceFlags(t *testing.T) {
 	}
 	if !got[2].HitObserved {
 		t.Errorf("turn 3 = %+v, want DeepSeek-style zero field observed", got[2])
+	}
+}
+
+func TestCacheReasoningEffort(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		req := decodeRequest(t, r)
+		if req.ReasoningEffort != "none" {
+			t.Errorf("reasoning_effort = %q, want none", req.ReasoningEffort)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"choices":[{"message":{"content":"answer"}}],"usage":{"prompt_tokens":10,"completion_tokens":2}}`)
+	}))
+	defer server.Close()
+	bc := Format().Cache(registry.Params{Config: &config.Config{BaseURL: server.URL, APIKey: "k"}, ReasoningEffort: "none"})
+	if turns := bc.RunSession(context.Background(), "m", 1, nil); len(turns) != 1 || turns[0].Err != nil {
+		t.Fatalf("session failed: %+v", turns)
 	}
 }

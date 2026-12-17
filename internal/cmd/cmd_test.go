@@ -1853,3 +1853,23 @@ func TestCacheTimeoutScales(t *testing.T) {
 		t.Errorf("groups timeout = %v, want %v", got, want)
 	}
 }
+
+func TestCacheReasoningEffortFlag(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req chat.Request
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Fatalf("decode chat request: %v", err)
+		}
+		if req.ReasoningEffort != "none" {
+			t.Errorf("reasoning_effort = %q, want none", req.ReasoningEffort)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"choices":[{"message":{"content":"answer"}}],"usage":{"prompt_tokens":10,"completion_tokens":2}}`)
+	}))
+	defer server.Close()
+	cfg := writeConfig(t, t.TempDir(), server.URL)
+	code, out := runRoot(t, "--config", cfg, "cache", "--turns", "2", "--reasoning-effort", "none")
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0\noutput:\n%s", code, out)
+	}
+}

@@ -14,7 +14,8 @@ import (
 // cache layout: ephemeral breakpoints on the system block, the last tool
 // definition, and the last history message (design.md "cache").
 type CacheCase struct {
-	client *Client
+	client          *Client
+	reasoningEffort string
 }
 
 func (c *CacheCase) ID() string { return "messages:cache" }
@@ -39,6 +40,9 @@ func (c *CacheCase) RunSession(ctx context.Context, model string, turns int, pro
 			}},
 			Tools:    cacheTools(),
 			Messages: history,
+		}
+		if c.reasoningEffort == "none" {
+			req.Thinking = &Thinking{Type: "disabled"}
 		}
 		start := time.Now()
 		res, err := c.client.Send(ctx, req)

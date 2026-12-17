@@ -10,7 +10,8 @@ import (
 // CacheGroupCase sends streamed chat requests for the groups-design cache
 // measurement.
 type CacheGroupCase struct {
-	client *Client
+	client          *Client
+	reasoningEffort string
 }
 
 func (c *CacheGroupCase) ID() string   { return "chat:cache-groups" }
@@ -23,6 +24,7 @@ func (c *CacheGroupCase) RunProbe(ctx context.Context, model string, probe regis
 		Messages:            []Message{{Role: "user", Content: probe.Prompt}},
 		StreamOptions:       &StreamOptions{IncludeUsage: true},
 		MaxCompletionTokens: &maxTokens,
+		ReasoningEffort:     c.reasoningEffort,
 	}
 	res, err := c.client.Send(ctx, req)
 	out := &registry.CacheProbeResult{}

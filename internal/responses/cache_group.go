@@ -10,7 +10,8 @@ import (
 // CacheGroupCase sends streamed responses requests for the groups-design
 // cache measurement.
 type CacheGroupCase struct {
-	client *Client
+	client          *Client
+	reasoningEffort string
 }
 
 func (c *CacheGroupCase) ID() string   { return "responses:cache-groups" }
@@ -19,6 +20,9 @@ func (c *CacheGroupCase) Desc() string { return "POST /responses prompt-cache gr
 func (c *CacheGroupCase) RunProbe(ctx context.Context, model string, probe registry.CacheProbe) *registry.CacheProbeResult {
 	maxTokens := 300
 	req := &Request{Model: model, Input: probe.Prompt, MaxOutputTokens: &maxTokens}
+	if c.reasoningEffort != "" {
+		req.Reasoning = &Reasoning{Effort: c.reasoningEffort}
+	}
 	res, err := c.client.Send(ctx, req)
 	out := &registry.CacheProbeResult{}
 	if res != nil {

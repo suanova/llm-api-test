@@ -14,7 +14,8 @@ import (
 // observe prompt-cache behavior end-to-end. The prefix is the stable
 // instructions, the tool definitions, and the growing input history.
 type CacheCase struct {
-	client *Client
+	client          *Client
+	reasoningEffort string
 }
 
 func (c *CacheCase) ID() string { return "responses:cache" }
@@ -35,6 +36,9 @@ func (c *CacheCase) RunSession(ctx context.Context, model string, turns int, pro
 			Input:           history,
 			Tools:           cacheTools(),
 			MaxOutputTokens: &maxTokens,
+		}
+		if c.reasoningEffort != "" {
+			req.Reasoning = &Reasoning{Effort: c.reasoningEffort}
 		}
 		start := time.Now()
 		res, err := c.client.Send(ctx, req)

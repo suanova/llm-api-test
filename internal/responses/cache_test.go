@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"llm-api-test/internal/cases"
+	"llm-api-test/internal/config"
+	"llm-api-test/internal/registry"
 )
 
 func TestResponsesCacheSession(t *testing.T) {
@@ -56,5 +58,27 @@ func TestResponsesCacheSession(t *testing.T) {
 	}
 	if turns[1].InputTokens != 5030 || turns[1].Cached != 4970 || !turns[1].HitObserved || !turns[1].InputObserved {
 		t.Errorf("turn 2 = %+v, want input 5030 cached 4970 observed", turns[1])
+	}
+}
+
+func TestCacheReasoningEffort(t *testing.T) {
+	var seen *Request
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req Request
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Fatalf("decode request: %v", err)
+		}
+		seen = &req
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"output":[{"type":"message","content":[{"type":"output_text","text":"answer"}]}],"status":"completed","usage":{"input_tokens":10,"output_tokens":2}}`)
+	}))
+	defer server.Close()
+	bc := Format().Cache(registry.Params{Config: &config.Config{BaseURL: server.URL, APIKey: "k"}, ReasoningEffort: "none"})
+	turns := bc.RunSession(context.Background(), "m", 1, nil)
+	if len(turns) != 1 || turns[0].Err != nil {
+		t.Fatalf("session failed: %+v", turns)
+	}
+	if seen == nil || seen.Reasoning == nil || seen.Reasoning.Effort != "none" {
+		t.Errorf("reasoning = %+v, want effort none", seen)
 	}
 }

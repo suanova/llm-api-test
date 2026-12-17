@@ -17,6 +17,7 @@ var (
 	cacheGroups             int
 	cacheWait               time.Duration
 	cacheMessagesTotalInput string
+	cacheReasoningEffort    string
 )
 
 // newCacheCmd builds the cache hit-rate test command.
@@ -36,6 +37,7 @@ func newCacheCmd() *cobra.Command {
 	cmd.Flags().IntVar(&cacheGroups, "groups", 8, "groups per format (1-50, groups design)")
 	cmd.Flags().DurationVar(&cacheWait, "cache-wait", 3*time.Second, "wait after each prewarm probe (groups design)")
 	cmd.Flags().StringVar(&cacheMessagesTotalInput, "messages-total-input", "unconfirmed", "messages total-input contract: unconfirmed, exclusive, or inclusive")
+	cmd.Flags().StringVar(&cacheReasoningEffort, "reasoning-effort", "", "reasoning effort for reasoning-capable formats; none disables thinking (chat reasoning_effort, responses reasoning.effort, messages thinking disabled)")
 	return cmd
 }
 
@@ -122,7 +124,7 @@ func runCache(cmd *cobra.Command, apiFormat, design string) int {
 		return 2
 	}
 
-	p := registry.Params{Config: cfg, Debug: debugWriter()} // Streaming mode is fixed per design.
+	p := registry.Params{Config: cfg, Debug: debugWriter(), ReasoningEffort: cacheReasoningEffort} // Streaming mode is fixed per design.
 	ctx, cancel := context.WithTimeout(context.Background(), cacheTimeout(design, len(formats), len(cfg.Models), cacheTurns, cacheGroups, cacheWait))
 	defer cancel()
 

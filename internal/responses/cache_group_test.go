@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"llm-api-test/internal/config"
 	"llm-api-test/internal/registry"
 )
 
@@ -37,5 +38,26 @@ func TestCacheGroupProbe(t *testing.T) {
 	}
 	if res.InputTokens != 2000 || res.Cached != 1000 || !res.HitObserved || !res.InputObserved {
 		t.Errorf("usage fields = %+v, want input=2000 cached=1000 observed", res)
+	}
+}
+
+func TestCacheGroupProbeReasoningEffort(t *testing.T) {
+	var seen *Request
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen = decodeRequest(t, r)
+		writeSSE(w,
+			`{"type":"response.output_text.delta","delta":"CACHE_OK"}`,
+			`{"type":"response.completed","response":{"usage":{"input_tokens":10,"output_tokens":2}}}`,
+			"[DONE]",
+		)
+	}))
+	defer server.Close()
+	cc := Format().CacheGroups(registry.Params{Config: &config.Config{BaseURL: server.URL, APIKey: "k"}, ReasoningEffort: "none"})
+	res := cc.RunProbe(context.Background(), "m", registry.CacheProbe{Group: 0, Phase: "warm1", Branch: "warm", Prompt: "p"})
+	if res.Err != nil {
+		t.Fatalf("unexpected error: %v", res.Err)
+	}
+	if seen.Reasoning == nil || seen.Reasoning.Effort != "none" {
+		t.Errorf("reasoning = %+v, want effort none", seen.Reasoning)
 	}
 }

@@ -11,7 +11,8 @@ import (
 // measurement. The user message carries an ephemeral cache_control breakpoint
 // so Anthropic-style endpoints cache the prompt.
 type CacheGroupCase struct {
-	client *Client
+	client          *Client
+	reasoningEffort string
 }
 
 func (c *CacheGroupCase) ID() string   { return "messages:cache-groups" }
@@ -26,6 +27,9 @@ func (c *CacheGroupCase) RunProbe(ctx context.Context, model string, probe regis
 			Content:      probe.Prompt,
 			CacheControl: &CacheControl{Type: "ephemeral"},
 		}},
+	}
+	if c.reasoningEffort == "none" {
+		req.Thinking = &Thinking{Type: "disabled"}
 	}
 	res, err := c.client.Send(ctx, req)
 	out := &registry.CacheProbeResult{}

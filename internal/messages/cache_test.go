@@ -7,6 +7,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"llm-api-test/internal/config"
+	"llm-api-test/internal/registry"
 )
 
 // cacheUsage is the non-streamed JSON body the fake server replies with.
@@ -175,5 +178,35 @@ func TestCacheSessionPresenceFlags(t *testing.T) {
 	}
 	if !got[1].InputObserved || got[1].InputTokens != 60 {
 		t.Errorf("turn 2 = %+v, want InputObserved=true raw input 60", got[1])
+	}
+}
+
+func TestCacheReasoningEffort(t *testing.T) {
+	for _, tc := range []struct {
+		effort   string
+		wantType string
+	}{
+		{"none", "disabled"},
+		{"high", ""},
+	} {
+		t.Run(tc.effort, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				req := decodeRequest(t, r)
+				if tc.wantType == "" {
+					if req.Thinking != nil {
+						t.Errorf("thinking = %+v, want nil", req.Thinking)
+					}
+				} else if req.Thinking == nil || req.Thinking.Type != tc.wantType {
+					t.Errorf("thinking = %+v, want type %q", req.Thinking, tc.wantType)
+				}
+				w.Header().Set("Content-Type", "application/json")
+				io.WriteString(w, `{"content":[{"type":"text","text":"answer"}],"usage":{"input_tokens":10,"output_tokens":2}}`)
+			}))
+			defer server.Close()
+			bc := Format().Cache(registry.Params{Config: &config.Config{BaseURL: server.URL, APIKey: "k"}, ReasoningEffort: tc.effort})
+			if turns := bc.RunSession(context.Background(), "m", 1, nil); len(turns) != 1 || turns[0].Err != nil {
+				t.Fatalf("session failed: %+v", turns)
+			}
+		})
 	}
 }

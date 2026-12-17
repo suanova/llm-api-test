@@ -35,10 +35,10 @@ func Format() registry.Format {
 			}
 		},
 		Cache: func(p registry.Params) registry.CacheCase {
-			return &CacheCase{client: New(p.Config.BaseURL, p.Config.APIKey, p.Debug, false)} // always non-streamed
+			return &CacheCase{client: New(p.Config.BaseURL, p.Config.APIKey, p.Debug, false), reasoningEffort: p.ReasoningEffort} // always non-streamed
 		},
 		CacheGroups: func(p registry.Params) registry.CacheGroupCase {
-			return &CacheGroupCase{client: New(p.Config.BaseURL, p.Config.APIKey, p.Debug, true)} // always streamed
+			return &CacheGroupCase{client: New(p.Config.BaseURL, p.Config.APIKey, p.Debug, true), reasoningEffort: p.ReasoningEffort} // always streamed
 		},
 		Soak: func(p registry.Params) registry.SoakCase {
 			client := New(p.Config.BaseURL, p.Config.APIKey, p.Debug, true) // always streamed

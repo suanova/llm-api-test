@@ -15,7 +15,8 @@ import (
 // simply match exactly, so the session content is byte-identical across
 // turns (design.md "cache").
 type CacheCase struct {
-	client *Client
+	client          *Client
+	reasoningEffort string
 }
 
 func (c *CacheCase) ID() string { return "chat:cache" }
@@ -36,6 +37,7 @@ func (c *CacheCase) RunSession(ctx context.Context, model string, turns int, pro
 			Messages:            history,
 			Tools:               cacheTools(),
 			MaxCompletionTokens: &maxTokens,
+			ReasoningEffort:     c.reasoningEffort,
 		}
 		start := time.Now()
 		res, err := c.client.Send(ctx, req)
