@@ -325,7 +325,7 @@ func TestFormat(t *testing.T) {
 		Stream: true,
 	})
 	want := []string{"messages:basic", "messages:system", "messages:thinking", "messages:cache_control", "messages:tool-use",
-		"messages:auth-invalid", "messages:auth-missing", "messages:missing-model", "messages:missing-required", "messages:invalid-param"}
+		"messages:stream-usage", "messages:auth-invalid", "messages:auth-missing", "messages:missing-model", "messages:missing-required", "messages:invalid-param"}
 	if len(cases) != len(want) {
 		t.Fatalf("got %d cases, want %d", len(cases), len(want))
 	}

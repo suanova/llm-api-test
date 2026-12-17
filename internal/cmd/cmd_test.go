@@ -116,28 +116,28 @@ func apiMockHandler(t *testing.T) http.HandlerFunc {
 			return payload{
 				events: []string{
 					`{"choices":[{"delta":{"content":"{\"name\":\"Alice\"}"}}]}`,
-					`{"usage":{"prompt_tokens":10,"completion_tokens":5}}`,
+					`{"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}`,
 					"[DONE]",
 				},
-				json: `{"choices":[{"message":{"content":"{\"name\":\"Alice\"}"}}],"usage":{"prompt_tokens":10,"completion_tokens":5}}`,
+				json: `{"choices":[{"message":{"content":"{\"name\":\"Alice\"}"}}],"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}`,
 			}
 		case len(req.Messages) > 0 && req.Messages[0].Role == "system":
 			return payload{
 				events: []string{
 					`{"choices":[{"delta":{"content":"hello"}}]}`,
-					`{"usage":{"prompt_tokens":10,"completion_tokens":5}}`,
+					`{"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}`,
 					"[DONE]",
 				},
-				json: `{"choices":[{"message":{"content":"hello"}}],"usage":{"prompt_tokens":10,"completion_tokens":5}}`,
+				json: `{"choices":[{"message":{"content":"hello"}}],"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}`,
 			}
 		default:
 			return payload{
 				events: []string{
 					`{"choices":[{"delta":{"content":"pong"}}]}`,
-					`{"usage":{"prompt_tokens":10,"completion_tokens":5}}`,
+					`{"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}`,
 					"[DONE]",
 				},
-				json: `{"choices":[{"message":{"content":"pong"}}],"usage":{"prompt_tokens":10,"completion_tokens":5}}`,
+				json: `{"choices":[{"message":{"content":"pong"}}],"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}`,
 			}
 		}
 	}

@@ -19,6 +19,7 @@ func Format() registry.Format {
 				&VerbosityCase{client: client},
 				&PromptCacheKeyCase{client: client},
 				&ToolCallCase{client: client},
+				&StreamUsageCase{client: client},
 			}, negativeCases(client)...)
 		},
 		Benchmark: func(p registry.Params) registry.BenchmarkCase {

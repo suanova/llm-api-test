@@ -339,7 +339,7 @@ func TestFormat(t *testing.T) {
 	want := []string{
 		"responses:basic", "responses:instructions", "responses:reasoning",
 		"responses:text.format", "responses:text.verbosity", "responses:prompt_cache_key",
-		"responses:tool-call",
+		"responses:tool-call", "responses:stream-usage",
 		"responses:auth-invalid", "responses:auth-missing", "responses:missing-model",
 		"responses:missing-required", "responses:invalid-param",
 	}
