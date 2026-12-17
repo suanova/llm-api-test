@@ -188,6 +188,26 @@ func TestRunCompatInconclusiveIsNotPass(t *testing.T) {
 	}
 }
 
+// Gating applies only when the first selected case is a basic case: probe-only
+// or subset runs execute every selected case.
+func TestRunCompatNoGatingWithoutBasic(t *testing.T) {
+	run := 0
+	cases := []registry.CompatCase{
+		&fakeCase{id: "f:probe-a", name: "probe-a", res: &registry.CompatResult{Verdict: registry.VerdictInconclusive}, run: &run},
+		&fakeCase{id: "f:probe-b", name: "probe-b", res: &registry.CompatResult{Verdict: registry.VerdictPass}, run: &run},
+	}
+	results := RunCompat(context.Background(), cases, "m", nil)
+	if run != 2 {
+		t.Errorf("cases executed %d times, want 2", run)
+	}
+	if results[1].Result.Verdict != registry.VerdictPass {
+		t.Errorf("second result verdict = %q, want PASS (not gated)", results[1].Result.Verdict)
+	}
+	if !AnyFailed(results) {
+		t.Error("AnyFailed = false, want true (first case INCONCLUSIVE)")
+	}
+}
+
 func TestRunBenchmark(t *testing.T) {
 	bc := fakeBenchmarkCase{}
 	r := RunBenchmark(context.Background(), bc, "m", staticPrompt("pong"), 2, 3, nil)
