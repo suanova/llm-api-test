@@ -26,7 +26,7 @@ probes; only the five types below):
 
 | Type | What it answers | API formats | Cost |
 |---|---|---|---|
-| `compatibility` | does the API implement the feature surface and protocol contract? (35 cases: positive, tool closure, stream/usage, 15 negative) | chat, responses, messages | cheap |
+| `compatibility` | does the API implement the feature surface and protocol contract? (35 default cases: positive, tool closure, stream/usage, 15 negative; plus 31 opt-in sampling probes judged against a reviewed baseline profile) | chat, responses, messages | cheap |
 | `latency` | how fast is a short request (TTFB/TTFT/Total)? | chat, responses, messages | cheap |
 | `throughput` | how fast does it generate (tokens/s, long prompt)? | chat, responses, messages | **expensive — opt-in** |
 | `cache` | does prompt caching actually hit in a session? | chat, messages | ~1-2 min |
@@ -106,7 +106,9 @@ exceed 4096 tokens/request and take minutes.
 ./llm-api-test compatibility -c <config> --api-format chat
 ./llm-api-test compatibility -c <config> responses:instructions   # one case
 ./llm-api-test compatibility -c <config> seed            # every case named seed
-./llm-api-test list                                       # available cases (35)
+./llm-api-test compatibility -c <config> --profile profiles/model.yaml  # probes vs reviewed baseline profile
+./llm-api-test profile -c <baseline-config> -o profiles/model.yaml     # generate a baseline profile snapshot
+./llm-api-test list                                       # available cases (35 default + 31 probes)
 ```
 
 Requests stream by default; `--no-stream` disables. `-o report.json` writes
@@ -116,8 +118,28 @@ the JSON report (text still goes to stdout). Each case result carries
 exchange's request, HTTP status, finish/terminal marker, raw usage and
 `usage_issues`, error object, timing and raw response. Exit code is 0 only
 when every case is `PASS`; a non-`PASS` basic case gates the format's rest to
-`NOT_RUN` (`skipped: basic failed`). Negative cases pass when the endpoint
-rejects the request with a 4xx and an error object.
+`NOT_RUN` (`skipped: basic failed`) — gating applies only when the first
+selected case is `basic`. Negative cases pass when the endpoint rejects the
+request with a 4xx and an error object.
+
+**Probe matrix and baseline profile.** The 31 sampling probes
+(`<format>:probe-*`, intent `probe`) are opt-in: a default compatibility run
+is still the 35 cases; probes run with `--profile` or an explicit probe
+selector. Without a profile they are observation-only (`INCONCLUSIVE`, detail
+`observed ...`). To compare a supplier against a baseline:
+
+1. Generate the profile from the baseline config (exactly one model):
+   `llm-api-test profile -c baseline.yaml -o profiles/<model>.yaml`
+   (`-o` required; non-streamed per-format `basic` preflight must pass; aborts
+   without writing if any probe is inconclusive/unexpected; refuses to
+   overwrite unless `profile --force`).
+2. Review the snapshot and set `reviewed: <date>` in the YAML — an unreviewed
+   profile is refused (exit 2).
+3. Run `compatibility -c supplier.yaml --profile profiles/<model>.yaml`:
+   `PASS` when a probe's accept/reject outcome and recorded facts match the
+   profile, `FAIL` on mismatch, `NOT_RUN` (`probe not in profile`) when the
+   profile has no entry. The `-o` JSON adds `profile` metadata and probe
+   evidence (`facts` for logprobs presence) for skill-side baseline diffs.
 
 ### Benchmark
 

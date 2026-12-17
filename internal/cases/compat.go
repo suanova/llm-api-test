@@ -38,6 +38,58 @@ func FailEx(exchanges []registry.Exchange, format string, args ...any) *registry
 	return res
 }
 
+// Outcome kinds returned by ClassifyExchange.
+const (
+	OutcomeAccepted     = "accepted"
+	OutcomeRejected     = "rejected"
+	OutcomeInconclusive = "inconclusive"
+	OutcomeUnexpected   = "unexpected"
+)
+
+// ClassifyExchange classifies one exchange. errType and errCode are extracted
+// from the top-level error object when they are JSON string fields.
+func ClassifyExchange(ex registry.Exchange) (kind, detail, errType, errCode string) {
+	if ex.Incomplete || ex.HTTPStatus == 0 {
+		detail = "did not complete"
+		if ex.Err != "" {
+			detail += ": " + ex.Err
+		}
+		return OutcomeInconclusive, detail, "", ""
+	}
+	if ex.HTTPStatus == 408 || ex.HTTPStatus == 429 {
+		return OutcomeInconclusive, fmt.Sprintf("HTTP %d; rejection not verified", ex.HTTPStatus), "", ""
+	}
+	if ex.HTTPStatus >= 200 && ex.HTTPStatus < 300 {
+		if ex.Err != "" {
+			return OutcomeUnexpected, "malformed 2xx: " + ex.Err, "", ""
+		}
+		return OutcomeAccepted, fmt.Sprintf("HTTP %d", ex.HTTPStatus), "", ""
+	}
+	if ex.HTTPStatus >= 400 && ex.HTTPStatus < 500 {
+		if ValidErrorMember(ex.Error) {
+			errType, errCode = errorTypeCode(ex.Error)
+			return OutcomeRejected, fmt.Sprintf("HTTP %d, error present", ex.HTTPStatus), errType, errCode
+		}
+		return OutcomeUnexpected, fmt.Sprintf("HTTP %d, without error object", ex.HTTPStatus), "", ""
+	}
+	return OutcomeUnexpected, fmt.Sprintf("HTTP %d", ex.HTTPStatus), "", ""
+}
+
+// errorTypeCode extracts string type/code fields from a provider error object.
+func errorTypeCode(raw json.RawMessage) (errType, errCode string) {
+	var m map[string]any
+	if json.Unmarshal(raw, &m) != nil {
+		return "", ""
+	}
+	if s, ok := m["type"].(string); ok {
+		errType = s
+	}
+	if s, ok := m["code"].(string); ok {
+		errCode = s
+	}
+	return errType, errCode
+}
+
 // JudgeRejection evaluates one exchange of a negative case: a 4xx response
 // (except 408/429) carrying a valid top-level error member passes; anything
 // else fails or is inconclusive.
@@ -46,21 +98,18 @@ func JudgeRejection(ex registry.Exchange) *registry.CompatResult {
 	result := func(verdict registry.CompatVerdict, detail string) *registry.CompatResult {
 		return &registry.CompatResult{Verdict: verdict, Detail: detail, Raw: ex.Raw, Exchanges: exchanges}
 	}
-	switch {
-	case ex.HTTPStatus == 0 || ex.Incomplete:
-		detail := "did not complete"
-		if ex.Err != "" {
-			detail += ": " + ex.Err
-		}
+	kind, detail, _, _ := ClassifyExchange(ex)
+	switch kind {
+	case OutcomeInconclusive:
 		return result(registry.VerdictInconclusive, detail)
-	case ex.HTTPStatus == 408 || ex.HTTPStatus == 429:
-		return result(registry.VerdictInconclusive, fmt.Sprintf("HTTP %d; rejection not verified", ex.HTTPStatus))
-	case ex.HTTPStatus >= 400 && ex.HTTPStatus < 500:
-		if ValidErrorMember(ex.Error) {
-			return result(registry.VerdictPass, fmt.Sprintf("rejected as expected (HTTP %d, error present)", ex.HTTPStatus))
+	case OutcomeRejected:
+		return result(registry.VerdictPass, fmt.Sprintf("rejected as expected (HTTP %d, error present)", ex.HTTPStatus))
+	case OutcomeUnexpected:
+		if ex.HTTPStatus >= 400 && ex.HTTPStatus < 500 {
+			return result(registry.VerdictFail, fmt.Sprintf("rejected (HTTP %d) without error object", ex.HTTPStatus))
 		}
-		return result(registry.VerdictFail, fmt.Sprintf("rejected (HTTP %d) without error object", ex.HTTPStatus))
-	default:
+		return result(registry.VerdictFail, fmt.Sprintf("expected rejection, got HTTP %d", ex.HTTPStatus))
+	default: // accepted
 		return result(registry.VerdictFail, fmt.Sprintf("expected rejection, got HTTP %d", ex.HTTPStatus))
 	}
 }

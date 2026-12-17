@@ -36,15 +36,16 @@ func TimingMSFrom(m Metrics) TimingMS {
 // Exchange is the machine-readable record of one HTTP request/response
 // exchange made by a compatibility case.
 type Exchange struct {
-	Request     json.RawMessage `json:"request,omitempty"`
-	HTTPStatus  int             `json:"http_status"`
-	Finish      string          `json:"finish,omitempty"`
-	Terminal    string          `json:"terminal,omitempty"`
-	Usage       json.RawMessage `json:"usage,omitempty"`
-	UsageIssues []string        `json:"usage_issues,omitempty"`
-	Error       json.RawMessage `json:"error,omitempty"`
-	Err         string          `json:"err,omitempty"`
-	Incomplete  bool            `json:"incomplete,omitempty"`
-	TimingMS    TimingMS        `json:"timing_ms"`
-	Raw         string          `json:"raw,omitempty"`
+	Request     json.RawMessage   `json:"request,omitempty"`
+	HTTPStatus  int               `json:"http_status"`
+	Finish      string            `json:"finish,omitempty"`
+	Terminal    string            `json:"terminal,omitempty"`
+	Usage       json.RawMessage   `json:"usage,omitempty"`
+	UsageIssues []string          `json:"usage_issues,omitempty"`
+	Error       json.RawMessage   `json:"error,omitempty"`
+	Err         string            `json:"err,omitempty"`
+	Incomplete  bool              `json:"incomplete,omitempty"`
+	TimingMS    TimingMS          `json:"timing_ms"`
+	Raw         string            `json:"raw,omitempty"`
+	Facts       map[string]string `json:"facts,omitempty"`
 }

@@ -371,6 +371,9 @@ func TestFormat(t *testing.T) {
 		"responses:basic", "responses:instructions", "responses:reasoning",
 		"responses:text.format", "responses:text.verbosity", "responses:prompt_cache_key",
 		"responses:tool-call", "responses:stream-usage",
+		"responses:probe-temperature-0", "responses:probe-temperature-2", "responses:probe-temperature-below", "responses:probe-temperature-above",
+		"responses:probe-top_p-0", "responses:probe-top_p-1", "responses:probe-top_p-above",
+		"responses:probe-max-tokens-0",
 		"responses:auth-invalid", "responses:auth-missing", "responses:missing-model",
 		"responses:missing-required", "responses:invalid-param",
 	}

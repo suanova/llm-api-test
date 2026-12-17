@@ -34,6 +34,7 @@ Notes:
 ## Subcommands
 
 - `compatibility [tests...]` — run compatibility tests (selection rules below)
+- `profile` — generate a baseline profile snapshot from the probe matrix (`-o <path>` required, `--api-format`, `--force`)
 - `latency` — run latency benchmarks (short pong prompt)
 - `throughput` — run throughput benchmarks (long prompt)
 - `cache` — run cache hit-rate tests (session-shaped; chat/messages)
@@ -72,15 +73,23 @@ Flags:
 By default all formats are tested; `--api-format chat` limits to one format.
 
 Per format, tests run in order: basic → body fields → tool closure →
-stream-usage → negative cases. If the basic test is not `PASS`, the remaining
-tests are reported as `NOT_RUN` with detail `skipped: basic failed`.
+stream-usage → probe matrix → negative cases. If the first selected case is
+`basic` and not `PASS`, the remaining tests are reported as `NOT_RUN` with
+detail `skipped: basic failed`; probe-only and non-basic subsets execute every
+selected case.
+
+Flags also include `--profile <file>`: a reviewed baseline profile YAML that
+judges the probe cases against the baseline snapshot (unreviewed profiles are
+refused with exit 2). Without `--profile`, probe cases are dropped from the
+default run and run only when explicitly selected (observation-only:
+`INCONCLUSIVE`, detail `observed <outcome> (<detail>)`, evidence recorded).
 
 Case results are four-state and carry an intent:
 
 - Verdicts: `PASS`, `FAIL`, `INCONCLUSIVE` (no capability verdict: no HTTP
   response, or a read error / timeout before the response completed),
-  `NOT_RUN` (gated behind a non-`PASS` basic case).
-- Intents: `positive`, `negative`, `probe` (no probe cases yet).
+  `NOT_RUN` (gated behind a non-`PASS` basic case, or `probe not in profile`).
+- Intents: `positive`, `negative`, `probe` (the 31 sampling probes).
 - Negative cases pass when the endpoint rejects the request with a 4xx
   (except 408/429) containing a top-level `error` member; 2xx/3xx/5xx or a
   4xx without an error object fail; 408/429 and transport errors are
@@ -99,6 +108,18 @@ Case results are four-state and carry an intent:
   object, timing and raw response.
 - Exit code is 0 only when every case is `PASS`; the JSON report's `support`
   uses the same rule.
+- Probe matrix: 31 fixed parameter probes (chat 13, responses 8, messages 10)
+  over `temperature`, `top_p`, `stop`/`stop_sequences`, `logprobs`/
+  `top_logprobs`, and zero output budgets; non-streamed raw requests via
+  `SendRaw`; evidence may carry `facts` (chat logprobs probes record
+  `logprobs_present`). `profile` runs a non-streamed per-format `basic`
+  preflight, then the probes against a single-model baseline and writes a
+  `version: 1` YAML snapshot (`model`, `source: baseline-snapshot`,
+  `generated`, empty `reviewed`, per-probe `outcome`/`http_status`/
+  `error_type`/`error_code`/`facts`); it aborts without writing on any
+  inconclusive/unexpected probe. `compatibility --profile` compares each
+  probe's outcome and recorded facts against the snapshot (`PASS`/`FAIL`/
+  `NOT_RUN`/`INCONCLUSIVE`).
 
 ### chat (POST /v1/chat/completions)
 
@@ -268,12 +289,20 @@ derived from them. All durations are integer milliseconds; rates are floats.
 ```go
 // one object per (model, api_format) pair
 type CompatReport struct {
-	Model     string       `json:"model"`
-	BaseURL   string       `json:"base_url"`
-	APIFormat string       `json:"api_format"` // chat | responses | messages
-	Stream    bool         `json:"stream"`
-	Support   bool         `json:"support"` // true iff every case is PASS
-	Cases     []CompatCase `json:"cases"`
+	Model     string              `json:"model"`
+	BaseURL   string              `json:"base_url"`
+	APIFormat string              `json:"api_format"` // chat | responses | messages
+	Stream    bool                `json:"stream"`
+	Support   bool                `json:"support"` // true iff every case is PASS
+	Profile   *CompatJSONProfile  `json:"profile,omitempty"` // set when --profile is used
+	Cases     []CompatCase        `json:"cases"`
+}
+
+type CompatJSONProfile struct {
+	Model     string `json:"model"`
+	Source    string `json:"source"`
+	Generated string `json:"generated"`
+	Reviewed  string `json:"reviewed"`
 }
 
 type CompatCase struct {
@@ -487,6 +516,9 @@ type Params struct {
 	Config *config.Config
 	Stream bool
 	Debug  io.Writer // --http-debug dump target
+	// Profile is the reviewed baseline profile bound to probe cases (nil =
+	// observation-only probes).
+	Profile *profile.Profile
 }
 
 type Format struct {
@@ -535,10 +567,11 @@ type Format struct {
 Per-format tests use `httptest` fake servers that verify the request body
 (fields, stream flag, auth headers) and return canned SSE/JSON responses —
 covering every case, HTTP error paths, non-conforming responses, and
-basic-gating. The `cmd` integration test drives all 35 cases end-to-end
-against a 3-format mock in streamed and `--no-stream` modes, and round-trips
-the `-o` JSON reports against the schema above (including intent, verdict and
-evidence).
+basic-gating. The `cmd` integration test drives the 35 default cases end-to-end
+against a 3-format mock in streamed and `--no-stream` modes, round-trips the
+`-o` JSON reports against the schema above (including intent, verdict and
+evidence), and covers the probe matrix: profile generation, the reviewed gate,
+profile match/mismatch/missing-probe verdicts, and observation-only probes.
 
 ## cache — cache hit-rate test (session-shaped)
 

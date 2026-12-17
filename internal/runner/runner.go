@@ -19,10 +19,11 @@ type CaseResult struct {
 	Result *registry.CompatResult
 }
 
-// RunCompat runs cases in order. The first case is the format's basic test:
-// when it fails, the remaining cases are skipped. When progress is non-nil,
-// a live status line (see compatProgressLine) is written to it and cleared
-// when done.
+// RunCompat runs cases in order. Gating applies only when the first selected
+// case is the format's basic test (Name() == "basic"): when it is not PASS,
+// the remaining cases are skipped. Probe-only and other subset runs execute
+// every selected case. When progress is non-nil, a live status line (see
+// compatProgressLine) is written to it and cleared when done.
 func RunCompat(ctx context.Context, cases []registry.CompatCase, model string, progress io.Writer) []CaseResult {
 	var done atomic.Int32
 	start := time.Now()
@@ -43,6 +44,7 @@ func RunCompat(ctx context.Context, cases []registry.CompatCase, model string, p
 		}()
 	}
 	results := make([]CaseResult, 0, len(cases))
+	gated := len(cases) > 0 && cases[0].Name() == "basic"
 	basicFailed := false
 	for i, cs := range cases {
 		if basicFailed {
@@ -56,7 +58,7 @@ func RunCompat(ctx context.Context, cases []registry.CompatCase, model string, p
 		res := cs.Run(ctx, model)
 		done.Add(1)
 		results = append(results, CaseResult{Case: cs, Result: res})
-		if i == 0 && res.Verdict != registry.VerdictPass {
+		if gated && i == 0 && res.Verdict != registry.VerdictPass {
 			basicFailed = true
 		}
 	}

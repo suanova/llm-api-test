@@ -53,12 +53,21 @@ type TokensJSON struct {
 
 // CompatJSONReport is one (model, api_format) compatibility result.
 type CompatJSONReport struct {
-	Model     string           `json:"model"`
-	BaseURL   string           `json:"base_url"`
-	APIFormat string           `json:"api_format"`
-	Stream    bool             `json:"stream"`
-	Support   bool             `json:"support"` // true iff all cases pass
-	Cases     []CompatJSONCase `json:"cases"`
+	Model     string             `json:"model"`
+	BaseURL   string             `json:"base_url"`
+	APIFormat string             `json:"api_format"`
+	Stream    bool               `json:"stream"`
+	Support   bool               `json:"support"` // true iff all cases pass
+	Profile   *CompatJSONProfile `json:"profile,omitempty"`
+	Cases     []CompatJSONCase   `json:"cases"`
+}
+
+// CompatJSONProfile is the baseline profile metadata attached to a report.
+type CompatJSONProfile struct {
+	Model     string `json:"model"`
+	Source    string `json:"source"`
+	Generated string `json:"generated"`
+	Reviewed  string `json:"reviewed"`
 }
 
 // CompatJSONCase is one compatibility test result. Detail is the failure

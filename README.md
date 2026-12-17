@@ -11,7 +11,7 @@ fields, echoed in the `-o report.json` output.
 
 | Test | Default load | Prompt | Gen cap | Est. tokens per run |
 |---|---|---|---|---|
-| `compatibility` | 35 cases per model (11 chat / 13 responses / 11 messages); the 3 tool cases send a second closure request, so 38 requests per model; a format's remaining cases are skipped (`NOT_RUN`) once its `basic` case is not `PASS` | tiny prompts (`"Reply with exactly the word: pong"`, `"Say: hello"`, `"What is the weather in Shanghai?"`, tool-closure prompt) | none for chat/responses (the provider's default); 1024 for messages, 4096 for `messages:thinking` (1024 of it a thinking budget) | ~1-2k total: most cases are a few dozen tokens, `responses:reasoning` (effort `high`, uncapped) and `messages:thinking` dominate. Seconds to ~a minute; the whole run is capped at 10 minutes |
+| `compatibility` | 35 cases per model by default (11 chat / 13 responses / 11 messages; the 3 tool cases send a second closure request, so 38 requests per model); plus 31 opt-in probe cases (chat 13 / responses 8 / messages 10) when `--profile` is set or a probe is selected by name; a format's remaining cases are skipped (`NOT_RUN`) once its first selected case is a non-`PASS` `basic` | tiny prompts (`"Reply with exactly the word: pong"`, `"Say: hello"`, tool-closure prompt, parameter probes) | none for chat/responses (the provider's default); 1024 for messages, 4096 for `messages:thinking` (1024 of it a thinking budget) | ~1-2k total: most cases are a few dozen tokens, `responses:reasoning` (effort `high`, uncapped) and `messages:thinking` dominate. Seconds to ~a minute; the whole run is capped at 10 minutes |
 | `latency` | 10 iters × 5 concurrency = 50 requests | `"Reply with exactly the word: pong"` | 4096 (unused: the model just replies "pong") | ~1k total; finishes in seconds |
 | `throughput` | 3 iters × 3 concurrency = 9 requests | ~3000-word article task (short instruction, long generation) | 4096 \* | ~40-60k output; ~3-5 min |
 | `cache` | 1 session, 8 turns, history grows each turn | ~2k-token system prompt + 170-line knowledge base + 6 tool schemas, then one question per turn | 300 per turn | ~50k input per session (~90% served from cache on warm turns, billed at the provider's cache-read rate), ~2.4k output max |
@@ -185,6 +185,62 @@ exchange's request, HTTP status, finish/terminal marker, raw usage and
 
 Tool cases use a custom `function` tool (`get_weather`) rather than built-in tools, so they work against any compatible endpoint.
 
+#### Probe matrix and baseline profiles
+
+The sampling/parameter probe matrix (31 cases, intent `probe`) checks parameter
+boundaries without hard-coding model-specific ranges. It is opt-in: a default
+`compatibility` run does **not** include probes. Probes run when `--profile`
+is set or when one is selected explicitly (e.g.
+`compatibility chat:probe-temperature-0`). Without a profile they are
+observation-only: verdict `INCONCLUSIVE`, detail `observed accepted (HTTP 200)`
+/ `observed rejected (HTTP 400, error present)`, evidence recorded.
+
+| Format | Probes |
+|---|---|
+| chat (13) | `probe-temperature-0` / `-2` / `-below` (`-0.1`) / `-above` (`2.1`), `probe-top_p-0` / `-1` / `-above` (`1.1`), `probe-stop-16` / `-17`, `probe-logprobs-0` / `-20` / `-21` (records `logprobs_present`), `probe-max-tokens-0` |
+| responses (8) | `probe-temperature-0` / `-2` / `-below` / `-above`, `probe-top_p-0` / `-1` / `-above`, `probe-max-tokens-0` (`max_output_tokens: 0`) |
+| messages (10) | `probe-temperature-0` / `-1` / `-below` (`-0.1`) / `-above` (`1.1`), `probe-top_p-0` / `-1` / `-above`, `probe-stop-16` / `-17` (`stop_sequences`), `probe-max-tokens-0` |
+
+Generate a baseline profile by running the probes against the baseline
+(`-o` is required; the config must have exactly one model; a per-format
+non-streamed `basic` preflight must pass first; the file is not written if any
+probe is inconclusive/unexpected; existing files need `--force`):
+
+```bash
+./llm-api-test profile -c baseline.yaml -o profiles/deepseek-v4.1-flash.yaml
+# review the snapshot, then set reviewed: YYYY-MM-DD in the file
+./llm-api-test compatibility -c supplier.yaml --profile profiles/deepseek-v4.1-flash.yaml
+```
+
+```yaml
+version: 1
+model: deepseek-v4.1-flash
+source: baseline-snapshot
+generated: 2026-12-17T08:00:00Z
+reviewed: 2026-12-17
+probes:
+  chat:probe-temperature-2:
+    outcome: accepted
+    http_status: 200
+  chat:probe-temperature-above:
+    outcome: rejected
+    http_status: 400
+    error_type: invalid_request_error
+  chat:probe-logprobs-20:
+    outcome: accepted
+    http_status: 200
+    facts:
+      logprobs_present: "true"
+```
+
+`compatibility --profile <file>` refuses an unreviewed profile (exit 2),
+judges each probe against the snapshot (`PASS` when outcome and recorded facts
+match, `FAIL` on a mismatch or unexpected HTTP outcome, `INCONCLUSIVE` on
+transport/timeout/408/429, `NOT_RUN` `probe not in profile` when the profile
+has no entry), prints `profile: <model> (reviewed <date>)` in the header, and
+adds profile metadata to the `-o` JSON report. Probes can be generated from a
+baseline once and reused for every supplier of the same model.
+
 ```bash
 # all cases across all API formats (default --api-format all)
 ./llm-api-test compatibility
@@ -196,6 +252,10 @@ Tool cases use a custom `function` tool (`get_weather`) rather than built-in too
 ./llm-api-test compatibility chat:seed            # one exact test
 ./llm-api-test compatibility seed                 # every test named seed
 ./llm-api-test compatibility chat                 # all chat tests
+
+# generate a baseline profile from the probe matrix, then judge a supplier against it
+./llm-api-test profile -c baseline.yaml -o profiles/model.yaml
+./llm-api-test compatibility --profile profiles/model.yaml
 
 # list available tests, grouped by API format
 ./llm-api-test list

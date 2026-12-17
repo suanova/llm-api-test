@@ -47,6 +47,54 @@ func runRoot(t *testing.T, args ...string) (int, string) {
 	return exitCode, buf.String()
 }
 
+// probeRangeReject applies the baseline mock's parameter ranges for the probe
+// matrix, returning the rejection message and param name when out of range.
+func probeRangeReject(path string, raw map[string]json.RawMessage) (msg, param string) {
+	num := func(key string) (float64, bool) {
+		v, ok := raw[key]
+		if !ok {
+			return 0, false
+		}
+		var f float64
+		if json.Unmarshal(v, &f) != nil {
+			return 0, false
+		}
+		return f, true
+	}
+	if f, ok := num("temperature"); ok {
+		hi := 2.0
+		if strings.HasSuffix(path, "/messages") {
+			hi = 1.0
+		}
+		if f < 0 || f > hi {
+			return "temperature out of range", "temperature"
+		}
+	}
+	if f, ok := num("top_p"); ok && (f < 0 || f > 1) {
+		return "top_p out of range", "top_p"
+	}
+	for _, key := range []string{"stop", "stop_sequences"} {
+		if v, ok := raw[key]; ok {
+			var items []json.RawMessage
+			if json.Unmarshal(v, &items) == nil && len(items) > 16 {
+				return key + " too long", key
+			}
+		}
+	}
+	if f, ok := num("top_logprobs"); ok && (f < 0 || f > 20) {
+		return "top_logprobs out of range", "top_logprobs"
+	}
+	for _, key := range []string{"max_completion_tokens", "max_output_tokens", "max_tokens"} {
+		if v, ok := raw[key]; ok {
+			var n int
+			if json.Unmarshal(v, &n) == nil && n == 0 {
+				return key + " must be positive", key
+			}
+		}
+	}
+	return "", ""
+}
+
 // lineHas reports whether a report line containing id also contains mark
 // (report lines pad the case ID, so substring checks across the padding are
 // fragile).
@@ -318,6 +366,19 @@ func apiMockHandler(t *testing.T) http.HandlerFunc {
 		if _, ok := raw["model"]; !ok {
 			reject(http.StatusBadRequest, "invalid_request_error", "model", "model is required")
 			return
+		}
+		if msg, param := probeRangeReject(r.URL.Path, raw); param != "" {
+			reject(http.StatusBadRequest, "invalid_request_error", param, msg)
+			return
+		}
+		if strings.HasSuffix(r.URL.Path, "/chat/completions") {
+			if lpRaw, ok := raw["logprobs"]; ok {
+				var logprobs bool
+				if json.Unmarshal(lpRaw, &logprobs) == nil && logprobs {
+					serve(w, false, payload{json: `{"choices":[{"message":{"content":"pong"},"logprobs":{"content":[{"token":"pong"}]},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}`})
+					return
+				}
+			}
 		}
 		switch {
 		case strings.HasSuffix(r.URL.Path, "/chat/completions"):
