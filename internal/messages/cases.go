@@ -37,6 +37,9 @@ func Format() registry.Format {
 		Cache: func(p registry.Params) registry.CacheCase {
 			return &CacheCase{client: New(p.Config.BaseURL, p.Config.APIKey, p.Debug, false)} // always non-streamed
 		},
+		CacheGroups: func(p registry.Params) registry.CacheGroupCase {
+			return &CacheGroupCase{client: New(p.Config.BaseURL, p.Config.APIKey, p.Debug, true)} // always streamed
+		},
 		Soak: func(p registry.Params) registry.SoakCase {
 			client := New(p.Config.BaseURL, p.Config.APIKey, p.Debug, true) // always streamed
 			client.http = soakHTTPClient()                                  // keep idle conns for the probe gaps
