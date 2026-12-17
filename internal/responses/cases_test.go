@@ -218,19 +218,25 @@ func TestPromptCacheKey(t *testing.T) {
 	}
 }
 
-func TestToolCall(t *testing.T) {
+func TestToolCallClosure(t *testing.T) {
+	var requests []*Request
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		req := decodeRequest(t, r)
+		requests = append(requests, req)
 		if len(req.Tools) != 1 || req.Tools[0].Name != "get_weather" {
 			t.Errorf("request tools = %+v, want get_weather", req.Tools)
 		}
-		// Real wire shape: the function name is on output_item.added/done,
-		// never on function_call_arguments.done.
+		if len(requests) == 1 {
+			writeSSE(w,
+				`{"type":"response.output_item.done","item":{"type":"function_call","id":"fc_1","call_id":"call_9","name":"get_weather","arguments":"{\"location\":\"Shanghai\"}"}}`,
+				`{"type":"response.completed","response":{"status":"completed","usage":{"input_tokens":10,"output_tokens":5}}}`,
+				"[DONE]",
+			)
+			return
+		}
 		writeSSE(w,
-			`{"type":"response.output_item.added","item":{"type":"function_call","id":"call_1","name":"get_weather","arguments":"","status":"in_progress"}}`,
-			`{"type":"response.function_call_arguments.delta","delta":"{\"location\":\"Shanghai\"}"}`,
-			`{"type":"response.function_call_arguments.done","arguments":"{\"location\": \"Shanghai\"}","item_id":"call_1"}`,
-			`{"type":"response.output_item.done","item":{"type":"function_call","id":"call_1","name":"get_weather","arguments":"{\"location\": \"Shanghai\"}","status":"completed"}}`,
+			`{"type":"response.output_text.delta","delta":"RCPT_91"}`,
+			`{"type":"response.completed","response":{"status":"completed","usage":{"input_tokens":10,"output_tokens":5}}}`,
 			"[DONE]",
 		)
 	}))
@@ -240,6 +246,82 @@ func TestToolCall(t *testing.T) {
 	res := (&ToolCallCase{client: client}).Run(context.Background(), "m")
 	if !res.Pass() {
 		t.Fatalf("expected pass, got: %s", res.Detail)
+	}
+	if len(res.Exchanges) != 2 {
+		t.Fatalf("Exchanges = %d, want 2", len(res.Exchanges))
+	}
+	if len(requests) != 2 {
+		t.Fatalf("requests = %d, want 2", len(requests))
+	}
+	closure := requests[1]
+	if closure.ToolChoice != "none" {
+		t.Errorf("closure tool_choice = %q, want none", closure.ToolChoice)
+	}
+	items, ok := closure.Input.([]any)
+	if !ok || len(items) != 3 {
+		t.Fatalf("closure input = %#v, want 3 items", closure.Input)
+	}
+	user := items[0].(map[string]any)
+	if user["role"] != "user" || user["content"] != cases.ToolClosurePrompt {
+		t.Errorf("first input item = %v, want user message with closure prompt", user)
+	}
+	callItem := items[1].(map[string]any)
+	if callItem["type"] != "function_call" || callItem["call_id"] != "call_9" {
+		t.Errorf("call item = %v, want function_call with call_id call_9", callItem)
+	}
+	outItem := items[2].(map[string]any)
+	if outItem["type"] != "function_call_output" || outItem["call_id"] != "call_9" || outItem["output"] != "RCPT_91" {
+		t.Errorf("output item = %v, want function_call_output with receipt", outItem)
+	}
+}
+
+func TestToolCallClosureFailures(t *testing.T) {
+	tests := []struct {
+		name     string
+		callID   string
+		args     string
+		callName string
+		closure  string
+		wantReqs int
+		wantErr  string
+	}{
+		{"wrong name", "call_9", `{"location":"Shanghai"}`, "other_tool", "RCPT_91", 1, "unexpected function call"},
+		{"wrong args", "call_9", `{"location":"Beijing"}`, "get_weather", "RCPT_91", 1, "Beijing"},
+		{"missing id", "", `{"location":"Shanghai"}`, "get_weather", "RCPT_91", 1, "id is empty"},
+		{"wrong closure text", "call_9", `{"location":"Shanghai"}`, "get_weather", "nope", 2, "closure"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			reqs := 0
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				reqs++
+				if reqs == 1 {
+					writeSSE(w,
+						`{"type":"response.output_item.done","item":{"type":"function_call","id":"fc_1","call_id":"`+tc.callID+`","name":"`+tc.callName+`","arguments":`+jsonString(tc.args)+`}}`,
+						`{"type":"response.completed","response":{"status":"completed","usage":{"input_tokens":10,"output_tokens":5}}}`,
+						"[DONE]",
+					)
+					return
+				}
+				writeSSE(w,
+					`{"type":"response.output_text.delta","delta":"`+tc.closure+`"}`,
+					`{"type":"response.completed","response":{"status":"completed","usage":{"input_tokens":10,"output_tokens":5}}}`,
+					"[DONE]",
+				)
+			}))
+			defer server.Close()
+			client := New(server.URL, "test-key", nil, true)
+			res := (&ToolCallCase{client: client}).Run(context.Background(), "m")
+			if res.Verdict != registry.VerdictFail {
+				t.Fatalf("Verdict = %q, want FAIL (detail %s)", res.Verdict, res.Detail)
+			}
+			if !strings.Contains(res.Detail, tc.wantErr) {
+				t.Errorf("Detail = %q, want %q", res.Detail, tc.wantErr)
+			}
+			if reqs != tc.wantReqs {
+				t.Errorf("requests = %d, want %d", reqs, tc.wantReqs)
+			}
+		})
 	}
 }
 

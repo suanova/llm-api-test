@@ -91,13 +91,26 @@ func apiMockHandler(t *testing.T) http.HandlerFunc {
 			}
 			return payload{json: `{"choices":[{"message":{"content":"answer"}}],"usage":{"prompt_tokens":5030,"completion_tokens":20,"prompt_tokens_details":{"cached_tokens":4970}}}`}
 		case len(req.Tools) > 0:
+			for _, m := range req.Messages {
+				if m.Role == "tool" {
+					return payload{
+						events: []string{
+							`{"choices":[{"delta":{"content":"RCPT_91"}}]}`,
+							`{"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}`,
+							"[DONE]",
+						},
+						json: `{"choices":[{"message":{"content":"RCPT_91"},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}`,
+					}
+				}
+			}
 			return payload{
 				events: []string{
-					`{"choices":[{"delta":{"tool_calls":[{"id":"c1","type":"function","function":{"name":"get_weather","arguments":"{}"}}]}}]}`,
-					`{"usage":{"prompt_tokens":10,"completion_tokens":5}}`,
+					`{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","type":"function","function":{"name":"get_weather","arguments":"{\"location\":\"Shanghai\"}"}}]}}]}`,
+					`{"choices":[{"delta":{},"finish_reason":"tool_calls"}]}`,
+					`{"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}`,
 					"[DONE]",
 				},
-				json: `{"choices":[{"message":{"tool_calls":[{"id":"c1","type":"function","function":{"name":"get_weather","arguments":"{}"}}]}}],"usage":{"prompt_tokens":10,"completion_tokens":5}}`,
+				json: `{"choices":[{"message":{"tool_calls":[{"id":"c1","type":"function","function":{"name":"get_weather","arguments":"{\"location\":\"Shanghai\"}"}}]},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}`,
 			}
 		case req.ResponseFormat != nil:
 			return payload{
@@ -131,17 +144,31 @@ func apiMockHandler(t *testing.T) http.HandlerFunc {
 	responsesPayload := func(req *responses.Request) payload {
 		switch {
 		case len(req.Tools) > 0:
-			// Real wire shape: the function name is on output_item.added/done,
-			// never on function_call_arguments.done.
+			closure := false
+			if items, ok := req.Input.([]any); ok {
+				for _, it := range items {
+					if m, ok := it.(map[string]any); ok && m["type"] == "function_call_output" {
+						closure = true
+					}
+				}
+			}
+			if closure {
+				return payload{
+					events: []string{
+						`{"type":"response.output_text.delta","delta":"RCPT_91"}`,
+						`{"type":"response.completed","response":{"status":"completed","usage":{"input_tokens":10,"output_tokens":5}}}`,
+						"[DONE]",
+					},
+					json: `{"output":[{"type":"message","content":[{"type":"output_text","text":"RCPT_91"}]}],"status":"completed","usage":{"input_tokens":10,"output_tokens":5}}`,
+				}
+			}
 			return payload{
 				events: []string{
-					`{"type":"response.output_item.added","item":{"type":"function_call","id":"call_1","name":"get_weather","arguments":"","status":"in_progress"}}`,
-					`{"type":"response.function_call_arguments.delta","delta":"{}"}`,
-					`{"type":"response.function_call_arguments.done","arguments":"{}","item_id":"call_1"}`,
-					`{"type":"response.output_item.done","item":{"type":"function_call","id":"call_1","name":"get_weather","arguments":"{}","status":"completed"}}`,
+					`{"type":"response.output_item.done","item":{"type":"function_call","id":"fc_1","call_id":"call_1","name":"get_weather","arguments":"{\"location\":\"Shanghai\"}"}}`,
+					`{"type":"response.completed","response":{"status":"completed","usage":{"input_tokens":10,"output_tokens":5}}}`,
 					"[DONE]",
 				},
-				json: `{"output":[{"type":"function_call","name":"get_weather","arguments":"{}"}],"usage":{"input_tokens":10,"output_tokens":5}}`,
+				json: `{"output":[{"type":"function_call","id":"fc_1","call_id":"call_1","name":"get_weather","arguments":"{\"location\":\"Shanghai\"}"}],"status":"completed","usage":{"input_tokens":10,"output_tokens":5}}`,
 			}
 		case req.Instructions != nil:
 			return payload{
@@ -183,13 +210,35 @@ func apiMockHandler(t *testing.T) http.HandlerFunc {
 			}
 			return payload{json: `{"content":[{"type":"text","text":"answer"}],"usage":{"input_tokens":5030,"output_tokens":20,"cache_read_input_tokens":4970}}`}
 		case len(req.Tools) > 0:
+			for _, m := range req.Messages {
+				if blocks, ok := m.Content.([]any); ok {
+					for _, b := range blocks {
+						if bm, ok := b.(map[string]any); ok && bm["type"] == "tool_result" {
+							return payload{
+								events: []string{
+									`{"type":"message_start","message":{"usage":{"input_tokens":10,"output_tokens":1}}}`,
+									`{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`,
+									`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"RCPT_91"}}`,
+									`{"type":"content_block_stop","index":0}`,
+									`{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":5}}`,
+									`{"type":"message_stop"}`,
+								},
+								json: `{"content":[{"type":"text","text":"RCPT_91"}],"stop_reason":"end_turn","usage":{"input_tokens":10,"output_tokens":5}}`,
+							}
+						}
+					}
+				}
+			}
 			return payload{
 				events: []string{
-					`{"type":"content_block_start","content_block":{"type":"tool_use","id":"tu1","name":"get_weather","input":{}}}`,
-					`{"type":"content_block_stop"}`,
+					`{"type":"message_start","message":{"usage":{"input_tokens":10,"output_tokens":1}}}`,
+					`{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"tu1","name":"get_weather","input":{}}}`,
+					`{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"location\":\"Shanghai\"}"}}`,
+					`{"type":"content_block_stop","index":0}`,
+					`{"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":5}}`,
 					`{"type":"message_stop"}`,
 				},
-				json: `{"content":[{"type":"tool_use","id":"tu1","name":"get_weather","input":{}}],"usage":{"input_tokens":10,"output_tokens":5}}`,
+				json: `{"content":[{"type":"tool_use","id":"tu1","name":"get_weather","input":{"location":"Shanghai"}}],"stop_reason":"tool_use","usage":{"input_tokens":10,"output_tokens":5}}`,
 			}
 		case len(req.System) > 0:
 			return payload{

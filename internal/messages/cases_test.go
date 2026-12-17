@@ -171,18 +171,35 @@ func TestCacheControl(t *testing.T) {
 	}
 }
 
-func TestToolUse(t *testing.T) {
+func TestToolUseClosure(t *testing.T) {
+	var requests []*Request
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		req := decodeRequest(t, r)
+		requests = append(requests, req)
 		if len(req.Tools) != 1 || req.Tools[0].Name != "get_weather" {
 			t.Errorf("request tools = %+v, want get_weather", req.Tools)
 		}
-		// Tool use arrives as a start block plus input_json_delta fragments.
+		if len(requests) == 1 {
+			writeSSE(w,
+				`{"type":"message_start","message":{"usage":{"input_tokens":10,"output_tokens":1}}}`,
+				`{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":""}}`,
+				`{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"hm"}}`,
+				`{"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"sig1"}}`,
+				`{"type":"content_block_stop","index":0}`,
+				`{"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"tu1","name":"get_weather","input":{}}}`,
+				`{"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{\"location\":\"Shanghai\"}"}}`,
+				`{"type":"content_block_stop","index":1}`,
+				`{"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":5}}`,
+				`{"type":"message_stop"}`,
+			)
+			return
+		}
 		writeSSE(w,
-			`{"type":"content_block_start","content_block":{"type":"tool_use","id":"toolu_1","name":"get_weather"}}`,
-			`{"type":"content_block_delta","delta":{"type":"input_json_delta","partial_json":"{\"location\":"}}`,
-			`{"type":"content_block_delta","delta":{"type":"input_json_delta","partial_json":"\"Shanghai\"}"}}`,
-			`{"type":"content_block_stop"}`,
+			`{"type":"message_start","message":{"usage":{"input_tokens":10,"output_tokens":1}}}`,
+			`{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`,
+			`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"RCPT_91"}}`,
+			`{"type":"content_block_stop","index":0}`,
+			`{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":5}}`,
 			`{"type":"message_stop"}`,
 		)
 	}))
@@ -192,6 +209,107 @@ func TestToolUse(t *testing.T) {
 	res := (&ToolUseCase{client: client}).Run(context.Background(), "m")
 	if !res.Pass() {
 		t.Fatalf("expected pass, got: %s", res.Detail)
+	}
+	if len(res.Exchanges) != 2 {
+		t.Fatalf("Exchanges = %d, want 2", len(res.Exchanges))
+	}
+	if len(requests) != 2 {
+		t.Fatalf("requests = %d, want 2", len(requests))
+	}
+	closure := requests[1]
+	if string(closure.ToolChoice) != `{"type":"none"}` {
+		t.Errorf("closure tool_choice = %s, want {\"type\":\"none\"}", closure.ToolChoice)
+	}
+	if len(closure.Messages) != 3 {
+		t.Fatalf("closure messages = %d, want 3", len(closure.Messages))
+	}
+	assistant, user := closure.Messages[1], closure.Messages[2]
+	if assistant.Role != "assistant" {
+		t.Fatalf("assistant role = %q", assistant.Role)
+	}
+	assistantBlocks, ok := assistant.Content.([]any)
+	if !ok {
+		t.Fatalf("assistant content = %#v, want block list", assistant.Content)
+	}
+	var sawThinking, sawToolUse bool
+	for _, b := range assistantBlocks {
+		bm, ok := b.(map[string]any)
+		if !ok {
+			continue
+		}
+		switch bm["type"] {
+		case "thinking":
+			if bm["signature"] == "sig1" {
+				sawThinking = true
+			}
+		case "tool_use":
+			if bm["id"] == "tu1" {
+				sawToolUse = true
+			}
+		}
+	}
+	if !sawThinking || !sawToolUse {
+		t.Errorf("assistant blocks = %#v, want thinking(sig1) and tool_use(tu1)", assistantBlocks)
+	}
+	userBlocks, ok := user.Content.([]any)
+	if !ok || len(userBlocks) != 1 {
+		t.Fatalf("user content = %#v, want one tool_result block", user.Content)
+	}
+	tr := userBlocks[0].(map[string]any)
+	if tr["type"] != "tool_result" || tr["tool_use_id"] != "tu1" || tr["content"] != "RCPT_91" {
+		t.Errorf("tool_result = %v, want tool_use_id tu1 with receipt", tr)
+	}
+}
+
+func TestToolUseClosureFailures(t *testing.T) {
+	tests := []struct {
+		name     string
+		callID   string
+		args     string
+		callName string
+		closure  string
+		wantReqs int
+		wantErr  string
+	}{
+		{"wrong name", "tu1", `{"location":"Shanghai"}`, "other_tool", "RCPT_91", 1, "unexpected tool use"},
+		{"wrong args", "tu1", `{"location":"Beijing"}`, "get_weather", "RCPT_91", 1, "Beijing"},
+		{"missing id", "", `{"location":"Shanghai"}`, "get_weather", "RCPT_91", 1, "id is empty"},
+		{"wrong closure text", "tu1", `{"location":"Shanghai"}`, "get_weather", "nope", 2, "closure"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			reqs := 0
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				reqs++
+				if reqs == 1 {
+					writeSSE(w,
+						`{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"`+tc.callID+`","name":"`+tc.callName+`","input":{}}}`,
+						`{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":`+jsonString(tc.args)+`}}`,
+						`{"type":"content_block_stop","index":0}`,
+						`{"type":"message_stop"}`,
+					)
+					return
+				}
+				writeSSE(w,
+					`{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`,
+					`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"`+tc.closure+`"}}`,
+					`{"type":"content_block_stop","index":0}`,
+					`{"type":"message_stop"}`,
+				)
+			}))
+			defer server.Close()
+			client := New(server.URL, "test-key", nil, true)
+			res := (&ToolUseCase{client: client}).Run(context.Background(), "m")
+			if res.Verdict != registry.VerdictFail {
+				t.Fatalf("Verdict = %q, want FAIL (detail %s)", res.Verdict, res.Detail)
+			}
+			if !strings.Contains(res.Detail, tc.wantErr) {
+				t.Errorf("Detail = %q, want %q", res.Detail, tc.wantErr)
+			}
+			if reqs != tc.wantReqs {
+				t.Errorf("requests = %d, want %d", reqs, tc.wantReqs)
+			}
+		})
 	}
 }
 

@@ -227,16 +227,25 @@ func TestSeed(t *testing.T) {
 	}
 }
 
-func TestToolCall(t *testing.T) {
+func TestToolCallClosure(t *testing.T) {
+	var requests []*Request
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		req := decodeRequest(t, r)
+		requests = append(requests, req)
 		if len(req.Tools) != 1 || req.Tools[0].Function.Name != "get_weather" {
 			t.Errorf("request tools = %+v, want get_weather", req.Tools)
 		}
-		writeSSE(w,
-			`{"choices":[{"delta":{"tool_calls":[{"id":"call_1","type":"function","function":{"name":"get_weather","arguments":"{\"location\":\"Shanghai\"}"}}]}}]}`,
-			"[DONE]",
-		)
+		if len(requests) == 1 {
+			writeSSE(w,
+				`{"choices":[{"delta":{"reasoning_content":"think"}}]}`,
+				`{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","type":"function","function":{"name":"get_weather","arguments":"{\"loc"}}]}}]}`,
+				`{"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"ation\":\"Shanghai\"}"}}]}}]}`,
+				`{"choices":[{"delta":{},"finish_reason":"tool_calls"}]}`,
+				"[DONE]",
+			)
+			return
+		}
+		chatStream(w, "RCPT_91")
 	}))
 	defer server.Close()
 
@@ -245,6 +254,106 @@ func TestToolCall(t *testing.T) {
 	if !res.Pass() {
 		t.Fatalf("expected pass, got: %s", res.Detail)
 	}
+	if len(res.Exchanges) != 2 {
+		t.Fatalf("Exchanges = %d, want 2", len(res.Exchanges))
+	}
+	if len(requests) != 2 {
+		t.Fatalf("requests = %d, want 2", len(requests))
+	}
+	closure := requests[1]
+	if closure.ToolChoice != "none" {
+		t.Errorf("closure tool_choice = %q, want none", closure.ToolChoice)
+	}
+	if len(closure.Messages) != 3 {
+		t.Fatalf("closure messages = %d, want 3", len(closure.Messages))
+	}
+	assistant, tool := closure.Messages[1], closure.Messages[2]
+	if assistant.Role != "assistant" || len(assistant.ToolCalls) != 1 || assistant.ToolCalls[0].ID != "c1" {
+		t.Errorf("assistant message = %+v, want tool_calls with id c1", assistant)
+	}
+	if assistant.ReasoningContent != "think" {
+		t.Errorf("assistant reasoning_content = %q, want think", assistant.ReasoningContent)
+	}
+	if tool.Role != "tool" || tool.ToolCallID != "c1" || tool.Content != "RCPT_91" {
+		t.Errorf("tool message = %+v, want tool_call_id c1 with receipt", tool)
+	}
+}
+
+func TestToolCallClosurePlain(t *testing.T) {
+	var requests []*Request
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		req := decodeRequest(t, r)
+		requests = append(requests, req)
+		w.Header().Set("Content-Type", "application/json")
+		if len(requests) == 1 {
+			io.WriteString(w, `{"choices":[{"message":{"tool_calls":[{"id":"c1","type":"function","function":{"name":"get_weather","arguments":"{\"location\":\"Shanghai\"}"}}]},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}`)
+			return
+		}
+		io.WriteString(w, `{"choices":[{"message":{"content":"RCPT_91"},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}`)
+	}))
+	defer server.Close()
+
+	client := New(server.URL, "test-key", nil, false)
+	res := (&ToolCallCase{client: client}).Run(context.Background(), "m")
+	if !res.Pass() {
+		t.Fatalf("expected pass, got: %s", res.Detail)
+	}
+	if len(res.Exchanges) != 2 || len(requests) != 2 {
+		t.Fatalf("exchanges/requests = %d/%d, want 2/2", len(res.Exchanges), len(requests))
+	}
+	if requests[1].Messages[2].ToolCallID != "c1" {
+		t.Errorf("closure tool_call_id = %q, want c1", requests[1].Messages[2].ToolCallID)
+	}
+}
+
+func TestToolCallClosureFailures(t *testing.T) {
+	tests := []struct {
+		name     string
+		toolArgs string
+		toolID   string
+		callName string
+		closure  string
+		wantReqs int
+		wantErr  string
+	}{
+		{"wrong name", `{"location":"Shanghai"}`, "c1", "other_tool", "RCPT_91", 1, "unexpected tool call"},
+		{"wrong args", `{"location":"Beijing"}`, "c1", "get_weather", "RCPT_91", 1, "Beijing"},
+		{"missing id", `{"location":"Shanghai"}`, "", "get_weather", "RCPT_91", 1, "id is empty"},
+		{"wrong closure text", `{"location":"Shanghai"}`, "c1", "get_weather", "nope", 2, "closure"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			reqs := 0
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				reqs++
+				if reqs == 1 {
+					writeSSE(w,
+						`{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"`+tc.toolID+`","type":"function","function":{"name":"`+tc.callName+`","arguments":`+jsonString(tc.toolArgs)+`}}]}}]}`,
+						"[DONE]",
+					)
+					return
+				}
+				chatStream(w, tc.closure)
+			}))
+			defer server.Close()
+			client := New(server.URL, "test-key", nil, true)
+			res := (&ToolCallCase{client: client}).Run(context.Background(), "m")
+			if res.Verdict != registry.VerdictFail {
+				t.Fatalf("Verdict = %q, want FAIL (detail %s)", res.Verdict, res.Detail)
+			}
+			if !strings.Contains(res.Detail, tc.wantErr) {
+				t.Errorf("Detail = %q, want %q", res.Detail, tc.wantErr)
+			}
+			if reqs != tc.wantReqs {
+				t.Errorf("requests = %d, want %d", reqs, tc.wantReqs)
+			}
+		})
+	}
+}
+
+func jsonString(s string) string {
+	b, _ := json.Marshal(s)
+	return string(b)
 }
 
 // --- format wiring ---
