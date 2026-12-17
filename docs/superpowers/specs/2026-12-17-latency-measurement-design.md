@@ -209,7 +209,7 @@ not supported.
 
 ### 2. Runner interface and assertion evaluation
 
-New `registry` type and interface:
+New `registry` type (the `BenchmarkCase.Run` signature is unchanged):
 
 ```go
 // BenchmarkPrompt is one request's prompt plus an optional answer check.
@@ -217,18 +217,13 @@ type BenchmarkPrompt struct {
     Text  string
     Check func(content string) bool // nil = no assertion
 }
-
-type BenchmarkCase interface {
-    ID() string
-    Desc() string
-    Run(ctx context.Context, model string, prompt BenchmarkPrompt) *Metrics
-}
 ```
 
 - `RunBenchmark` / `runWaves` / `RunRate` take
   `promptOf func() registry.BenchmarkPrompt` instead of `func() string`.
   Existing callers wrap their fixed/salted string as
-  `registry.BenchmarkPrompt{Text: ...}`.
+  `registry.BenchmarkPrompt{Text: ...}`. The runner calls
+  `bc.Run(ctx, model, p.Text)` and evaluates `p.Check` itself.
 - `registry.Metrics` gains:
   - `Content string` — response text, used for the answer check and cleared
     by the runner after evaluation (never serialized);
@@ -464,9 +459,10 @@ errors.
 10. **UTC timestamps** go in JSON only (report `started_at`/`finished_at`,
     per-request `started_at`); text report has no timestamp line.
 11. **Assertion check runs in the runner** using `Metrics.Content` (cleared
-    afterwards); `BenchmarkCase.Run` only exposes `res.Content` and preserves
-    partial `res.Metrics` on error. `BenchmarkCase.Run` signature changes to
-    take `registry.BenchmarkPrompt`.
+    afterwards); `BenchmarkCase.Run` keeps its `(ctx, model, prompt string)`
+    signature, only exposes `res.Content`, and preserves partial
+    `res.Metrics` on error; `promptOf` becomes
+    `func() registry.BenchmarkPrompt`.
 12. **TTFT = first content delta on all protocols**; chat excludes
     `reasoning_content` from TTFT/TPOTs/Chunks/ContentBytes, keeps
     `ReasoningContent` and `ReasoningTokens`; `RequestJSON.TPOTMS` formula
