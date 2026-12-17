@@ -167,6 +167,21 @@ func apiMockHandler(t *testing.T) http.HandlerFunc {
 		probeCounts[prefix] = true
 		return 0, 500, true
 	}
+	promptText := func(content any) string {
+		if s, ok := content.(string); ok {
+			return s
+		}
+		if blocks, ok := content.([]any); ok {
+			for _, b := range blocks {
+				if bm, ok := b.(map[string]any); ok {
+					if t, ok := bm["text"].(string); ok {
+						return t
+					}
+				}
+			}
+		}
+		return ""
+	}
 
 	chatText := func(text string) payload {
 		ev, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"delta": map[string]any{"content": text}}}})
@@ -378,7 +393,7 @@ func apiMockHandler(t *testing.T) http.HandlerFunc {
 	msgCacheTurns := 0
 	messagesPayload := func(req *messages.Request) payload {
 		if len(req.Messages) > 0 {
-			if s, ok := req.Messages[0].Content.(string); ok {
+			if s := promptText(req.Messages[0].Content); s != "" {
 				if cached, write, ok := probeCached(s); ok {
 					usage := map[string]any{"input_tokens": 1000, "cache_creation_input_tokens": write, "cache_read_input_tokens": cached}
 					start, _ := json.Marshal(map[string]any{"type": "message_start", "message": map[string]any{"usage": usage}})

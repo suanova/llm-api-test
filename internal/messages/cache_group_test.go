@@ -33,8 +33,16 @@ func TestCacheGroupProbe(t *testing.T) {
 	if seen == nil || !seen.Stream || seen.MaxTokens != 300 {
 		t.Errorf("request = %+v, want streamed max_tokens=300", seen)
 	}
-	if len(seen.Messages) != 1 || seen.Messages[0].CacheControl == nil || seen.Messages[0].CacheControl.Type != "ephemeral" {
-		t.Errorf("messages = %+v, want one message with ephemeral cache_control", seen.Messages)
+	if len(seen.Messages) != 1 || !messageCacheControl(seen.Messages[0]) {
+		t.Errorf("messages = %+v, want one message with a content-block cache_control", seen.Messages)
+	}
+	blocks, ok := seen.Messages[0].Content.([]any)
+	if !ok || len(blocks) != 1 {
+		t.Fatalf("message content = %#v, want one text block", seen.Messages[0].Content)
+	}
+	block, _ := blocks[0].(map[string]any)
+	if block["type"] != "text" || block["text"] != "hello prompt" {
+		t.Errorf("content block = %#v, want text hello prompt", block)
 	}
 	if res.Content != "CACHE_OK" || res.TTFB <= 0 || res.TTFT <= 0 || res.Total <= 0 {
 		t.Errorf("result = %+v, want CACHE_OK with timings", res)

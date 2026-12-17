@@ -804,10 +804,11 @@ Claude Code's layout:
 |---|---|
 | system block | [system] |
 | last tool definition | [system + tools] |
-| last history message | [system + tools + all history] |
+| last message content block | [system + tools + all history] |
 
 Each turn resends the full previous history plus one new user question; the
-breakpoint on the last history message makes the read = everything before the
+breakpoint sits inside the newest message's text content block (the Anthropic
+wire shape — never a message-level field) so the read = everything before the
 previous turn's tail, and the write = the two newest messages. Steady-state
 read share is 85–95%, matching real sessions.
 

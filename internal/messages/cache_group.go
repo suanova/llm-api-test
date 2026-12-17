@@ -8,8 +8,8 @@ import (
 )
 
 // CacheGroupCase sends streamed messages requests for the groups-design cache
-// measurement. The user message carries an ephemeral cache_control breakpoint
-// so Anthropic-style endpoints cache the prompt.
+// measurement. The prompt is a text content block carrying an ephemeral
+// cache_control breakpoint so Anthropic-style endpoints cache the prompt.
 type CacheGroupCase struct {
 	client          *Client
 	reasoningEffort string
@@ -23,9 +23,8 @@ func (c *CacheGroupCase) RunProbe(ctx context.Context, model string, probe regis
 		Model:     model,
 		MaxTokens: 300,
 		Messages: []Message{{
-			Role:         "user",
-			Content:      probe.Prompt,
-			CacheControl: &CacheControl{Type: "ephemeral"},
+			Role:    "user",
+			Content: cachePromptContent(probe.Prompt),
 		}},
 	}
 	if c.reasoningEffort == "none" {

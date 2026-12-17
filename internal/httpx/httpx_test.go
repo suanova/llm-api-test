@@ -38,4 +38,11 @@ func TestJSONPathPresent(t *testing.T) {
 	if JSONPathPresent([]byte("not json"), "usage") {
 		t.Error("non-JSON input must not be present")
 	}
+	nullLeaf := []byte(`{"usage":{"cache_read_input_tokens":null,"prompt_tokens":null}}`)
+	if JSONPathPresent(nullLeaf, "usage", "cache_read_input_tokens") {
+		t.Error("null leaf must count as missing, not observed")
+	}
+	if JSONPathPresent(nullLeaf, "usage", "prompt_tokens") {
+		t.Error("null input leaf must count as missing, not observed")
+	}
 }

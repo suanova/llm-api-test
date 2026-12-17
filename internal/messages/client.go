@@ -32,9 +32,8 @@ type SystemBlock struct {
 
 // Message is a single user/assistant message.
 type Message struct {
-	Role         string        `json:"role"`
-	Content      any           `json:"content,omitempty"`
-	CacheControl *CacheControl `json:"cache_control,omitempty"`
+	Role    string `json:"role"`
+	Content any    `json:"content,omitempty"`
 }
 
 // Thinking configures extended thinking.

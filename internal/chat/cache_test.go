@@ -153,6 +153,24 @@ func TestCacheSessionPresenceFlags(t *testing.T) {
 	}
 }
 
+func TestCacheSessionNullHitFieldMissing(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"choices":[{"message":{"content":"answer"}}],"usage":{"prompt_tokens":5000,"completion_tokens":20,"prompt_cache_hit_tokens":null}}`)
+	}))
+	defer server.Close()
+	got := (&CacheCase{client: New(server.URL, "test-key", nil, false)}).RunSession(context.Background(), "m", 1, nil)
+	if len(got) != 1 {
+		t.Fatalf("got %d turns, want 1", len(got))
+	}
+	if got[0].HitObserved {
+		t.Errorf("HitObserved = true for null cache field, want false: %+v", got[0])
+	}
+	if !got[0].InputObserved || got[0].InputTokens != 5000 {
+		t.Errorf("turn = %+v, want input observed with 5000", got[0])
+	}
+}
+
 func TestCacheReasoningEffort(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		req := decodeRequest(t, r)

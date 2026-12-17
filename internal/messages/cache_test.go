@@ -25,6 +25,21 @@ func jsonInt(n int) string {
 	return string(b)
 }
 
+// messageCacheControl reports whether a message carries a content-block
+// cache_control in its decoded JSON content.
+func messageCacheControl(m Message) bool {
+	blocks, ok := m.Content.([]any)
+	if !ok {
+		return false
+	}
+	for _, b := range blocks {
+		if bm, ok := b.(map[string]any); ok && bm["cache_control"] != nil {
+			return true
+		}
+	}
+	return false
+}
+
 func TestCacheSession(t *testing.T) {
 	var requests []*Request
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -55,10 +70,11 @@ func TestCacheSession(t *testing.T) {
 		if toolBPs != 1 {
 			t.Errorf("turn %d: %d tool breakpoints, want 1", turn, toolBPs)
 		}
-		// Exactly one history breakpoint, on the last message.
+		// Exactly one history breakpoint, inside the last message's content
+		// block (the Anthropic wire shape).
 		histBPs := 0
 		for i := range req.Messages {
-			if req.Messages[i].CacheControl != nil {
+			if messageCacheControl(req.Messages[i]) {
 				histBPs++
 				if i != len(req.Messages)-1 {
 					t.Errorf("turn %d: breakpoint on message %d, want only the last", turn, i)
@@ -178,6 +194,24 @@ func TestCacheSessionPresenceFlags(t *testing.T) {
 	}
 	if !got[1].InputObserved || got[1].InputTokens != 60 {
 		t.Errorf("turn 2 = %+v, want InputObserved=true raw input 60", got[1])
+	}
+}
+
+func TestCacheSessionNullHitFieldMissing(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"content":[{"type":"text","text":"answer"}],"usage":{"input_tokens":5000,"output_tokens":20,"cache_read_input_tokens":null}}`)
+	}))
+	defer server.Close()
+	got := (&CacheCase{client: New(server.URL, "test-key", nil, false)}).RunSession(context.Background(), "m", 1, nil)
+	if len(got) != 1 {
+		t.Fatalf("got %d turns, want 1", len(got))
+	}
+	if got[0].HitObserved {
+		t.Errorf("HitObserved = true for null cache field, want false: %+v", got[0])
+	}
+	if !got[0].InputObserved || got[0].InputTokens != 5000 {
+		t.Errorf("turn = %+v, want input observed with 5000", got[0])
 	}
 }
 

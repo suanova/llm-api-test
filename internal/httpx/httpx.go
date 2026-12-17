@@ -4,6 +4,7 @@
 package httpx
 
 import (
+	"bytes"
 	"crypto/tls"
 	"encoding/json"
 	"fmt"
@@ -23,8 +24,8 @@ func FreshClient() *http.Client {
 }
 
 // JSONPathPresent reports whether every key in path exists as a member of the
-// nested JSON objects in raw. It returns false for non-object JSON or a
-// missing key.
+// nested JSON objects in raw and the leaf value is not null. It returns false
+// for non-object JSON, a missing key, or a null leaf.
 func JSONPathPresent(raw []byte, path ...string) bool {
 	if len(path) == 0 {
 		return len(raw) > 0
@@ -41,7 +42,7 @@ func JSONPathPresent(raw []byte, path ...string) bool {
 		}
 		cur = next
 	}
-	return true
+	return !bytes.Equal(bytes.TrimSpace(cur), []byte("null"))
 }
 
 // APIError is returned for non-2xx responses.
