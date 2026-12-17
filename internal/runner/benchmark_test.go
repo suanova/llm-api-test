@@ -52,20 +52,77 @@ func TestFormatBenchmarkReportRates(t *testing.T) {
 }
 
 // staticPrompt adapts a fixed prompt to the per-request prompt source.
-func staticPrompt(s string) func() string { return func() string { return s } }
+func staticPrompt(s string) func() registry.BenchmarkPrompt {
+	return func() registry.BenchmarkPrompt { return registry.BenchmarkPrompt{Text: s} }
+}
 
 // RunBenchmark asks the prompt source once per request: a salted run gives
 // every request its own prefix while plain runs reuse one shared prompt.
 func TestRunBenchmarkPromptSourcePerRequest(t *testing.T) {
 	bc := &promptRecordingCase{}
 	n := 0
-	promptOf := func() string { n++; return fmt.Sprintf("prompt-%d", n) }
+	promptOf := func() registry.BenchmarkPrompt {
+		n++
+		return registry.BenchmarkPrompt{Text: fmt.Sprintf("prompt-%d", n)}
+	}
 	RunBenchmark(context.Background(), bc, "m", promptOf, 2, 3, nil)
 	if got := bc.count(); got != 6 {
 		t.Errorf("requests reaching the case = %d, want 6", got)
 	}
 	if got := bc.distinct(); got != 6 {
 		t.Errorf("distinct prompts = %d, want 6", got)
+	}
+}
+
+// answerCheckCase returns a fixed content (or error) for assertion tests.
+type answerCheckCase struct {
+	content string
+	err     error
+}
+
+func (answerCheckCase) ID() string   { return "fake:answer" }
+func (answerCheckCase) Desc() string { return "fake" }
+func (c answerCheckCase) Run(ctx context.Context, model, prompt string) *registry.Metrics {
+	m := &registry.Metrics{Total: 10 * time.Millisecond}
+	if c.err != nil {
+		m.Err = c.err
+		return m
+	}
+	m.Content = c.content
+	return m
+}
+
+func checkPrompt(check func(string) bool) func() registry.BenchmarkPrompt {
+	return func() registry.BenchmarkPrompt {
+		return registry.BenchmarkPrompt{Text: "p", Check: check}
+	}
+}
+
+func TestRunBenchmarkEvaluatesAnswerCheck(t *testing.T) {
+	match := func(content string) bool { return content == "48" }
+
+	r := RunBenchmark(context.Background(), answerCheckCase{content: "48"}, "m", checkPrompt(match), 1, 1, nil)
+	s := r.Samples[0]
+	if s.Started.IsZero() {
+		t.Error("Started not set on the sample")
+	}
+	if !s.Asserted || !s.AssertOK {
+		t.Errorf("matching sample: Asserted/AssertOK = %v/%v, want true/true", s.Asserted, s.AssertOK)
+	}
+	if s.Content != "" {
+		t.Errorf("Content = %q, want cleared after check", s.Content)
+	}
+
+	r = RunBenchmark(context.Background(), answerCheckCase{content: "49"}, "m", checkPrompt(match), 1, 1, nil)
+	s = r.Samples[0]
+	if !s.Asserted || s.AssertOK {
+		t.Errorf("wrong-answer sample: Asserted/AssertOK = %v/%v, want true/false", s.Asserted, s.AssertOK)
+	}
+
+	r = RunBenchmark(context.Background(), answerCheckCase{content: "48", err: errBoom}, "m", checkPrompt(match), 1, 1, nil)
+	s = r.Samples[0]
+	if !s.Asserted || s.AssertOK {
+		t.Errorf("failed sample: Asserted/AssertOK = %v/%v, want true/false", s.Asserted, s.AssertOK)
 	}
 }
 
@@ -99,4 +156,32 @@ func (c *promptRecordingCase) distinct() int {
 		seen[p] = true
 	}
 	return len(seen)
+}
+
+func TestFormatBenchmarkReportValidSlowAssertion(t *testing.T) {
+	r := BenchmarkReport{
+		CaseID: "chat:benchmark", Mode: "latency", Stream: true, TotalRequests: 20,
+		ValidTTFB: 19, ValidTTFT: 20, ValidTotal: 20,
+		SlowTTFT5s: 1, SlowTTFT10s: 0, SlowTTFT20s: 0,
+		AssertionChecked: 20, AssertionPassed: 19,
+	}
+	out := FormatBenchmarkReport(r)
+	for _, want := range []string{
+		"Valid: TTFB 19/20  TTFT 20/20  Total 20/20",
+		"Slow: >5s 1/20 (all 20)  >10s 0/20 (all 20)  >20s 0/20 (all 20)",
+		"Assertion: 19/20",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("report missing %q:\n%s", want, out)
+		}
+	}
+
+	plain := BenchmarkReport{CaseID: "chat:benchmark", Mode: "latency", Stream: false, TotalRequests: 4, ValidTotal: 4}
+	out = FormatBenchmarkReport(plain)
+	if !strings.Contains(out, "Valid: Total 4/4") {
+		t.Errorf("non-stream report missing Valid line:\n%s", out)
+	}
+	if strings.Contains(out, "Slow:") || strings.Contains(out, "Assertion:") {
+		t.Errorf("non-stream report must omit Slow/Assertion:\n%s", out)
+	}
 }

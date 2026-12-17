@@ -12,7 +12,7 @@ fields, echoed in the `-o report.json` output.
 | Test | Default load | Prompt | Gen cap | Est. tokens per run |
 |---|---|---|---|---|
 | `compatibility` | 35 cases per model by default (11 chat / 13 responses / 11 messages; the 3 tool cases send a second closure request, so 38 requests per model); plus 31 opt-in probe cases (chat 13 / responses 8 / messages 10) when `--profile` is set or a probe is selected by name; a format's remaining cases are skipped (`NOT_RUN`) once its first selected case is a non-`PASS` `basic` | tiny prompts (`"Reply with exactly the word: pong"`, `"Say: hello"`, tool-closure prompt, parameter probes) | none for chat/responses (the provider's default); 1024 for messages, 4096 for `messages:thinking` (1024 of it a thinking budget) | ~1-2k total: most cases are a few dozen tokens, `responses:reasoning` (effort `high`, uncapped) and `messages:thinking` dominate. Seconds to ~a minute; the whole run is capped at 10 minutes |
-| `latency` | 10 iters × 5 concurrency = 50 requests | `"Reply with exactly the word: pong"` | 4096 (unused: the model just replies "pong") | ~1k total; finishes in seconds |
+| `latency` | 10 iters × 5 concurrency = 50 requests; `--scenario all` runs 3 scenarios × 20 serial per format (180 requests across 3 formats) | `"Reply with exactly the word: pong"`, or the three scenario prompts (short arithmetic, 180-line prefix + arithmetic, JSON array 1..100) | 4096 (unused for pong; scenario answers are short except long-output) | ~1k default; scenario suite ≈ ~30k input + ~7k output per format, still cheap; seconds to a couple of minutes |
 | `throughput` | 3 iters × 3 concurrency = 9 requests | ~3000-word article task (short instruction, long generation) | 4096 \* | ~40-60k output; ~3-5 min |
 | `cache` | 1 session, 8 turns, history grows each turn | ~2k-token system prompt + 170-line knowledge base + 6 tool schemas, then one question per turn | 300 per turn | ~50k input per session (~90% served from cache on warm turns, billed at the provider's cache-read rate), ~2.4k output max |
 | `soak` | 1 hour: ~120 short turns + 12 long turns (`--long-every 10`) | short: `"Reply with exactly the word: ok"`; long: ~400-500-word writing task | 64 / 512 | ~10-15k total; the cost is an hour of run time, not tokens |
@@ -298,6 +298,9 @@ The `latency` and `throughput` commands run `iterations` waves of
 # throughput benchmark (long, thorough prompt)
 ./llm-api-test throughput
 
+# three-scenario latency measurement: 20 x 1 serial per scenario per format
+./llm-api-test latency --scenario all --api-format all --reasoning-effort none --fresh-connection
+
 # only Chat Completions; custom iterations/concurrency
 ./llm-api-test throughput --api-format chat --iterations 10 --concurrency 5
 
@@ -305,7 +308,7 @@ The `latency` and `throughput` commands run `iterations` waves of
 ./llm-api-test throughput --input-tokens 8000 --max-output-tokens 80
 ```
 
-Four flags shape the load:
+These flags shape the load:
 
 - `--input-tokens N` replaces the built-in prompt with a deterministic filler
   prompt of about N tokens (English ≈ 1.33 tokens per word). The provider's
@@ -321,10 +324,24 @@ Four flags shape the load:
 - `--max-output-tokens M` caps generation per request (default 4096). Combined
   with `--input-tokens` it pins a fixed input:output ratio (e.g. 100:1).
 - `--reasoning-effort E` passes a reasoning-effort value to reasoning-capable
-  formats (chat `reasoning_effort`, responses `reasoning.effort`); empty
-  leaves the provider default. `none` disables thinking on reasoning models —
-  needed for tier runs, because reasoning tokens otherwise consume the whole
-  output cap and no answer is produced.
+  formats (chat `reasoning_effort`, responses `reasoning.effort`), and `none`
+  sends `thinking: {"type": "disabled"}` for messages; empty leaves the
+  provider default. `none` disables thinking on reasoning models — needed for
+  tier runs, because reasoning tokens otherwise consume the whole output cap
+  and no answer is produced.
+- `--scenario <name>` (latency only) runs the deterministic scenario suite
+  instead of the pong prompt: `short` (short input, integer answer),
+  `long-input` (180-line reference prefix + the short task), `long-output`
+  (JSON array 1..100), or `all`. Each sample varies its task text, and every
+  response is checked against the expected answer (`Assertion:
+  passed/checked`; an assertion failure exits 1). Scenario runs default to
+  20 iterations × 1 concurrency (serial) per scenario per format unless
+  `--iterations` / `--concurrency` are passed. `--scenario` cannot be combined
+  with `--input-tokens`, `--prompt-salt`, or rate mode (`--rps`/`--duration`).
+- `--fresh-connection` opens a new connection per request (keep-alive reuse
+  disabled, HTTP/2 multiplexing off) so each request pays its own TCP/TLS
+  setup; recorded in the report as `fresh_connection: true`. Default runs
+  reuse keep-alive connections.
 
 A **rate-controlled mode** (`--rps N --duration T`) turns either benchmark
 into a sustained-load capacity run: requests are offered at N/s in open loop
@@ -350,9 +367,19 @@ so each one you add multiplies the run rather than refining a single number.
   observed cache reads (all from `usage`; streamed requests ask for it via
   `stream_options.include_usage`).
 
+TTFB is the first response body byte; TTFT is the first **content** text delta
+on all three protocols (chat `content`, responses `response.output_text.delta`,
+messages `text_delta` — reasoning/thinking deltas are excluded). Failed
+requests stay in the timing denominators: any TTFB/TTFT/Total they already
+observed (e.g. a mid-stream cut) is kept, and `Valid: TTFB/TTFT/Total
+observed/total` shows missing observations. `Slow:` counts valid TTFT
+observations over 5s / 10s / 20s with both the valid-TTFT and all-requests
+denominators. Percentiles are nearest-rank (p50/p90/p95/p99). Requests reuse
+keep-alive connections unless `--fresh-connection` is set.
+
 With `--no-stream`, TTFB/TTFT/TPOT are omitted (they require streaming) and `throughput` falls back to tokens/s from usage.
 
-Benchmark requests cap generation at `--max-output-tokens` (default 4096; `max_completion_tokens` for chat, `max_output_tokens` for responses, `max_tokens` for messages) so a thorough prompt cannot run unbounded; the benchmark context timeout (120s per request, minimum 10 minutes) is the backstop. While a benchmark runs, a live status line is printed to stderr (`[benchmark] elapsed 5s, 3/10 requests completed`) and cleared when the report prints.
+Benchmark requests cap generation at `--max-output-tokens` (default 4096; `max_completion_tokens` for chat, `max_output_tokens` for responses, `max_tokens` for messages) so a thorough prompt cannot run unbounded; the benchmark context timeout (120s per wave request across all formats × models × scenarios, minimum 10 minutes) is the backstop. While a benchmark runs, a live status line is printed to stderr (`[benchmark] elapsed 5s, 3/10 requests completed`) and cleared when the report prints.
 
 #### Output
 
@@ -366,6 +393,8 @@ iterations=10  concurrency=5  prompt=pong
     TTFB:  p50=180ms p90=310ms p95=410ms p99=590ms min=120ms max=620ms
     TTFT:  p50=210ms p90=340ms p95=450ms p99=620ms min=150ms max=680ms
     Total: p50=380ms p90=520ms p95=620ms p99=890ms min=250ms max=950ms
+    Valid: TTFB 50/50  TTFT 50/50  Total 50/50
+    Slow: >5s 0/50 (all 50)  >10s 0/50 (all 50)  >20s 0/50 (all 50)
     RPS:    11.9 req/s
     Failed: 0/50
     Elapsed: 4.2s
@@ -390,7 +419,7 @@ cache lines:
     Elapsed: 15.2s
 ```
 
-`-o report.json` writes machine-readable JSON reports (one object per model/format run), including a per-request array (`requests[]`) with the vendor-comparable per-request figures (tpot_ms, otps, token counts, cache reads) so percentile and SLO math can be recomputed from the raw data; see `docs/design.md` for the schema.
+`-o report.json` writes machine-readable JSON reports (one object per model/format/scenario run), including a per-request array (`requests[]`) with the vendor-comparable per-request figures (tpot_ms, otps, token counts, cache reads, `started_at`, `answer_ok`) plus the failure-aware fields (`valid`, `slow`, `assertion`, `started_at`/`finished_at`, `scenario`, `fresh_connection`) so percentile and SLO math can be recomputed from the raw data; see `docs/design.md` for the schema.
 
 ### Cache hit rate
 

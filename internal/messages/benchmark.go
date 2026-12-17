@@ -8,8 +8,9 @@ import (
 
 // BenchmarkCase measures latency/throughput of single messages requests.
 type BenchmarkCase struct {
-	client    *Client
-	maxTokens int // generation cap; 0 = default 4096
+	client          *Client
+	maxTokens       int    // generation cap; 0 = default 4096
+	reasoningEffort string // "none" maps to thinking {"type":"disabled"}
 }
 
 func (c *BenchmarkCase) ID() string   { return "messages:benchmark" }
@@ -27,10 +28,19 @@ func (c *BenchmarkCase) Run(ctx context.Context, model, prompt string) *registry
 		MaxTokens: maxTokens,
 		Messages:  []Message{{Role: "user", Content: prompt}},
 	}
+	if c.reasoningEffort == "none" {
+		req.Thinking = &Thinking{Type: "disabled"}
+	}
 	res, err := c.client.Send(ctx, req)
 	if err != nil {
-		return &registry.Metrics{Err: err}
+		if res == nil {
+			return &registry.Metrics{Err: err}
+		}
+		m := res.Metrics
+		m.Err = err
+		return &m
 	}
 	m := res.Metrics
+	m.Content = res.Content
 	return &m
 }

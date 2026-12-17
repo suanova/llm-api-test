@@ -434,8 +434,42 @@ func TestBenchmarkMetrics(t *testing.T) {
 	if m.CompletionTokens != 5 || m.PromptTokens != 10 {
 		t.Errorf("tokens = %d/%d, want 5/10", m.CompletionTokens, m.PromptTokens)
 	}
+	if m.Content != "abc" {
+		t.Errorf("Content = %q, want abc", m.Content)
+	}
 	if time.Since(time.Now().Add(-m.Total)) > time.Minute {
 		t.Error("Total looks wrong")
+	}
+}
+
+// A request that fails mid-stream keeps the timings it already observed.
+func TestBenchmarkPreservesPartialMetricsOnStreamError(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hj, ok := w.(http.Hijacker)
+		if !ok {
+			t.Error("response writer is not a hijacker")
+			return
+		}
+		conn, buf, err := hj.Hijack()
+		if err != nil {
+			t.Errorf("hijack: %v", err)
+			return
+		}
+		body := "data: {\"choices\":[{\"delta\":{\"content\":\"Hi\"}}]}\n\n"
+		io.WriteString(buf, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: 9999\r\n\r\n"+body)
+		buf.Flush()
+		conn.Close()
+	}))
+	defer server.Close()
+
+	client := New(server.URL, "test-key", nil, true)
+	bc := &BenchmarkCase{client: client}
+	m := bc.Run(context.Background(), "m", "p")
+	if m.Err == nil {
+		t.Fatal("expected a stream error")
+	}
+	if m.TTFB <= 0 || m.TTFT <= 0 || m.Total <= 0 {
+		t.Errorf("partial timings lost: TTFB=%v TTFT=%v Total=%v", m.TTFB, m.TTFT, m.Total)
 	}
 }
 
@@ -545,11 +579,10 @@ func TestBenchmarkMaxTokensFromParams(t *testing.T) {
 	}
 }
 
-// TestBenchmarkReasoningContent covers reasoning models (e.g. kimi-k3 on
-// fncompute): they stream `reasoning_content` deltas instead of, or before,
-// `content`. The benchmark must time them as output tokens — TTFT marks the
-// first delta of either kind and TPOTs the gaps between them — even when the
-// visible answer never starts because reasoning consumed the cap.
+// TestBenchmarkReasoningContent covers reasoning models: `reasoning_content`
+// deltas are still captured but do not count toward TTFT, chunk intervals, or
+// content bytes; those measure visible answer deltas, matching the responses
+// and messages benchmarks.
 func TestBenchmarkReasoningContent(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		writeSSE(w,
@@ -569,13 +602,39 @@ func TestBenchmarkReasoningContent(t *testing.T) {
 		t.Fatalf("unexpected error: %v", m.Err)
 	}
 	if m.TTFT <= 0 {
-		t.Error("TTFT not recorded for a reasoning-only prefix")
+		t.Error("TTFT not recorded for the first content delta")
 	}
-	if len(m.TPOTs) != 2 { // 3 deltas → 2 gaps
-		t.Errorf("TPOTs = %d gaps, want 2", len(m.TPOTs))
+	if len(m.TPOTs) != 0 {
+		t.Errorf("TPOTs = %d gaps, want 0 (one content delta)", len(m.TPOTs))
 	}
-	if m.Chunks != 3 {
-		t.Errorf("Chunks = %d, want 3 (reasoning deltas count as output)", m.Chunks)
+	if m.Chunks != 1 || m.ContentBytes != 5 {
+		t.Errorf("Chunks/ContentBytes = %d/%d, want 1/5", m.Chunks, m.ContentBytes)
+	}
+	if m.ReasoningTokens != 2 {
+		t.Errorf("ReasoningTokens = %d, want 2", m.ReasoningTokens)
+	}
+}
+
+func TestBenchmarkReasoningOnlyNoTTFT(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		writeSSE(w,
+			`{"choices":[{"delta":{"reasoning_content":"The"}}]}`,
+			`{"choices":[{"delta":{"reasoning_content":" user"}}]}`,
+			`{"usage":{"prompt_tokens":10,"completion_tokens":2,"completion_tokens_details":{"reasoning_tokens":2}}}`,
+			"[DONE]",
+		)
+	}))
+	defer server.Close()
+
+	client := New(server.URL, "test-key", nil, true)
+	bc := &BenchmarkCase{client: client}
+	m := bc.Run(context.Background(), "m", "p")
+	if m.Err != nil {
+		t.Fatalf("unexpected error: %v", m.Err)
+	}
+	if m.TTFT != 0 || m.Chunks != 0 || m.ContentBytes != 0 {
+		t.Errorf("reasoning-only stream: TTFT=%v Chunks=%d ContentBytes=%d, want 0/0/0",
+			m.TTFT, m.Chunks, m.ContentBytes)
 	}
 	if m.ReasoningTokens != 2 {
 		t.Errorf("ReasoningTokens = %d, want 2", m.ReasoningTokens)

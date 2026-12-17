@@ -127,3 +127,46 @@ func TestBuildCompatJSONVerdictIntentEvidence(t *testing.T) {
 		}
 	}
 }
+
+func TestBenchmarkJSONFailureStats(t *testing.T) {
+	started := time.Date(2026, 12, 17, 15, 0, 0, 0, time.UTC)
+	finished := started.Add(30 * time.Second)
+	rep := BenchmarkReport{
+		Mode: "latency", Stream: true, TotalRequests: 2, Failed: 1,
+		Started: started, Finished: finished,
+		ValidTTFB: 2, ValidTTFT: 1, ValidTotal: 2,
+		SlowTTFT5s: 1, SlowTTFT10s: 1, SlowTTFT20s: 1,
+		AssertionChecked: 2, AssertionPassed: 1,
+		Samples: []registry.Metrics{
+			{Started: started.Add(time.Second), TTFT: 21 * time.Second, Asserted: true, AssertOK: true},
+			{Started: started.Add(2 * time.Second), Err: errBoom, TTFB: 5 * time.Millisecond,
+				Total: 11 * time.Millisecond, Asserted: true},
+		},
+	}
+	j := rep.JSON("m", "http://x", "chat")
+	if j.StartedAt != "2026-12-17T15:00:00Z" || j.FinishedAt != "2026-12-17T15:00:30Z" {
+		t.Errorf("started/finished = %q/%q", j.StartedAt, j.FinishedAt)
+	}
+	if j.Valid == nil || j.Valid.TTFB != 2 || j.Valid.TTFT != 1 || j.Valid.Total != 2 {
+		t.Errorf("Valid = %+v, want ttfb=2 ttft=1 total=2", j.Valid)
+	}
+	if j.Slow == nil || j.Slow.GT5s != 1 || j.Slow.GT10s != 1 || j.Slow.GT20s != 1 {
+		t.Errorf("Slow = %+v, want gt_5s/10s/20s = 1/1/1", j.Slow)
+	}
+	if j.Assertion == nil || j.Assertion.Checked != 2 || j.Assertion.Passed != 1 {
+		t.Errorf("Assertion = %+v, want checked=2 passed=1", j.Assertion)
+	}
+	if len(j.Requests) != 2 {
+		t.Fatalf("Requests = %d, want 2", len(j.Requests))
+	}
+	r0, r1 := j.Requests[0], j.Requests[1]
+	if r0.StartedAt != "2026-12-17T15:00:01Z" || r0.AnswerOK == nil || !*r0.AnswerOK {
+		t.Errorf("request[0] started_at/answer_ok = %q/%v", r0.StartedAt, r0.AnswerOK)
+	}
+	if r1.StartedAt != "2026-12-17T15:00:02Z" || r1.AnswerOK == nil || *r1.AnswerOK {
+		t.Errorf("request[1] started_at/answer_ok = %q/%v", r1.StartedAt, r1.AnswerOK)
+	}
+	if r1.TTFBMS != 5 || r1.TotalMS != 11 || r1.Error == "" {
+		t.Errorf("failed request lost partial timings/error: %+v", r1)
+	}
+}

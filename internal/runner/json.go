@@ -109,6 +109,28 @@ func BuildCompatJSON(model, baseURL, apiFormat string, stream bool, results []Ca
 	return rep
 }
 
+// ValidJSON counts timing observations that were recorded (non-zero) out of
+// total_requests; missing = total_requests - count.
+type ValidJSON struct {
+	TTFB  int `json:"ttfb,omitempty"`
+	TTFT  int `json:"ttft,omitempty"`
+	Total int `json:"total"`
+}
+
+// SlowJSON counts valid TTFT observations over fixed thresholds. The
+// denominators are valid.ttft (observed) and total_requests (attempts).
+type SlowJSON struct {
+	GT5s  int `json:"gt_5s"`
+	GT10s int `json:"gt_10s"`
+	GT20s int `json:"gt_20s"`
+}
+
+// AssertionJSON reports scenario answer-check results.
+type AssertionJSON struct {
+	Checked int `json:"checked"`
+	Passed  int `json:"passed"`
+}
+
 // RequestJSON is one benchmark request in JSON form, kept per request so the
 // vendor benchmark's per-request statistics can be recomputed. TPOTMS is the
 // decode time per output token, (total - ttft) / completion_tokens, matching
@@ -125,6 +147,8 @@ type RequestJSON struct {
 	ReasoningTokens  int     `json:"reasoning_tokens,omitempty"`
 	Chunks           int     `json:"chunks,omitempty"`
 	Error            string  `json:"error,omitempty"`
+	StartedAt        string  `json:"started_at,omitempty"`
+	AnswerOK         *bool   `json:"answer_ok,omitempty"`
 }
 
 // requestJSON converts one per-request observation. Failed requests carry
@@ -139,6 +163,13 @@ func requestJSON(m registry.Metrics) RequestJSON {
 		CachedTokens:     m.CachedTokens,
 		ReasoningTokens:  m.ReasoningTokens,
 		Chunks:           m.Chunks,
+	}
+	if !m.Started.IsZero() {
+		j.StartedAt = m.Started.UTC().Format(time.RFC3339Nano)
+	}
+	if m.Asserted {
+		ok := m.AssertOK
+		j.AnswerOK = &ok
 	}
 	if m.Err != nil {
 		j.Error = m.Err.Error()
@@ -159,6 +190,8 @@ type BenchmarkJSONReport struct {
 	CaseID            string          `json:"case_id"`
 	Mode              string          `json:"mode"`   // latency | throughput
 	Prompt            string          `json:"prompt"` // pong | long | filler
+	Scenario          string          `json:"scenario,omitempty"`
+	FreshConnection   bool            `json:"fresh_connection,omitempty"`
 	Stream            bool            `json:"stream"`
 	Iterations        int             `json:"iterations"`
 	Concurrency       int             `json:"concurrency"`
@@ -180,6 +213,11 @@ type BenchmarkJSONReport struct {
 	RPS               float64         `json:"rps"`
 	TokensPerSec      float64         `json:"tokens_per_sec,omitempty"`
 	ElapsedMS         int64           `json:"elapsed_ms"`
+	StartedAt         string          `json:"started_at,omitempty"`
+	FinishedAt        string          `json:"finished_at,omitempty"`
+	Valid             *ValidJSON      `json:"valid,omitempty"`
+	Slow              *SlowJSON       `json:"slow,omitempty"`
+	Assertion         *AssertionJSON  `json:"assertion,omitempty"`
 	Requests          []RequestJSON   `json:"requests,omitempty"`
 	// Rate mode (--rps) offering stats; omitted for wave-based runs.
 	OfferedRPS  float64    `json:"offered_rps,omitempty"`
@@ -203,6 +241,8 @@ func (r BenchmarkReport) JSON(model, baseURL, apiFormat string) BenchmarkJSONRep
 		CaseID:            r.CaseID,
 		Mode:              r.Mode,
 		Prompt:            r.Prompt,
+		Scenario:          r.Scenario,
+		FreshConnection:   r.FreshConnection,
 		Stream:            r.Stream,
 		Iterations:        r.Iterations,
 		Concurrency:       r.Concurrency,
@@ -251,6 +291,23 @@ func (r BenchmarkReport) JSON(model, baseURL, apiFormat string) BenchmarkJSONRep
 		j.TPOT = &tpot
 		j.TPS = &tps
 		j.Tokens = &tokens
+	}
+	if !r.Started.IsZero() {
+		j.StartedAt = r.Started.UTC().Format(time.RFC3339Nano)
+	}
+	if !r.Finished.IsZero() {
+		j.FinishedAt = r.Finished.UTC().Format(time.RFC3339Nano)
+	}
+	valid := ValidJSON{TTFB: r.ValidTTFB, TTFT: r.ValidTTFT, Total: r.ValidTotal}
+	if !r.Stream {
+		valid.TTFB, valid.TTFT = 0, 0
+	}
+	j.Valid = &valid
+	if r.Stream {
+		j.Slow = &SlowJSON{GT5s: r.SlowTTFT5s, GT10s: r.SlowTTFT10s, GT20s: r.SlowTTFT20s}
+	}
+	if r.AssertionChecked > 0 {
+		j.Assertion = &AssertionJSON{Checked: r.AssertionChecked, Passed: r.AssertionPassed}
 	}
 	return j
 }

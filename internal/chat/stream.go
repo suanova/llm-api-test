@@ -166,10 +166,10 @@ func (c *Client) sendStream(ctx context.Context, req *Request) (*Result, error) 
 			}
 		}
 		delta := choice.Delta
-		// Reasoning deltas (reasoning models) are output tokens too: they
-		// mark TTFT and count toward the per-token timing even though only
-		// `content` forms the answer text.
-		if delta.Content != "" || delta.ReasoningContent != "" {
+		if delta.ReasoningContent != "" {
+			reasoning.WriteString(delta.ReasoningContent)
+		}
+		if delta.Content != "" {
 			now := time.Now()
 			if res.Metrics.TTFT == 0 {
 				res.Metrics.TTFT = now.Sub(start)
@@ -178,10 +178,9 @@ func (c *Client) sendStream(ctx context.Context, req *Request) (*Result, error) 
 				res.Metrics.TPOTs = append(res.Metrics.TPOTs, now.Sub(prevChunk))
 			}
 			prevChunk = now
-			reasoning.WriteString(delta.ReasoningContent)
 			content.WriteString(delta.Content)
 			res.Metrics.Chunks++
-			res.Metrics.ContentBytes += len(delta.Content) + len(delta.ReasoningContent)
+			res.Metrics.ContentBytes += len(delta.Content)
 		}
 		for _, frag := range delta.ToolCalls {
 			cur, ok := toolCalls[frag.Index]

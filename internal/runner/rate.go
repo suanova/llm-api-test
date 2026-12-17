@@ -50,7 +50,7 @@ func httpClass(err error) string {
 // counted as Incomplete. promptOf is asked once per request, so a salted run
 // hands every request its own prompt. When progress is non-nil, a live status
 // line is written to it and cleared when done.
-func RunRate(ctx context.Context, bc registry.BenchmarkCase, model string, promptOf func() string, rps float64, duration time.Duration, maxInFlight int, progress io.Writer) BenchmarkReport {
+func RunRate(ctx context.Context, bc registry.BenchmarkCase, model string, promptOf func() registry.BenchmarkPrompt, rps float64, duration time.Duration, maxInFlight int, progress io.Writer) BenchmarkReport {
 	start := time.Now()
 	interval := time.Duration(float64(time.Second) / rps)
 	interval = max(interval, time.Millisecond)
@@ -108,7 +108,7 @@ issue:
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
-				m := bc.Run(ctx, model, promptOf())
+				m := runBenchmarkRequest(ctx, bc, model, promptOf())
 				mu.Lock()
 				metrics = append(metrics, *m)
 				if m.Err != nil {
@@ -164,5 +164,6 @@ issue:
 		r.TokensPerSec = float64(sum) / elapsed.Seconds()
 		r.InputTokensPerSec = float64(r.InputTokens) / elapsed.Seconds()
 	}
+	r.Started, r.Finished = start, time.Now()
 	return r
 }

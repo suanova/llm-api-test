@@ -16,6 +16,8 @@ type BenchmarkReport struct {
 	CaseID                  string
 	Mode                    string // latency | throughput
 	Prompt                  string // pong | long | filler
+	Scenario                string // latency scenario name; empty for non-scenario runs
+	FreshConnection         bool
 	Iterations              int
 	Concurrency             int
 	TotalRequests           int
@@ -28,16 +30,20 @@ type BenchmarkReport struct {
 		Completion IntSummary
 		Prompt     IntSummary
 	}
-	InputTokens       int     // Σ prompt tokens over successful requests
-	CachedTokens      int     // Σ cache-read prompt tokens over successful requests
-	CacheHitRate      float64 // CachedTokens / InputTokens; 0 when no prompt tokens reported
-	InputTokensPerSec float64 // Σ prompt tokens / wall clock
-	AvgContentBytes   int64
-	AvgChunks         int64
-	RPS               float64
-	TokensPerSec      float64            // usage-based tokens/s (non-streamed runs)
-	Samples           []registry.Metrics // per-request observations for the JSON report
-	Elapsed           time.Duration
+	InputTokens                          int     // Σ prompt tokens over successful requests
+	CachedTokens                         int     // Σ cache-read prompt tokens over successful requests
+	CacheHitRate                         float64 // CachedTokens / InputTokens; 0 when no prompt tokens reported
+	InputTokensPerSec                    float64 // Σ prompt tokens / wall clock
+	AvgContentBytes                      int64
+	AvgChunks                            int64
+	RPS                                  float64
+	TokensPerSec                         float64            // usage-based tokens/s (non-streamed runs)
+	Samples                              []registry.Metrics // per-request observations for the JSON report
+	Elapsed                              time.Duration
+	Started, Finished                    time.Time
+	ValidTTFB, ValidTTFT, ValidTotal     int
+	SlowTTFT5s, SlowTTFT10s, SlowTTFT20s int
+	AssertionChecked, AssertionPassed    int
 	// Rate mode (--rps) offering stats; zero for wave-based runs.
 	OfferedRPS  float64
 	Duration    time.Duration
@@ -56,7 +62,7 @@ type BenchmarkReport struct {
 // so a salted run hands every request its own prompt. When progress is
 // non-nil, a live status line (see progressLine) is written to it and cleared
 // when done.
-func RunBenchmark(ctx context.Context, bc registry.BenchmarkCase, model string, promptOf func() string, iterations, concurrency int, progress io.Writer) BenchmarkReport {
+func RunBenchmark(ctx context.Context, bc registry.BenchmarkCase, model string, promptOf func() registry.BenchmarkPrompt, iterations, concurrency int, progress io.Writer) BenchmarkReport {
 	start := time.Now()
 	metrics := runWaves(ctx, bc, model, promptOf, iterations, concurrency, progress)
 	if progress != nil {
@@ -80,6 +86,7 @@ func RunBenchmark(ctx context.Context, bc registry.BenchmarkCase, model string, 
 		r.InputTokensPerSec = float64(r.InputTokens) / elapsed.Seconds()
 		r.Elapsed = elapsed
 	}
+	r.Started, r.Finished = start, time.Now()
 	return r
 }
 
@@ -89,8 +96,25 @@ func progressLine(elapsed time.Duration, done, total int) string {
 		elapsed.Round(time.Second), done, total)
 }
 
+// runBenchmarkRequest invokes one benchmark request, records its start time,
+// and evaluates the prompt's answer check when present. Content is cleared
+// after evaluation so samples do not retain response text.
+func runBenchmarkRequest(ctx context.Context, bc registry.BenchmarkCase, model string, p registry.BenchmarkPrompt) *registry.Metrics {
+	start := time.Now()
+	m := bc.Run(ctx, model, p.Text)
+	if m.Started.IsZero() {
+		m.Started = start
+	}
+	if p.Check != nil {
+		m.Asserted = true
+		m.AssertOK = m.Err == nil && p.Check(m.Content)
+	}
+	m.Content = ""
+	return m
+}
+
 // runWaves runs `iterations` waves of `concurrency` parallel requests.
-func runWaves(ctx context.Context, bc registry.BenchmarkCase, model string, promptOf func() string, iterations, concurrency int, progress io.Writer) []registry.Metrics {
+func runWaves(ctx context.Context, bc registry.BenchmarkCase, model string, promptOf func() registry.BenchmarkPrompt, iterations, concurrency int, progress io.Writer) []registry.Metrics {
 	var mu sync.Mutex
 	metrics := make([]registry.Metrics, 0, iterations*concurrency)
 	total := iterations * concurrency
@@ -120,7 +144,7 @@ func runWaves(ctx context.Context, bc registry.BenchmarkCase, model string, prom
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
-				m := bc.Run(ctx, model, promptOf())
+				m := runBenchmarkRequest(ctx, bc, model, promptOf())
 				mu.Lock()
 				metrics = append(metrics, *m)
 				mu.Unlock()
@@ -151,6 +175,19 @@ func FormatBenchmarkReport(r BenchmarkReport) string {
 		fmt.Fprintf(&b, "    TTFT:  %s\n", FormatSummary(r.TTFT))
 	}
 	fmt.Fprintf(&b, "    Total: %s\n", FormatSummary(r.Total))
+	if r.Stream {
+		fmt.Fprintf(&b, "    Valid: TTFB %d/%d  TTFT %d/%d  Total %d/%d\n",
+			r.ValidTTFB, r.TotalRequests, r.ValidTTFT, r.TotalRequests, r.ValidTotal, r.TotalRequests)
+		fmt.Fprintf(&b, "    Slow: >5s %d/%d (all %d)  >10s %d/%d (all %d)  >20s %d/%d (all %d)\n",
+			r.SlowTTFT5s, r.ValidTTFT, r.TotalRequests,
+			r.SlowTTFT10s, r.ValidTTFT, r.TotalRequests,
+			r.SlowTTFT20s, r.ValidTTFT, r.TotalRequests)
+	} else {
+		fmt.Fprintf(&b, "    Valid: Total %d/%d\n", r.ValidTotal, r.TotalRequests)
+	}
+	if r.AssertionChecked > 0 {
+		fmt.Fprintf(&b, "    Assertion: %d/%d\n", r.AssertionPassed, r.AssertionChecked)
+	}
 	if r.Mode == "throughput" {
 		if r.Stream {
 			fmt.Fprintf(&b, "    TPOT:  %s\n", FormatSummaryMs1(r.TPOT))

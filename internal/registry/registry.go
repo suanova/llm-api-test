@@ -67,6 +67,23 @@ type Metrics struct {
 	ContentBytes     int
 	Chunks           int
 	Err              error // non-nil when the request failed
+	// Content is the response text, used by the runner's answer check and
+	// cleared before the sample is stored.
+	Content string
+	// Started is the request start time, filled by the benchmark runner.
+	Started time.Time
+	// Asserted reports whether an answer check was requested for this sample;
+	// AssertOK reports whether the answer matched (meaningful only when
+	// Asserted).
+	Asserted bool
+	AssertOK bool
+}
+
+// BenchmarkPrompt is one benchmark request's prompt plus an optional answer
+// check. Check is nil for runs without assertions.
+type BenchmarkPrompt struct {
+	Text  string
+	Check func(content string) bool
 }
 
 // BenchmarkCase is one benchmark scenario; a format provides exactly one.
@@ -141,8 +158,11 @@ type Params struct {
 	MaxOutputTokens int
 	// ReasoningEffort is passed to reasoning-capable benchmark formats
 	// (chat reasoning_effort, responses reasoning.effort); empty leaves the
-	// provider default. Set by the --reasoning-effort flag.
+	// provider default. Set by the --reasoning-effort flag. For messages,
+	// "none" maps to thinking {"type":"disabled"}.
 	ReasoningEffort string
+	// FreshConnection disables connection reuse for benchmark requests.
+	FreshConnection bool
 	// Profile is the reviewed baseline profile bound to probe cases, or nil
 	// when probes run in observation-only mode.
 	Profile *profile.Profile

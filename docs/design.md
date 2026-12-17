@@ -165,15 +165,18 @@ Case results are four-state and carry an intent:
 Two commands that share the benchmark runner, flags, and report format; they
 differ only in the prompt and which indicators are reported.
 
-Flags (both commands; defaults differ — latency 5x10, throughput 3x3):
+Flags (both commands; defaults differ — latency 5x10, throughput 3x3; latency
+also has `--scenario`):
 
 ```
       --api-format string   API format to test: all, chat, responses, messages (default "chat")
       --concurrency int     concurrent requests per iteration (default 5 / 3)
       --iterations int      iterations per benchmark case (default 10 / 3)
+      --scenario string     latency only: run the scenario suite (short, long-input, long-output, all)
       --input-tokens int    replace the prompt with a generated filler prompt of about N tokens (0 = built-in prompt)
+      --fresh-connection    open a new connection per request (disable keep-alive reuse)
       --max-output-tokens int  generation cap per request, in tokens (default 4096)
-      --reasoning-effort string  reasoning effort for reasoning-capable formats, e.g. none disables thinking
+      --reasoning-effort string  reasoning effort for reasoning-capable formats; none disables thinking (messages maps none to thinking disabled)
       --rps float           rate mode: offer this many requests per second (needs --duration)
       --duration duration   rate mode: how long to offer the rate (e.g. 3m)
       --max-in-flight int   rate mode: in-flight cap; over-cap ticks are counted as shed (default 1024)
@@ -181,6 +184,25 @@ Flags (both commands; defaults differ — latency 5x10, throughput 3x3):
 
 Throughput defaults to 3x3 because each request is expensive (long prompt,
 ~1 min each); latency requests are cheap so it defaults to 5x10.
+
+**Scenario mode** (`latency --scenario short|long-input|long-output|all`)
+replaces the pong prompt with deterministic workloads: `short` (short
+arithmetic task with an integer answer), `long-input` (180-line reference
+prefix + the short task), `long-output` (JSON array 1..100). Each sample `n`
+carries distinct task text, and every response is checked against the
+expected answer (`Assertion: passed/checked`; an assertion mismatch is a
+failed command, exit 1). Each (format, model, scenario) is its own run with
+its own text block and JSON report (`prompt` and `scenario` carry the scenario
+name). Scenario runs default to 20 iterations × 1 concurrency (serial) per
+scenario per format unless `--iterations`/`--concurrency` are passed;
+`--scenario` conflicts with `--input-tokens`, `--prompt-salt`, and rate mode
+(exit 2). Scenario mode does not change `--reasoning-effort` (pass `none` to
+disable thinking).
+
+The wave-mode context timeout scales with the total requests across all
+selected runs: `formats × models × scenarios × iterations × concurrency ×
+120s`, floor 10 minutes. Rate mode keeps its `--duration` + 5-minute drain
+timeout.
 
 `--input-tokens N` switches the run to a deterministic filler prompt of about
 N tokens (`cases.FillerPrompt`; English ≈ 1.33 tokens per word, so ~0.75·N
@@ -193,12 +215,18 @@ input:output ratio (e.g. 100:1) for long-context tier runs that mirror a
 vendor benchmark's fixed load shape.
 
 `--reasoning-effort E` is passed through to the reasoning-capable benchmark
-formats (chat: `reasoning_effort`; responses: `reasoning.effort`); messages
-has no equivalent and ignores it. Reasoning models count reasoning tokens in
-`completion_tokens`, so with a vendor-style tiny cap the reasoning phase can
-consume the whole budget and the visible answer never starts (`finish_reason:
-length`, empty `content`); `none` disables thinking where the provider
-supports it.
+formats (chat: `reasoning_effort`; responses: `reasoning.effort`); for
+messages, `none` maps to `thinking: {"type": "disabled"}` and other values are
+ignored. Reasoning models count reasoning tokens in `completion_tokens`, so
+with a vendor-style tiny cap the reasoning phase can consume the whole budget
+and the visible answer never starts (`finish_reason: length`, empty
+`content`); `none` disables thinking where the provider supports it.
+
+`--fresh-connection` installs a transport with keep-alive reuse disabled (and
+HTTP/2 multiplexing off) so every request opens a new connection and pays its
+own TCP/TLS setup; the report records `fresh_connection: true` and the text
+header appends `fresh_connection=true`. Default benchmark runs reuse
+keep-alive connections.
 
 **Rate mode** (`--rps N --duration T`) replaces the iterations × concurrency
 wave model with an open-loop offering: one tick every 1/N seconds issues a
@@ -219,10 +247,10 @@ formats are separate endpoints (and often separate translation paths on a
 proxy), so their numbers multiply the cost rather than refining one another.
 `--api-format all` covers the other two at 3x the requests.
 
-`latency` uses the short pong prompt and reports TTFB/TTFT/Total;
-`throughput` uses the long article prompt and additionally reports
-TPOT/TPS/tokens. One benchmark case per format (`chat`, `responses`,
-`messages`); each runs `iterations × concurrency` requests.
+`latency` uses the short pong prompt (or the scenario suite with `--scenario`)
+and reports TTFB/TTFT/Total; `throughput` uses the long article prompt and
+additionally reports TPOT/TPS/tokens. One benchmark case per format (`chat`,
+`responses`, `messages`); each runs `iterations × concurrency` requests.
 
 TODO: reasoning-load benchmark — a prompt preset that deliberately triggers
 long reasoning (complex multi-part prompt) to measure end-to-end throughput
@@ -233,13 +261,16 @@ spectrum: TTFT-dominated, higher variance, much higher token cost.
 
 ### Indicators
 
-All latency indicators are reported as p50/p90/p95/p99/min/max.
+All latency indicators are reported as p50/p90/p95/p99/min/max (nearest-rank).
 
 | Indicator | Meaning |
 |---|---|
-| TTFB | time to first byte of the HTTP response |
-| TTFT | time to first parsed token |
+| TTFB | time to first byte of the HTTP response body |
+| TTFT | time to first content text delta (reasoning/thinking excluded) |
 | Total | end-to-end request latency |
+| Valid | observed/total counts for TTFB/TTFT/Total timing observations |
+| Slow | valid TTFT observations >5s / >10s / >20s (counts over valid TTFT; all-requests denominator is `total_requests`) |
+| Assertion | passed/checked scenario answer assertions (scenario runs) |
 | TPOT | time per output token (throughput mode) |
 | TPS | output tokens per second (throughput mode) |
 | RPS | requests per second (`total_requests / elapsed`) |
@@ -247,7 +278,7 @@ All latency indicators are reported as p50/p90/p95/p99/min/max.
 | Input | input tokens per second, Σprompt/elapsed (throughput mode) |
 | Cache | observed cache reads, Σcached/Σprompt (throughput mode, when reported) |
 | Output | avg content bytes and chunk count (throughput mode) |
-| Failed | count of non-2xx / timeout / parse failures |
+| Failed | count of non-2xx / timeout / parse failures; any timings a failed request already observed stay in TTFB/TTFT/Total and Valid, while token/throughput aggregates stay success-only |
 
 `--no-stream`: TTFB, TTFT, TPOT are omitted (they require streaming); Total,
 RPS, Failed are still reported; throughput falls back to tokens/s derived from
@@ -262,6 +293,8 @@ iterations=10  concurrency=5  prompt=pong
     TTFB:  p50=180ms p90=310ms p95=410ms p99=590ms min=120ms max=620ms
     TTFT:  p50=210ms p90=340ms p95=450ms p99=620ms min=150ms max=680ms
     Total: p50=380ms p90=520ms p95=620ms p99=890ms min=250ms max=950ms
+    Valid: TTFB 50/50  TTFT 50/50  Total 50/50
+    Slow: >5s 0/50 (all 50)  >10s 0/50 (all 50)  >20s 0/50 (all 50)
     RPS:   11.9 req/s
     Failed: 0/50
     Elapsed: 4.2s
@@ -338,22 +371,29 @@ type CompatCase struct {
 ### benchmark
 
 ```go
-// one object per (model, api_format, case) run
+// one object per (model, api_format, case, scenario) run
 type BenchmarkReport struct {
 	Model         string  `json:"model"`
 	BaseURL       string  `json:"base_url"`
 	APIFormat     string  `json:"api_format"`
 	CaseID        string  `json:"case_id"` // e.g. "chat:benchmark"
 	Mode          string  `json:"mode"`    // latency | throughput
-	Prompt        string  `json:"prompt"`  // pong | long | filler:<N>
+	Prompt        string  `json:"prompt"`  // pong | long | filler:<N> | scenario name
+	Scenario      string  `json:"scenario,omitempty"`         // latency scenario name
+	FreshConnection bool  `json:"fresh_connection,omitempty"` // --fresh-connection was set
 	Stream        bool    `json:"stream"`
 	Iterations    int     `json:"iterations"`
 	Concurrency   int     `json:"concurrency"`
 	TotalRequests int     `json:"total_requests"` // iterations * concurrency
 	Failed        int     `json:"failed"`
+	StartedAt     string  `json:"started_at,omitempty"`  // UTC RFC3339Nano
+	FinishedAt    string  `json:"finished_at,omitempty"` // UTC RFC3339Nano
 	TTFB          *Stats  `json:"ttfb,omitempty"` // omitted when !stream
 	TTFT          *Stats  `json:"ttft,omitempty"`
 	Total         Stats   `json:"total"`
+	Valid         *Valid  `json:"valid,omitempty"`     // observed/total timing counts
+	Slow          *Slow   `json:"slow,omitempty"`      // stream only
+	Assertion     *Assertion `json:"assertion,omitempty"` // scenario runs
 	TPOT          *Stats  `json:"tpot,omitempty"` // throughput mode, streamed
 	TPS           *Stats  `json:"tps,omitempty"`
 	Tokens        *Tokens `json:"tokens,omitempty"`
@@ -383,6 +423,23 @@ type Tokens struct {
 	Prompt     Stats `json:"prompt"`
 }
 
+type Valid struct {
+	TTFB  int `json:"ttfb,omitempty"`
+	TTFT  int `json:"ttft,omitempty"`
+	Total int `json:"total"`
+}
+
+type Slow struct {
+	GT5s  int `json:"gt_5s"`
+	GT10s int `json:"gt_10s"`
+	GT20s int `json:"gt_20s"`
+}
+
+type Assertion struct {
+	Checked int `json:"checked"`
+	Passed  int `json:"passed"`
+}
+
 // Request is one benchmark request, kept so per-request statistics (e.g. the
 // vendor benchmark's TPOT/OTPS percentiles) can be recomputed from the raw
 // data. TPOTMS = (total - ttft) / completion_tokens; OTPS = 1 / TPOTMS.
@@ -397,6 +454,8 @@ type Request struct {
 	CachedTokens     int     `json:"cached_tokens,omitempty"`
 	Chunks           int     `json:"chunks,omitempty"`
 	Error            string  `json:"error,omitempty"`
+	StartedAt        string  `json:"started_at,omitempty"`
+	AnswerOK         *bool   `json:"answer_ok,omitempty"`
 }
 ```
 
@@ -407,20 +466,28 @@ type Request struct {
   "api_format": "chat",
   "case_id": "chat:benchmark",
   "mode": "latency",
-  "prompt": "pong",
+  "prompt": "short",
+  "scenario": "short",
   "stream": true,
-  "iterations": 10,
-  "concurrency": 5,
-  "total_requests": 50,
+  "iterations": 20,
+  "concurrency": 1,
+  "total_requests": 20,
   "failed": 0,
+  "started_at": "2026-12-17T15:00:00.123456Z",
+  "finished_at": "2026-12-17T15:00:31.987654Z",
+  "fresh_connection": true,
   "ttfb": {"p50": 180, "p90": 310, "p95": 410, "p99": 590, "min": 120, "max": 620},
   "ttft": {"p50": 210, "p90": 340, "p95": 450, "p99": 620, "min": 150, "max": 680},
   "total": {"p50": 380, "p90": 520, "p95": 620, "p99": 890, "min": 250, "max": 950},
-  "rps": 11.9,
-  "elapsed_ms": 4200,
+  "valid": {"ttfb": 20, "ttft": 20, "total": 20},
+  "slow": {"gt_5s": 0, "gt_10s": 0, "gt_20s": 0},
+  "assertion": {"checked": 20, "passed": 20},
+  "rps": 0.6,
+  "elapsed_ms": 31864,
   "requests": [
     {"ttfb_ms": 180, "ttft_ms": 210, "total_ms": 380, "tpot_ms": 17.0, "otps": 58.8,
-     "prompt_tokens": 15, "completion_tokens": 10, "chunks": 10}
+     "prompt_tokens": 15, "completion_tokens": 10, "chunks": 10,
+     "started_at": "2026-12-17T15:00:00.123456Z", "answer_ok": true}
   ]
 }
 ```
