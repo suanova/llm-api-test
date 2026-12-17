@@ -27,7 +27,7 @@ probes; only the five types below):
 | Type | What it answers | API formats | Cost |
 |---|---|---|---|
 | `compatibility` | does the API implement the feature surface and protocol contract? (35 default cases: positive, tool closure, stream/usage, 15 negative; plus 31 opt-in sampling probes judged against a reviewed baseline profile) | chat, responses, messages | cheap |
-| `latency` | how fast is a short request (TTFB/TTFT/Total)? | chat, responses, messages | cheap |
+| `latency` | how fast is a short request (TTFB/TTFT/Total)? (`--scenario` adds three deterministic workloads with answer checks) | chat, responses, messages | cheap |
 | `throughput` | how fast does it generate (tokens/s, long prompt)? | chat, responses, messages | **expensive — opt-in** |
 | `cache` | does prompt caching actually hit in a session? | chat, messages | ~1-2 min |
 | `soak` | is it stable over a long window (drops, stalls, idle resets)? | chat, messages | **1h+ — never unprompted** |
@@ -59,7 +59,9 @@ token/wall-clock figures in "Cost of a default run".
    to test a provider's `messages` surface, find the anthropic config — the
    openai-style one will not work for it, and vice versa.
 4. **Benchmark load**: latency default is the CLI default (10 iterations × 5
-   concurrency). Throughput default is **3 × 3** (`--iterations 3 --concurrency 3`)
+   concurrency); `latency --scenario all` defaults to 20 × 1 serial per
+   scenario per format (180 requests across 3 formats). Throughput default is
+   **3 × 3** (`--iterations 3 --concurrency 3`)
    unless the user specifies; honor any explicit `--iterations/--concurrency`
    the user gives. Before running throughput, say what it costs: one
    deepseek-v4-flash request ≈ 1 min and ~6k tokens (3000-word article
@@ -89,7 +91,7 @@ full table and caveats.
 
 | Command | Default load | Est. tokens | Wall clock |
 |---|---|---|---|
-| `latency` | 10×5 = 50 short req | ~1k total | seconds |
+| `latency` | 10×5 = 50 short req (or `--scenario all`: 3 × 20 serial per format) | ~1k total default; scenario suite ~30k input + ~7k output per format | seconds (scenario suite: ~1-3 min) |
 | `throughput` | 3×3 = 9 long req | ~40-60k **output** | ~3-5 min |
 | `cache` | 8-turn session | ~50k input, mostly cache-hit on warm turns | ~1-2 min |
 | `soak` | 1h: ~120 short + 12 long turns | ~10-15k total | 1h (the run time is the cost) |
@@ -145,16 +147,30 @@ selector. Without a profile they are observation-only (`INCONCLUSIVE`, detail
 
 ```bash
 ./llm-api-test latency -c <config> --api-format chat --iterations 10 --concurrency 5
+./llm-api-test latency -c <config> --scenario all --api-format all --reasoning-effort none --fresh-connection
 ./llm-api-test throughput -c <config> --api-format chat --iterations 3 --concurrency 3
 # long-context tier run: ~N-token filler prompt, output capped (e.g. 100:1 ratio)
 ./llm-api-test throughput -c <config> --input-tokens 8000 --max-output-tokens 80
 ```
 
 - The prompt is fixed per command (`latency`: pong; `throughput`: a fixed
-  "write a ~3000-word article" prompt, ~4-6k output tokens) unless
-  `--input-tokens N` replaces it with a deterministic filler prompt of about
-  N tokens (the provider's `usage` reports the real size; the report labels
-  the run `filler:<N>`). There is no free-form `--prompt` flag.
+  "write a ~3000-word article" prompt, ~4-6k output tokens) unless `--scenario`
+  (latency only) selects the deterministic suite — `short` (arithmetic),
+  `long-input` (180-line prefix + arithmetic), `long-output` (JSON array
+  1..100), or `all` — or `--input-tokens N` replaces it with a deterministic
+  filler prompt of about N tokens (the provider's `usage` reports the real
+  size; the report labels the run `filler:<N>`). There is no free-form
+  `--prompt` flag.
+- `--scenario` runs default to 20 iterations × 1 concurrency (serial) per
+  scenario per format; explicit `--iterations`/`--concurrency` win. It cannot
+  be combined with `--input-tokens`, `--prompt-salt`, or rate mode. Each
+  request gets a distinct task variant and an answer check: the report shows
+  `Assertion: passed/checked`; any assertion failure exits 1.
+- `--fresh-connection` opens a new connection per request (keep-alive reuse
+  and HTTP/2 multiplexing disabled) so client-side timing includes TCP/TLS
+  setup, matching the per-request connection methodology; recorded as
+  `fresh_connection: true`. Default benchmark runs reuse keep-alive
+  connections (cheaper TTFB than a fresh-connection measurement).
 - `--prompt-salt` (with `--input-tokens`) prepends a fresh random nonce to
   every request's filler prompt, so nothing hits the provider's prefix cache
   — the mode for uncached-traffic runs (throttle/capacity probes, cache-claim
@@ -164,18 +180,22 @@ selector. Without a profile they are observation-only (`INCONCLUSIVE`, detail
   `--input-tokens` to reproduce a vendor benchmark's fixed input:output
   ratio (e.g. 100:1) at a given context tier.
 - `--reasoning-effort E` passes the value through to chat (`reasoning_effort`)
-  and responses (`reasoning.effort`). Reasoning models count reasoning tokens
-  in `completion_tokens`, so a small cap (e.g. the 100:1 ratio) gets eaten by
-  thinking and the visible answer never starts — use `none` to disable
-  thinking on providers that support it (fncompute kimi-k3 does).
+  and responses (`reasoning.effort`); for messages, `none` sends
+  `thinking: {"type": "disabled"}` (other values ignored). Reasoning models
+  count reasoning tokens in `completion_tokens`, so a small cap (e.g. the
+  100:1 ratio) gets eaten by thinking and the visible answer never starts —
+  use `none` to disable thinking on providers that support it (fncompute
+  kimi-k3 does).
 - **Rate mode** `--rps N --duration T` (with `--max-in-flight M`) runs a
   sustained open-loop load instead of waves — the mode for verifying a
   vendor's RPM/TPM capacity commitment: offered vs achieved rate,
   sent/shed/completed, HTTP 429/5xx tallies, in-flight distribution.
   E.g. `latency --rps 20 --duration 3m --input-tokens 1000 --max-output-tokens 10 --reasoning-effort none`.
-- Reports carry p50/p90/p95/p99; JSON includes a per-request `requests[]`
-  array (tpot_ms/otps/tokens/cached_tokens/reasoning_tokens) so per-request
-  statistics can be recomputed from raw data.
+- Reports carry p50/p90/p95/p99 (nearest-rank); JSON includes a per-request
+  `requests[]` array (tpot_ms/otps/tokens/cached_tokens/reasoning_tokens,
+  `started_at`, `answer_ok`) plus `valid`, `slow`, `assertion`, `scenario`,
+  `fresh_connection`, and report `started_at`/`finished_at` so statistics can
+  be recomputed from raw data.
 - Always pass `-o <path>.json` so you can build comparison tables and the
   chart page from structured data instead of parsing the text report.
 - A live progress line goes to **stderr** (`[benchmark] elapsed 5s, 3/10
@@ -184,9 +204,9 @@ selector. Without a profile they are observation-only (`INCONCLUSIVE`, detail
   when running in the background).
 - Benchmark requests cap generation at 4096 tokens, but some providers
   (e.g. DeepSeek v4) ignore the cap field — the benchmark context timeout
-  (120s/request, min 10 min) is the real backstop. A run that looks hung is
-  usually just a long generation: check the stderr progress line before
-  concluding anything.
+  (120s per wave request across all formats × models × scenarios, min 10 min)
+  is the real backstop. A run that looks hung is usually just a long
+  generation: check the stderr progress line before concluding anything.
 
 ### Cache hit rate
 
@@ -252,7 +272,19 @@ selector. Without a profile they are observation-only (`INCONCLUSIVE`, detail
   even at temperature 0 on reasoning models. If one fails while its siblings
   pass, re-run that case once before reporting it as a failure.
 - Benchmark JSON: per-request p50/p95/p99/min/max for TTFB/TTFT/Total,
-  TPOT/TPS/Tokens in throughput mode, RPS, Failed, ElapsedMS.
+  TPOT/TPS/Tokens in throughput mode, RPS, Failed, ElapsedMS; plus `valid`
+  (observed/total timing counts), `slow` (TTFT >5s/>10s/>20s counts; denominators
+  valid TTFT and `total_requests`), `assertion` (checked/passed), `scenario`,
+  `fresh_connection`, report `started_at`/`finished_at`, and per-request
+  `started_at` and `answer_ok`.
+- TTFT is the first answer-text delta on all three formats (reasoning/thinking
+  excluded); TTFB is the first response body byte. Failed requests keep any
+  timing they already observed and remain in the timing denominators (`Valid:`
+  shows observed/total; missing observations are not silently dropped). A
+  wrong scenario answer fails the command (exit 1) even though the HTTP
+  request succeeded. Percentiles are nearest-rank; the reference package uses
+  linear interpolation and per-request fresh connections
+  (`--fresh-connection` here; default runs reuse keep-alive connections).
 
 ## Reports
 
