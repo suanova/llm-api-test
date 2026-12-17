@@ -64,6 +64,7 @@ func runCompatibility(cmd *cobra.Command, tests []string, apiFormat string) int 
 		fmt.Fprintln(errOut, "error:", err)
 		return 2
 	}
+	sel = filterProbes(sel, false, tests)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
@@ -159,6 +160,33 @@ func selectTests(all map[string][]registry.CompatCase, tests []string) (map[stri
 func isFormatName(arg string, all map[string][]registry.CompatCase) bool {
 	_, ok := all[arg]
 	return ok
+}
+
+// filterProbes drops IntentProbe cases unless keepProbes is set or an argument
+// explicitly names the probe (arg == cs.ID() or arg == cs.Name()).
+func filterProbes(sel map[string][]registry.CompatCase, keepProbes bool, tests []string) map[string][]registry.CompatCase {
+	if keepProbes {
+		return sel
+	}
+	explicit := func(cs registry.CompatCase) bool {
+		for _, arg := range tests {
+			arg = strings.TrimSpace(arg)
+			if arg == cs.ID() || arg == cs.Name() {
+				return true
+			}
+		}
+		return false
+	}
+	out := map[string][]registry.CompatCase{}
+	for fname, cases := range sel {
+		for _, cs := range cases {
+			if cs.Intent() == registry.IntentProbe && !explicit(cs) {
+				continue
+			}
+			out[fname] = append(out[fname], cs)
+		}
+	}
+	return out
 }
 
 // dedupeCases removes duplicate cases per format (same test given twice).

@@ -11,14 +11,16 @@ func Format() registry.Format {
 		Desc: "Anthropic Messages (POST /v1/messages)",
 		Cases: func(p registry.Params) []registry.CompatCase {
 			client := New(p.Config.BaseURL, p.Config.APIKey, p.Debug, p.Stream)
-			return append([]registry.CompatCase{
+			cases := []registry.CompatCase{
 				&BasicCase{client: client},
 				&SystemCase{client: client},
 				&ThinkingCase{client: client},
 				&CacheControlCase{client: client},
 				&ToolUseCase{client: client},
 				&StreamUsageCase{client: client},
-			}, negativeCases(client)...)
+			}
+			cases = append(cases, probeCases(client, p.Profile)...)
+			return append(cases, negativeCases(client)...)
 		},
 		Benchmark: func(p registry.Params) registry.BenchmarkCase {
 			return &BenchmarkCase{client: New(p.Config.BaseURL, p.Config.APIKey, p.Debug, p.Stream), maxTokens: p.MaxOutputTokens}

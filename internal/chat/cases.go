@@ -11,14 +11,16 @@ func Format() registry.Format {
 		Desc: "OpenAI Chat Completions (POST /v1/chat/completions)",
 		Cases: func(p registry.Params) []registry.CompatCase {
 			client := New(p.Config.BaseURL, p.Config.APIKey, p.Debug, p.Stream)
-			return append([]registry.CompatCase{
+			cases := []registry.CompatCase{
 				&BasicCase{client: client},
 				&SystemMessageCase{client: client},
 				&ResponseFormatCase{client: client},
 				&SeedCase{client: client},
 				&ToolCallCase{client: client},
 				&StreamUsageCase{client: client},
-			}, negativeCases(client)...)
+			}
+			cases = append(cases, probeCases(client, p.Profile)...)
+			return append(cases, negativeCases(client)...)
 		},
 		Benchmark: func(p registry.Params) registry.BenchmarkCase {
 			return &BenchmarkCase{
