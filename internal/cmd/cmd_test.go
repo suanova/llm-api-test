@@ -1149,8 +1149,15 @@ func TestCacheOutJSON(t *testing.T) {
 		t.Fatalf("got %d reports, want 3 (chat + responses + messages)", len(reports))
 	}
 	for _, r := range reports {
-		if r.Verdict != "cache observed" || r.SessionHitRate <= 0 {
-			t.Errorf("report %+v: want observed verdict with positive hit rate", r)
+		if r.Verdict != "cache observed" {
+			t.Errorf("report %s: verdict = %q, want cache observed", r.APIFormat, r.Verdict)
+		}
+		if r.APIFormat == "messages" {
+			if r.SessionHitRate != nil || r.WarmHitRate != nil {
+				t.Errorf("messages default report must omit token rates: %+v", r)
+			}
+		} else if r.SessionHitRate == nil || *r.SessionHitRate <= 0 {
+			t.Errorf("report %s: session rate = %v, want > 0", r.APIFormat, r.SessionHitRate)
 		}
 		if len(r.Turns) != 3 {
 			t.Errorf("report %s: %d turns, want 3", r.APIFormat, len(r.Turns))

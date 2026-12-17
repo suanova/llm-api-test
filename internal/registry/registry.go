@@ -96,7 +96,6 @@ type BenchmarkCase interface {
 // CacheTurn is the observation from one session turn.
 type CacheTurn struct {
 	Turn          int
-	PromptTokens  int  // total prompt tokens this request
 	InputTokens   int  // raw provider input tokens (prompt_tokens / input_tokens)
 	Cached        int  // tokens served from cache (read)
 	CacheWrite    int  // tokens written to cache; 0 for chat (automatic cache)

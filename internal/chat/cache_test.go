@@ -54,11 +54,11 @@ func TestCacheSession(t *testing.T) {
 	if len(turns) != 3 {
 		t.Fatalf("got %d turns, want 3", len(turns))
 	}
-	if turns[0].Cached != 0 || turns[0].CacheWrite != 0 || turns[0].PromptTokens != 5000 {
-		t.Errorf("turn 1 = %+v, want cached=0 written=0 prompt=5000", turns[0])
+	if turns[0].Cached != 0 || turns[0].CacheWrite != 0 || turns[0].InputTokens != 5000 {
+		t.Errorf("turn 1 = %+v, want cached=0 written=0 input=5000", turns[0])
 	}
-	if turns[1].Cached != 4970 || turns[1].CacheWrite != 0 || turns[1].PromptTokens != 5030 {
-		t.Errorf("turn 2 = %+v, want cached=4970 written=0 prompt=5030", turns[1])
+	if turns[1].Cached != 4970 || turns[1].CacheWrite != 0 || turns[1].InputTokens != 5030 {
+		t.Errorf("turn 2 = %+v, want cached=4970 written=0 input=5030", turns[1])
 	}
 	for i, tr := range turns {
 		if tr.Err != nil {

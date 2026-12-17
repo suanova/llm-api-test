@@ -55,7 +55,6 @@ func (c *CacheCase) RunSession(ctx context.Context, model string, turns int, pro
 			// Anthropic reports input_tokens as the uncached remainder; the
 			// total prompt is input + cache read + cache creation.
 			turn.InputTokens = res.Usage.InputTokens
-			turn.PromptTokens = res.Usage.InputTokens + res.Usage.CacheReadInputTokens + res.Usage.CacheCreationInputTokens
 			turn.Cached = res.Usage.CacheReadInputTokens
 			turn.CacheWrite = res.Usage.CacheCreationInputTokens
 		}

@@ -49,7 +49,6 @@ func (c *CacheCase) RunSession(ctx context.Context, model string, turns int, pro
 		turn.Total = time.Since(start)
 		if res.Usage != nil {
 			turn.InputTokens = res.Usage.InputTokens
-			turn.PromptTokens = res.Usage.InputTokens
 			if res.Usage.InputTokensDetails != nil {
 				turn.Cached = res.Usage.InputTokensDetails.CachedTokens
 			}

@@ -88,11 +88,11 @@ func TestCacheSession(t *testing.T) {
 	if len(turns) != 3 {
 		t.Fatalf("got %d turns, want 3", len(turns))
 	}
-	if turns[0].Cached != 0 || turns[0].CacheWrite != 5000 || turns[0].PromptTokens != 5000 {
-		t.Errorf("turn 1 = %+v, want cached=0 written=5000 prompt=5000", turns[0])
+	if turns[0].Cached != 0 || turns[0].CacheWrite != 5000 || turns[0].InputTokens != 0 {
+		t.Errorf("turn 1 = %+v, want cached=0 written=5000 input=0", turns[0])
 	}
-	if turns[1].Cached != 4970 || turns[1].CacheWrite != 0 || turns[1].PromptTokens != 5030 {
-		t.Errorf("turn 2 = %+v, want cached=4970 written=0 prompt=5030", turns[1])
+	if turns[1].Cached != 4970 || turns[1].CacheWrite != 0 || turns[1].InputTokens != 60 {
+		t.Errorf("turn 2 = %+v, want cached=4970 written=0 input=60", turns[1])
 	}
 	for i, tr := range turns {
 		if tr.Err != nil {
@@ -104,10 +104,10 @@ func TestCacheSession(t *testing.T) {
 	}
 }
 
-// TestCacheSessionReportsTotalPrompt pins the Anthropic usage translation:
-// input_tokens is only the uncached remainder, so PromptTokens must include
-// cache reads and writes.
-func TestCacheSessionReportsTotalPrompt(t *testing.T) {
+// TestCacheSessionReportsRawUsage pins the raw Anthropic usage fields:
+// input_tokens is the uncached remainder and cache reads/writes are reported
+// separately; derived totals happen in the runner under the contract.
+func TestCacheSessionReportsRawUsage(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		io.WriteString(w, cacheUsage(1000, 50, 100))
@@ -119,8 +119,8 @@ func TestCacheSessionReportsTotalPrompt(t *testing.T) {
 	if len(turns) != 1 {
 		t.Fatalf("got %d turns, want 1", len(turns))
 	}
-	if turns[0].PromptTokens != 1150 || turns[0].Cached != 1000 || turns[0].CacheWrite != 50 {
-		t.Errorf("turn = %+v, want prompt=1150 cached=1000 written=50", turns[0])
+	if turns[0].InputTokens != 100 || turns[0].Cached != 1000 || turns[0].CacheWrite != 50 {
+		t.Errorf("turn = %+v, want input=100 cached=1000 written=50", turns[0])
 	}
 }
 

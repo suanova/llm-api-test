@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -13,26 +14,54 @@ import (
 
 // CacheReport is the aggregated outcome of one cache session.
 type CacheReport struct {
-	CaseID string
-	Turns  []registry.CacheTurn
+	CaseID             string
+	TotalInputContract registry.TotalInputContract
+	Turns              []registry.CacheTurn
 
-	SessionHitRate  float64 // ΣCached / ΣPrompt over all turns
-	WarmHitRate     float64 // turns 2..N only
-	RequestLevelHit float64 // warm turns with Cached > 0 / warm turns executed
-	CachedTokens    int64
-	PromptTokens    int64
-	WarmTurns       int
-	WarmHits        int // warm turns where the request observed a cache hit
-	ColdTotal       time.Duration
-	WarmTotalP50    time.Duration
-	FailedTurns     int
-	Verdict         string // cache observed | no cache observed | inconclusive
+	HitObserved    int
+	HitMissing     int
+	WarmObserved   int
+	ColdTurnHit    bool
+	TokenPairs     int
+	WarmTokenPairs int
+
+	SessionHitRate    *float64
+	WarmHitRate       *float64
+	RequestLevelHit   float64
+	CachedTokensTotal int64
+	PairCachedTokens  int64 // Σ Cached over valid pairs (token-rate numerator)
+	InputTokensTotal  int64
+	PromptTokensTotal int64
+	WarmTurns         int
+	WarmHits          int
+	ColdTotal         time.Duration
+	WarmTotalP50      time.Duration
+	FailedTurns       int
+	Verdict           string // cache observed | no cache observed | inconclusive
 }
 
-// RunCache runs one cache session and aggregates the per-turn observations.
-// When progress is non-nil, a live status line (see cacheProgressLine) is
-// written to it and cleared when done.
-func RunCache(ctx context.Context, cc registry.CacheCase, model string, turns int, progress io.Writer) CacheReport {
+// cacheTurnTotal derives the turn's total prompt tokens under contract.
+func cacheTurnTotal(t registry.CacheTurn, contract registry.TotalInputContract) (int, bool) {
+	if !t.InputObserved {
+		return 0, false
+	}
+	switch contract {
+	case registry.ContractInclusive:
+		return t.InputTokens, true
+	case registry.ContractExclusive:
+		if !t.HitObserved {
+			return 0, false
+		}
+		return t.InputTokens + t.Cached + t.CacheWrite, true
+	default:
+		return 0, false
+	}
+}
+
+// RunCache runs one cache session and aggregates the per-turn observations
+// under the protocol's total-input contract. When progress is non-nil, a live
+// status line (see cacheProgressLine) is written to it and cleared when done.
+func RunCache(ctx context.Context, cc registry.CacheCase, model string, turns int, contract registry.TotalInputContract, progress io.Writer) CacheReport {
 	var done atomic.Int32
 	start := time.Now()
 	doneCh := make(chan struct{})
@@ -55,41 +84,66 @@ func RunCache(ctx context.Context, cc registry.CacheCase, model string, turns in
 	if progress != nil {
 		fmt.Fprint(progress, "\r\033[K") // clear the live status line
 	}
-	r := CacheReport{CaseID: cc.ID(), Turns: obs}
+	r := CacheReport{CaseID: cc.ID(), TotalInputContract: contract, Turns: obs}
 	var warmTotals []time.Duration
-	var allCached, allPrompt, warmCached, warmPrompt int64
+	var pairCached, pairTotal, warmPairCached, warmPairTotal int64
 	for _, t := range obs {
 		if t.Err != nil {
 			r.FailedTurns++
 			continue
 		}
-		allCached += int64(t.Cached)
-		allPrompt += int64(t.PromptTokens)
+		if t.HitObserved {
+			r.HitObserved++
+			r.CachedTokensTotal += int64(t.Cached)
+		} else {
+			r.HitMissing++
+		}
+		if t.InputObserved {
+			r.InputTokensTotal += int64(t.InputTokens)
+		}
+		total, known := cacheTurnTotal(t, contract)
+		validPair := known && t.HitObserved && t.InputObserved
+		if validPair {
+			r.TokenPairs++
+			pairCached += int64(t.Cached)
+			pairTotal += int64(total)
+			r.PairCachedTokens += int64(t.Cached)
+			r.PromptTokensTotal += int64(total)
+		}
 		if t.Turn == 1 {
 			r.ColdTotal = t.Total
+			r.ColdTurnHit = t.Cached > 0
 			continue
 		}
-		warmCached += int64(t.Cached)
-		warmPrompt += int64(t.PromptTokens)
-		warmTotals = append(warmTotals, t.Total)
 		r.WarmTurns++
-		if t.Cached > 0 {
-			r.WarmHits++
+		warmTotals = append(warmTotals, t.Total)
+		if t.HitObserved {
+			r.WarmObserved++
+			if t.Cached > 0 {
+				r.WarmHits++
+			}
+		}
+		if validPair {
+			r.WarmTokenPairs++
+			warmPairCached += int64(t.Cached)
+			warmPairTotal += int64(total)
 		}
 	}
-	r.CachedTokens = allCached
-	r.PromptTokens = allPrompt
-	if allPrompt > 0 {
-		r.SessionHitRate = float64(allCached) / float64(allPrompt)
-	}
-	if warmPrompt > 0 {
-		r.WarmHitRate = float64(warmCached) / float64(warmPrompt)
-	}
 	if r.WarmTurns > 0 {
-		r.RequestLevelHit = float64(r.WarmHits) / float64(r.WarmTurns)
 		r.WarmTotalP50 = durationSummary(warmTotals).P50
 	}
-	r.Verdict = cacheVerdict(r, r.WarmHits)
+	if r.WarmObserved > 0 {
+		r.RequestLevelHit = float64(r.WarmHits) / float64(r.WarmObserved)
+	}
+	if r.TokenPairs > 0 && pairTotal > 0 {
+		rate := float64(pairCached) / float64(pairTotal)
+		r.SessionHitRate = &rate
+	}
+	if r.WarmTokenPairs > 0 && warmPairTotal > 0 {
+		rate := float64(warmPairCached) / float64(warmPairTotal)
+		r.WarmHitRate = &rate
+	}
+	r.Verdict = cacheVerdict(r)
 	return r
 }
 
@@ -100,9 +154,12 @@ func cacheProgressLine(elapsed time.Duration, done, total int) string {
 }
 
 // cacheVerdict classifies the session outcome (design.md "Verdicts").
-func cacheVerdict(r CacheReport, warmHits int) string {
-	if warmHits > 0 {
+func cacheVerdict(r CacheReport) string {
+	if r.WarmHits > 0 {
 		return "cache observed"
+	}
+	if r.WarmObserved == 0 {
+		return "inconclusive"
 	}
 	if r.FailedTurns == 0 {
 		return "no cache observed"
@@ -114,24 +171,72 @@ func cacheVerdict(r CacheReport, warmHits int) string {
 func FormatCacheReport(r CacheReport) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "  %s  (%d turns, non-streamed)\n", r.CaseID, len(r.Turns))
-	b.WriteString("    Turn  prompt  cached  written  miss  read%   total\n")
-	for _, t := range r.Turns {
-		if t.Err != nil {
-			fmt.Fprintf(&b, "    %d    error: %v\n", t.Turn, t.Err)
-			continue
+	fmt.Fprintf(&b, "    Total input contract: %s\n", r.TotalInputContract)
+	if r.TotalInputContract == registry.ContractUnconfirmed {
+		b.WriteString("    Turn  input  cached  written  total\n")
+		for _, t := range r.Turns {
+			if t.Err != nil {
+				fmt.Fprintf(&b, "    %d    error: %v\n", t.Turn, t.Err)
+				continue
+			}
+			input := "-"
+			if t.InputObserved {
+				input = strconv.Itoa(t.InputTokens)
+			}
+			cached, written := "-", "-"
+			if t.HitObserved {
+				cached, written = strconv.Itoa(t.Cached), strconv.Itoa(t.CacheWrite)
+			}
+			fmt.Fprintf(&b, "    %-4d %-6s %-7s %-8s %8s\n",
+				t.Turn, input, cached, written, t.Total.Round(time.Millisecond))
 		}
-		miss := t.PromptTokens - t.Cached - t.CacheWrite
-		readPct := 0.0
-		if t.PromptTokens > 0 {
-			readPct = 100 * float64(t.Cached) / float64(t.PromptTokens)
+	} else {
+		b.WriteString("    Turn  prompt  cached  written  miss  read%   total\n")
+		for _, t := range r.Turns {
+			if t.Err != nil {
+				fmt.Fprintf(&b, "    %d    error: %v\n", t.Turn, t.Err)
+				continue
+			}
+			total, known := cacheTurnTotal(t, r.TotalInputContract)
+			prompt := "-"
+			if known {
+				prompt = strconv.Itoa(total)
+			}
+			cached, written := "-", "-"
+			if t.HitObserved {
+				cached, written = strconv.Itoa(t.Cached), strconv.Itoa(t.CacheWrite)
+			}
+			miss, readPct := "-", "-"
+			if known && t.HitObserved && t.InputObserved {
+				miss = strconv.Itoa(total - t.Cached - t.CacheWrite)
+				if total > 0 {
+					readPct = fmt.Sprintf("%.1f%%", 100*float64(t.Cached)/float64(total))
+				}
+			}
+			fmt.Fprintf(&b, "    %-4d %-7s %-7s %-8s %-5s %6s %8s\n",
+				t.Turn, prompt, cached, written, miss, readPct, t.Total.Round(time.Millisecond))
 		}
-		fmt.Fprintf(&b, "    %-4d %-7d %-7d %-8d %-5d %6.1f%% %8s\n",
-			t.Turn, t.PromptTokens, t.Cached, t.CacheWrite, miss, readPct, t.Total.Round(time.Millisecond))
 	}
-	fmt.Fprintf(&b, "    Session hit rate: %.1f%% (cached %d / prompt %d)\n",
-		100*r.SessionHitRate, r.CachedTokens, r.PromptTokens)
-	fmt.Fprintf(&b, "    Warm turns: %.1f%% token-weighted, %d/%d request-level\n",
-		100*r.WarmHitRate, r.WarmHits, r.WarmTurns)
+	if r.SessionHitRate != nil {
+		fmt.Fprintf(&b, "    Session hit rate: %.1f%% (cached %d / prompt %d)\n",
+			100**r.SessionHitRate, r.PairCachedTokens, r.PromptTokensTotal)
+	} else if r.TotalInputContract == registry.ContractUnconfirmed {
+		b.WriteString("    Token coverage: n/a (messages total_input unconfirmed; pass --messages-total-input exclusive|inclusive)\n")
+	} else {
+		b.WriteString("    Token coverage: n/a (no turns with hit + input fields observed)\n")
+	}
+	if r.WarmHitRate != nil {
+		fmt.Fprintf(&b, "    Warm turns: %.1f%% token-weighted, %d/%d request-level\n",
+			100**r.WarmHitRate, r.WarmHits, r.WarmObserved)
+	} else {
+		fmt.Fprintf(&b, "    Warm turns: %d/%d request-level (hit fields observed)\n", r.WarmHits, r.WarmObserved)
+	}
+	fmt.Fprintf(&b, "    Hit fields: observed %d, missing %d\n", r.HitObserved, r.HitMissing)
+	if r.ColdTurnHit {
+		b.WriteString("    Cold turn hit: yes (prefix may already be cached from a prior run)\n")
+	} else {
+		b.WriteString("    Cold turn hit: no\n")
+	}
 	if r.ColdTotal > 0 {
 		fmt.Fprintf(&b, "    Cold %s vs warm p50 %s\n",
 			r.ColdTotal.Round(time.Millisecond), r.WarmTotalP50.Round(time.Millisecond))
