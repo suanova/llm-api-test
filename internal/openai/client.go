@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"llm-api-test/internal/httpx"
+	"llm-api-test/internal/registry"
 )
 
 // Client posts to OpenAI-compatible endpoints.
@@ -41,12 +42,25 @@ func New(baseURL, apiKey string, debug io.Writer) *Client {
 // response. The caller owns reading and closing the body (streaming reads it
 // incrementally). The request is dumped to Debug when set.
 func (c *Client) Do(ctx context.Context, path string, body []byte) (*http.Response, error) {
+	return c.DoAuth(ctx, path, body, registry.AuthDefault)
+}
+
+// DoAuth is Do with an explicit credential mode: AuthDefault uses the
+// configured API key, AuthInvalid sends a wrong key, AuthMissing omits the
+// Authorization header.
+func (c *Client) DoAuth(ctx context.Context, path string, body []byte, auth registry.AuthMode) (*http.Response, error) {
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+path, bytes.NewReader(body))
 	if err != nil {
 		return nil, err
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
-	httpReq.Header.Set("Authorization", "Bearer "+c.APIKey)
+	switch auth {
+	case registry.AuthDefault:
+		httpReq.Header.Set("Authorization", "Bearer "+c.APIKey)
+	case registry.AuthInvalid:
+		httpReq.Header.Set("Authorization", "Bearer "+registry.InvalidCredential)
+	case registry.AuthMissing:
+	}
 
 	if c.Debug != nil {
 		httpx.DumpRequest(c.Debug, httpReq, body)
@@ -66,7 +80,13 @@ func (c *Client) PostJSON(ctx context.Context, path string, body any) (int, []by
 	if err != nil {
 		return 0, nil, fmt.Errorf("encode request: %w", err)
 	}
-	resp, err := c.Do(ctx, path, raw)
+	return c.PostJSONRaw(ctx, path, raw, registry.AuthDefault)
+}
+
+// PostJSONRaw is PostJSON with an already-encoded body and an explicit
+// credential mode.
+func (c *Client) PostJSONRaw(ctx context.Context, path string, raw []byte, auth registry.AuthMode) (int, []byte, error) {
+	resp, err := c.DoAuth(ctx, path, raw, auth)
 	if err != nil {
 		return 0, nil, err
 	}
