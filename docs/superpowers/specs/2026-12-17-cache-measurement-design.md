@@ -453,8 +453,10 @@ type CacheTurn struct {
   - valid token pairs: non-failed turns with `HitObserved && InputObserved`;
     `TokenPairs` / `WarmTokenPairs` count them; per-turn derived prompt total
     exists only when the contract is known **and** `InputObserved` (chat/
-    responses inclusive; messages exclusive/inclusive); per-turn miss exists
-    only when the contract is known, `InputObserved` and `HitObserved`;
+    responses inclusive; messages inclusive; messages exclusive also requires
+    `HitObserved` because cached/write are part of the total); per-turn miss
+    exists only when the contract is known, `InputObserved` and
+    `HitObserved`;
   - `SessionHitRate` / `WarmHitRate` are computed only over valid pairs (all
     pairs / warm pairs) with a known contract as `Σ Cached / Σ derived total`;
     they are nil/omitted when the contract is unconfirmed or the respective
