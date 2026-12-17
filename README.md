@@ -11,7 +11,7 @@ fields, echoed in the `-o report.json` output.
 
 | Test | Default load | Prompt | Gen cap | Est. tokens per run |
 |---|---|---|---|---|
-| `compatibility` | 17 cases × 1 request = 17 requests per model (5 chat / 7 responses / 5 messages); a format's remaining cases are skipped once its `basic` case fails | tiny prompts (`"Reply with exactly the word: pong"`, `"Say: hello"`, `"What is the weather in Shanghai?"`) | none for chat/responses (the provider's default); 1024 for messages, 4096 for `messages:thinking` (1024 of it a thinking budget) | ~1-2k total: most cases are a few dozen tokens, `responses:reasoning` (effort `high`, uncapped) and `messages:thinking` dominate. Seconds to ~a minute; the whole run is capped at 10 minutes |
+| `compatibility` | 35 cases per model (11 chat / 13 responses / 11 messages); the 3 tool cases send a second closure request, so 38 requests per model; a format's remaining cases are skipped (`NOT_RUN`) once its `basic` case is not `PASS` | tiny prompts (`"Reply with exactly the word: pong"`, `"Say: hello"`, `"What is the weather in Shanghai?"`, tool-closure prompt) | none for chat/responses (the provider's default); 1024 for messages, 4096 for `messages:thinking` (1024 of it a thinking budget) | ~1-2k total: most cases are a few dozen tokens, `responses:reasoning` (effort `high`, uncapped) and `messages:thinking` dominate. Seconds to ~a minute; the whole run is capped at 10 minutes |
 | `latency` | 10 iters × 5 concurrency = 50 requests | `"Reply with exactly the word: pong"` | 4096 (unused: the model just replies "pong") | ~1k total; finishes in seconds |
 | `throughput` | 3 iters × 3 concurrency = 9 requests | ~3000-word article task (short instruction, long generation) | 4096 \* | ~40-60k output; ~3-5 min |
 | `cache` | 1 session, 8 turns, history grows each turn | ~2k-token system prompt + 170-line knowledge base + 6 tool schemas, then one question per turn | 300 per turn | ~50k input per session (~90% served from cache on warm turns, billed at the provider's cache-read rate), ~2.4k output max |
@@ -123,6 +123,16 @@ Common flags (all subcommands):
 
 Each API format has a set of compatibility cases with stable IDs (`<format>:<name>`). All requests are streamed by default (`--no-stream` disables streaming); "accepted" means the endpoint returns 2xx and a usable response.
 
+Case results are four-state: `PASS`, `FAIL`, `INCONCLUSIVE` (no capability
+verdict — no HTTP response, or a read error / timeout before completion),
+`NOT_RUN` (gated behind a non-`PASS` `basic` case). Each case also declares an
+intent: `positive`, `negative`, or `probe`. Negative cases pass when the
+request is rejected with a 4xx (except 408/429) and a top-level `error` object.
+The exit code is 0 only when every case is `PASS`. The `-o report.json` carries
+per-case `intent`, `verdict`, `support` and an `evidence` array with each
+exchange's request, HTTP status, finish/terminal marker, raw usage and
+`usage_issues`, error object, timing and raw response.
+
 #### Chat Completions (`--api-format chat`, `POST /v1/chat/completions`)
 
 | Case | Feature under test | Assertion |
@@ -131,7 +141,13 @@ Each API format has a set of compatibility cases with stable IDs (`<format>:<nam
 | `chat:system-message` | system message | accepted and followed |
 | `chat:response_format` | `response_format` (`json_object`) | accepted and content is JSON |
 | `chat:seed` | `seed` param | accepted (2xx + output) |
-| `chat:tool-call` | custom function tools | emits `tool_calls` with parseable arguments |
+| `chat:tool-call` | custom function tools, full round trip | calls `get_weather` with `location: "Shanghai"`, returns the receipt with the real call ID, final answer is `RCPT_91` |
+| `chat:stream-usage` | completion marker + usage | `[DONE]`/`finish_reason` observed; usage fields present and consistent |
+| `chat:auth-invalid` | invalid API key | rejected (4xx + error object) |
+| `chat:auth-missing` | missing auth header | rejected (4xx + error object) |
+| `chat:missing-model` | missing `model` | rejected (4xx + error object) |
+| `chat:missing-required` | missing `messages` | rejected (4xx + error object) |
+| `chat:invalid-param` | negative `max_completion_tokens` | rejected (4xx + error object) |
 
 #### Responses API (`--api-format responses`, `POST /responses`)
 
@@ -143,7 +159,13 @@ Each API format has a set of compatibility cases with stable IDs (`<format>:<nam
 | `responses:text.format` | `text.format` (`json_schema`) | accepted and output is schema-conformant JSON |
 | `responses:text.verbosity` | `text.verbosity` param | accepted (2xx + output) |
 | `responses:prompt_cache_key` | `prompt_cache_key` param | accepted |
-| `responses:tool-call` | custom function tools | emits `function_call` output item with parseable args |
+| `responses:tool-call` | custom function tools, full round trip | calls `get_weather` with `location: "Shanghai"`, returns `function_call_output` with the real `call_id`, final answer is `RCPT_91` |
+| `responses:stream-usage` | completion marker + usage | `response.completed` observed; `input_tokens`/`output_tokens` present |
+| `responses:auth-invalid` | invalid API key | rejected (4xx + error object) |
+| `responses:auth-missing` | missing auth header | rejected (4xx + error object) |
+| `responses:missing-model` | missing `model` | rejected (4xx + error object) |
+| `responses:missing-required` | missing `input` | rejected (4xx + error object) |
+| `responses:invalid-param` | negative `max_output_tokens` | rejected (4xx + error object) |
 
 #### Anthropic Messages API (`--api-format messages`, `POST /v1/messages`)
 
@@ -153,7 +175,13 @@ Each API format has a set of compatibility cases with stable IDs (`<format>:<nam
 | `messages:system` | top-level `system` param | accepted and followed |
 | `messages:thinking` | `thinking` (extended thinking) | accepted (2xx + output) |
 | `messages:cache_control` | `cache_control` on system blocks | accepted |
-| `messages:tool-use` | custom function tools | emits `tool_use` content block with parseable input |
+| `messages:tool-use` | custom function tools, full round trip | calls `get_weather` with `location: "Shanghai"`, returns `tool_result` with the real `tool_use` ID, final answer is `RCPT_91` |
+| `messages:stream-usage` | completion marker + usage | `message_stop` observed; `input_tokens`/`output_tokens` present (merged across `message_start`/`message_delta`) |
+| `messages:auth-invalid` | invalid API key | rejected (4xx + error object) |
+| `messages:auth-missing` | missing API key | rejected (4xx + error object) |
+| `messages:missing-model` | missing `model` | rejected (4xx + error object) |
+| `messages:missing-required` | missing `messages` | rejected (4xx + error object) |
+| `messages:invalid-param` | negative `max_tokens` | rejected (4xx + error object) |
 
 Tool cases use a custom `function` tool (`get_weather`) rather than built-in tools, so they work against any compatible endpoint.
 
@@ -186,7 +214,9 @@ OpenAI Chat Completions (POST /v1/chat/completions) Compatibility
   chat:system-message     PASS  system message followed
   chat:response_format    PASS  JSON response
   chat:seed               PASS  seed accepted
-  chat:tool-call          PASS  tool_calls returned
+  chat:tool-call          PASS  tool call arguments match; closure returned receipt
+  chat:stream-usage       PASS  completion marker finish_reason+DONE observed; usage consistent
+  chat:auth-invalid       PASS  rejected as expected (HTTP 401, error present)
 ```
 
 Failures print the reason instead of the pass detail:

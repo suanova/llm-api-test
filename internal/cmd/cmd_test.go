@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"llm-api-test/internal/chat"
 	"llm-api-test/internal/messages"
@@ -65,10 +66,13 @@ func sse(w http.ResponseWriter, payload string) {
 
 // allCaseIDs are the compatibility tests across all three formats.
 var allCaseIDs = []string{
-	"chat:basic", "chat:system-message", "chat:response_format", "chat:seed", "chat:tool-call",
+	"chat:basic", "chat:system-message", "chat:response_format", "chat:seed", "chat:tool-call", "chat:stream-usage",
+	"chat:auth-invalid", "chat:auth-missing", "chat:missing-model", "chat:missing-required", "chat:invalid-param",
 	"responses:basic", "responses:instructions", "responses:reasoning", "responses:text.format",
-	"responses:text.verbosity", "responses:prompt_cache_key", "responses:tool-call",
-	"messages:basic", "messages:system", "messages:thinking", "messages:cache_control", "messages:tool-use",
+	"responses:text.verbosity", "responses:prompt_cache_key", "responses:tool-call", "responses:stream-usage",
+	"responses:auth-invalid", "responses:auth-missing", "responses:missing-model", "responses:missing-required", "responses:invalid-param",
+	"messages:basic", "messages:system", "messages:thinking", "messages:cache_control", "messages:tool-use", "messages:stream-usage",
+	"messages:auth-invalid", "messages:auth-missing", "messages:missing-model", "messages:missing-required", "messages:invalid-param",
 }
 
 // apiMockHandler serves passable responses for all three formats, switching
@@ -266,6 +270,9 @@ func apiMockHandler(t *testing.T) http.HandlerFunc {
 	}
 
 	serve := func(w http.ResponseWriter, stream bool, p payload) {
+		// Keep every exchange above one millisecond so timing evidence is
+		// non-zero in the JSON report.
+		time.Sleep(time.Millisecond)
 		if stream {
 			w.Header().Set("Content-Type", "text/event-stream")
 			for _, ev := range p.events {
@@ -390,8 +397,53 @@ func TestCompatibilityFailure(t *testing.T) {
 	if !lineHas(out, "chat:basic", "FAIL") {
 		t.Errorf("output missing basic failure\noutput:\n%s", out)
 	}
+	if !lineHas(out, "chat:seed", "NOT_RUN") {
+		t.Errorf("output missing NOT_RUN for skipped case\noutput:\n%s", out)
+	}
 	if !strings.Contains(out, "skipped: basic failed") {
 		t.Errorf("output missing skip note\noutput:\n%s", out)
+	}
+}
+
+// A transport failure (no HTTP response) makes the basic case INCONCLUSIVE
+// and gates the rest to NOT_RUN; the run still exits 1.
+func TestCompatibilityTransportFailureInconclusive(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	url := server.URL
+	server.Close()
+	cfg := writeConfig(t, t.TempDir(), url)
+	outPath := filepath.Join(t.TempDir(), "report.json")
+
+	code, out := runRoot(t, "--config", cfg, "-o", outPath, "compatibility")
+	if code != 1 {
+		t.Fatalf("exit code = %d, want 1\noutput:\n%s", code, out)
+	}
+	if !lineHas(out, "chat:basic", "INCONCLUSIVE") {
+		t.Errorf("output missing INCONCLUSIVE basic\noutput:\n%s", out)
+	}
+	if !lineHas(out, "chat:seed", "NOT_RUN") {
+		t.Errorf("output missing NOT_RUN skipped case\noutput:\n%s", out)
+	}
+	data, err := os.ReadFile(outPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reports []runner.CompatJSONReport
+	if err := json.Unmarshal(data, &reports); err != nil {
+		t.Fatalf("parse report: %v", err)
+	}
+	for _, r := range reports {
+		if r.Support {
+			t.Errorf("report %s support = true, want false", r.APIFormat)
+		}
+		if len(r.Cases) == 0 || r.Cases[0].Verdict != "INCONCLUSIVE" {
+			t.Errorf("report %s first case = %+v, want INCONCLUSIVE basic", r.APIFormat, r.Cases)
+		}
+		for _, c := range r.Cases[1:] {
+			if c.Verdict != "NOT_RUN" || c.Detail != "skipped: basic failed" {
+				t.Errorf("report %s case %s = %+v, want NOT_RUN skipped", r.APIFormat, c.ID, c)
+			}
+		}
 	}
 }
 
@@ -550,16 +602,53 @@ func TestCompatOutJSON(t *testing.T) {
 		if r.Model != "m1" || r.BaseURL == "" {
 			t.Errorf("report metadata missing: %+v", r)
 		}
+		hasEvidence := false
 		for _, c := range r.Cases {
 			if !c.Support {
 				t.Errorf("case %s not passing: %+v", c.ID, c)
 			}
+			if c.Verdict != "PASS" {
+				t.Errorf("case %s verdict = %q, want PASS", c.ID, c.Verdict)
+			}
+			if c.Intent != "positive" && c.Intent != "negative" && c.Intent != "probe" {
+				t.Errorf("case %s intent = %q, want a known intent", c.ID, c.Intent)
+			}
+			if c.Support != (c.Verdict == "PASS") {
+				t.Errorf("case %s support = %v but verdict = %q", c.ID, c.Support, c.Verdict)
+			}
+			if isNegativeID(c.ID) && c.Intent != "negative" {
+				t.Errorf("negative case %s intent = %q, want negative", c.ID, c.Intent)
+			}
+			for _, ex := range c.Evidence {
+				if ex.HTTPStatus != 0 && ex.TimingMS.TotalMS > 0 && len(ex.Request) > 0 {
+					hasEvidence = true
+				}
+			}
+			switch c.ID {
+			case "chat:tool-call", "responses:tool-call", "messages:tool-use":
+				if len(c.Evidence) != 2 {
+					t.Errorf("tool case %s evidence = %d, want 2 exchanges", c.ID, len(c.Evidence))
+				}
+			}
+		}
+		if !hasEvidence {
+			t.Errorf("report %s has no populated exchange evidence", r.APIFormat)
 		}
 	}
 	// Failure detail is omitted on pass.
 	if reports[0].Cases[0].Detail != "" {
 		t.Errorf("passing case has detail %q, want omitted", reports[0].Cases[0].Detail)
 	}
+}
+
+// isNegativeID reports whether a case ID is one of the negative contracts.
+func isNegativeID(id string) bool {
+	for _, suffix := range []string{":auth-invalid", ":auth-missing", ":missing-model", ":missing-required", ":invalid-param"} {
+		if strings.HasSuffix(id, suffix) {
+			return true
+		}
+	}
+	return false
 }
 
 func TestLatencyOutJSON(t *testing.T) {

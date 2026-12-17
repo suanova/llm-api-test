@@ -6,8 +6,8 @@ current implementation.
 
 ## Exit codes
 
-- `0` — all tests passed
-- `1` — at least one test failed
+- `0` — every compatibility case is `PASS` (all tests passed)
+- `1` — at least one case is not `PASS` (`FAIL`, `INCONCLUSIVE`, or `NOT_RUN`)
 - `2` — config or argument error
 
 ## Common flags (all subcommands)
@@ -47,9 +47,9 @@ Notes:
 Each compatibility test has a stable ID: `<format>:<name>`, e.g. `chat:seed`,
 `responses:text.format`, `messages:cache_control`.
 
-- chat:      `basic`, `system-message`, `response_format`, `seed`, `tool-call`
-- responses: `basic`, `instructions`, `reasoning`, `text.format`, `text.verbosity`, `prompt_cache_key`, `tool-call`
-- messages:  `basic`, `system`, `thinking`, `cache_control`, `tool-use`
+- chat (11):      `basic`, `system-message`, `response_format`, `seed`, `tool-call`, `stream-usage`, `auth-invalid`, `auth-missing`, `missing-model`, `missing-required`, `invalid-param`
+- responses (13): `basic`, `instructions`, `reasoning`, `text.format`, `text.verbosity`, `prompt_cache_key`, `tool-call`, `stream-usage`, `auth-invalid`, `auth-missing`, `missing-model`, `missing-required`, `invalid-param`
+- messages (11):  `basic`, `system`, `thinking`, `cache_control`, `tool-use`, `stream-usage`, `auth-invalid`, `auth-missing`, `missing-model`, `missing-required`, `invalid-param`
 
 `compatibility [tests...]` selection rules:
 
@@ -71,18 +71,47 @@ Flags:
 
 By default all formats are tested; `--api-format chat` limits to one format.
 
-Per format, tests run in order: basic → body fields → tool call. If the basic
-test fails, the format is marked unsupported and the remaining tests are
-skipped (reported as `support: false`, detail `skipped: basic failed`).
+Per format, tests run in order: basic → body fields → tool closure →
+stream-usage → negative cases. If the basic test is not `PASS`, the remaining
+tests are reported as `NOT_RUN` with detail `skipped: basic failed`.
+
+Case results are four-state and carry an intent:
+
+- Verdicts: `PASS`, `FAIL`, `INCONCLUSIVE` (no capability verdict: no HTTP
+  response, or a read error / timeout before the response completed),
+  `NOT_RUN` (gated behind a non-`PASS` basic case).
+- Intents: `positive`, `negative`, `probe` (no probe cases yet).
+- Negative cases pass when the endpoint rejects the request with a 4xx
+  (except 408/429) containing a top-level `error` member; 2xx/3xx/5xx or a
+  4xx without an error object fail; 408/429 and transport errors are
+  `INCONCLUSIVE`.
+- Tool cases run a closure round trip: call `get_weather` with
+  `location: "Shanghai"`, assert the call ID and parsed arguments, send the
+  receipt `RCPT_91` back keyed by the real call ID (replaying the assistant
+  turn natively, including reasoning/thinking history), and assert the final
+  answer is `RCPT_91`.
+- `stream-usage` asserts the protocol completion marker (`[DONE]`/
+  `finish_reason` for chat, `response.completed` for responses,
+  `message_stop` for messages) and usage field presence/consistency
+  (chat: `prompt_tokens + completion_tokens == total_tokens`).
+- Each case records its exchanges as machine-readable evidence: request body,
+  HTTP status, finish/terminal marker, raw usage and usage issues, error
+  object, timing and raw response.
+- Exit code is 0 only when every case is `PASS`; the JSON report's `support`
+  uses the same rule.
 
 ### chat (POST /v1/chat/completions)
 
 1. `chat:basic` — returns an assistant message
-2. Body fields (only a few for now):
+2. Body fields:
    - `system-message` — accepts and follows a system message
    - `response_format` — accepts `response_format` (json_object) and returns JSON
    - `seed` (De Facto Standard) — accepts `seed`
-3. `chat:tool-call` — supports custom function tools (tool_calls output)
+3. `chat:tool-call` — supports custom function tools (tool_calls output and closure)
+4. `chat:stream-usage` — completion marker and usage consistency
+5. Negative cases (intent `negative`): `auth-invalid`, `auth-missing`,
+   `missing-model`, `missing-required` (no `messages`), `invalid-param`
+   (`max_completion_tokens: -1`)
 
 ### responses (POST /responses)
 
@@ -93,7 +122,10 @@ skipped (reported as `support: false`, detail `skipped: basic failed`).
    - `text.format` — accepts `text.format` (json_schema) and returns schema-conformant JSON
    - `text.verbosity` — accepts `text.verbosity`
    - `prompt_cache_key` — accepts `prompt_cache_key`
-3. `responses:tool-call` — supports custom function tools (function_call output)
+3. `responses:tool-call` — supports custom function tools (function_call output and closure)
+4. `responses:stream-usage` — completion marker and usage consistency
+5. Negative cases: `auth-invalid`, `auth-missing`, `missing-model`,
+   `missing-required` (no `input`), `invalid-param` (`max_output_tokens: -1`)
 
 ### messages (POST /v1/messages)
 
@@ -102,7 +134,10 @@ skipped (reported as `support: false`, detail `skipped: basic failed`).
    - `system` — accepts and follows a system prompt
    - `thinking` — accepts `thinking` (extended thinking)
    - `cache_control` — accepts `cache_control` on system blocks
-3. `messages:tool-use` — supports custom function tools (tool_use content block)
+3. `messages:tool-use` — supports custom function tools (tool_use content block and closure)
+4. `messages:stream-usage` — completion marker and usage consistency
+5. Negative cases: `auth-invalid`, `auth-missing`, `missing-model`,
+   `missing-required` (no `messages`), `invalid-param` (`max_tokens: -1`)
 
 ## latency / throughput
 
@@ -237,15 +272,18 @@ type CompatReport struct {
 	BaseURL   string       `json:"base_url"`
 	APIFormat string       `json:"api_format"` // chat | responses | messages
 	Stream    bool         `json:"stream"`
-	Support   bool         `json:"support"` // true iff all cases pass
+	Support   bool         `json:"support"` // true iff every case is PASS
 	Cases     []CompatCase `json:"cases"`
 }
 
 type CompatCase struct {
-	ID      string `json:"id"` // e.g. "chat:seed"
-	Name    string `json:"name"`
-	Support bool   `json:"support"`
-	Detail  string `json:"detail,omitempty"` // failure reason; "skipped: basic failed" when gated
+	ID       string              `json:"id"` // e.g. "chat:seed"
+	Name     string              `json:"name"`
+	Intent   string              `json:"intent"`  // positive | negative | probe
+	Verdict  string              `json:"verdict"` // PASS | FAIL | INCONCLUSIVE | NOT_RUN
+	Support  bool                `json:"support"` // verdict == PASS
+	Detail   string              `json:"detail,omitempty"` // failure reason; "skipped: basic failed" when gated
+	Evidence []registry.Exchange `json:"evidence,omitempty"` // per-exchange request/response/timing/usage
 }
 ```
 
@@ -258,8 +296,11 @@ type CompatCase struct {
     "stream": true,
     "support": false,
     "cases": [
-      {"id": "chat:basic", "name": "basic", "support": true},
-      {"id": "chat:seed", "name": "seed", "support": false, "detail": "400: unsupported field 'seed'"}
+      {"id": "chat:basic", "name": "basic", "intent": "positive", "verdict": "PASS", "support": true,
+       "evidence": [{"request": {...}, "http_status": 200, "finish": "stop", "terminal": "finish_reason+DONE",
+                     "usage": {...}, "timing_ms": {"ttfb_ms": 120, "ttft_ms": 140, "total_ms": 420}}]},
+      {"id": "chat:seed", "name": "seed", "intent": "positive", "verdict": "FAIL", "support": false,
+       "detail": "request failed: HTTP 400: ..."}
     ]
   }
 ]
@@ -407,15 +448,17 @@ internal/
 
 ```go
 type CompatResult struct {
-	Pass   bool
-	Detail string // failure reason; "skipped: basic failed" when gated
-	Raw    string // response body, shown with --verbose
+	Verdict   CompatVerdict // PASS | FAIL | INCONCLUSIVE | NOT_RUN
+	Detail    string        // failure reason; "skipped: basic failed" when gated
+	Raw       string        // response body, shown with --verbose
+	Exchanges []Exchange    // per-request evidence (request, status, finish, usage, timing)
 }
 
 type CompatCase interface {
-	ID() string   // e.g. "chat:seed"
-	Name() string // e.g. "seed"
+	ID() string       // e.g. "chat:seed"
+	Name() string     // e.g. "seed"
 	Desc() string
+	Intent() CompatIntent // positive | negative | probe
 	Run(ctx context.Context, model string) *CompatResult
 }
 
@@ -492,9 +535,10 @@ type Format struct {
 Per-format tests use `httptest` fake servers that verify the request body
 (fields, stream flag, auth headers) and return canned SSE/JSON responses —
 covering every case, HTTP error paths, non-conforming responses, and
-basic-gating. The `cmd` integration test drives all 17 cases end-to-end
+basic-gating. The `cmd` integration test drives all 35 cases end-to-end
 against a 3-format mock in streamed and `--no-stream` modes, and round-trips
-the `-o` JSON reports against the schema above.
+the `-o` JSON reports against the schema above (including intent, verdict and
+evidence).
 
 ## cache — cache hit-rate test (session-shaped)
 
