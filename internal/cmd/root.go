@@ -1,5 +1,5 @@
 // Package cmd wires the CLI: the root command with common flags and the
-// compatibility, latency, throughput, cache, soak, list, and version
+// compatibility, profile, latency, throughput, cache, soak, list, and version
 // subcommands.
 package cmd
 
@@ -41,7 +41,7 @@ func NewRoot() *cobra.Command {
 	root.PersistentFlags().BoolVarP(&verbose, "verbose", "v", false, "print raw response body on each case")
 	root.PersistentFlags().StringVarP(&outPath, "out", "o", "", "write the JSON report to this file; text report still goes to stdout")
 
-	root.AddCommand(newCompatibilityCmd(), newLatencyCmd(), newThroughputCmd(), newCacheCmd(), newSoakCmd(), newListCmd(), newVersionCmd())
+	root.AddCommand(newCompatibilityCmd(), newProfileCmd(), newLatencyCmd(), newThroughputCmd(), newCacheCmd(), newSoakCmd(), newListCmd(), newVersionCmd())
 	return root
 }
 
