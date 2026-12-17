@@ -336,6 +336,19 @@ errors.
   explicitly passed, use 20; when `--concurrency` was not explicitly passed,
   use 1 (serial). Explicitly passed values win. `--max-output-tokens`
   default stays 4096 (answers are small; the cap does not bind).
+- Scenario mode does not change `--reasoning-effort`: it stays at its
+  current default (provider default) unless the user passes a value. Pass
+  `--reasoning-effort none` to reproduce the reference package's
+  thinking-disabled configuration; with §6 it now applies to all three
+  formats. This keeps scenario payloads generic for models/providers that
+  reject the field.
+- Command timeout: the wave-mode context deadline is computed from the total
+  number of wave requests across every selected (format, model, scenario)
+  run — `formats × models × scenarios × iterations × concurrency × 120s`,
+  with the existing 10-minute floor (`scenarios` counts 1 for non-scenario
+  runs). This replaces the single-run formula, which truncated multi-format
+  and multi-scenario runs. Rate mode keeps its existing duration-based
+  timeout.
 - Per-run prompt source: a fresh counter per (format, model, scenario) run;
   request `k` gets index `n = k` for `Scenario.Prompt(n)` and a check closure
   binding the same `n` (`Scenario.Check(n, content)`). Concurrent requests
@@ -467,6 +480,13 @@ errors.
 15. **Reports for scenario runs** keep `case_id` `<format>:benchmark`,
     `mode` `latency`; `prompt` and `scenario` both carry the scenario name;
     JSON report order is format → model → scenario.
+16. **Thinking stays opt-in in scenario mode**: `--scenario` does not
+    auto-set `--reasoning-effort none`; docs/skill instruct passing it to
+    match the reference methodology. Avoids breaking providers/models that
+    reject `reasoning_effort`/`thinking` on every scenario request.
+17. **Wave-mode timeout scales with total requests** across formats ×
+    models × scenarios (120s/request, 10m floor); rate-mode timeout
+    unchanged.
 
 ## Open items left to the builder
 
