@@ -56,7 +56,7 @@ type BenchmarkReport struct {
 // so a salted run hands every request its own prompt. When progress is
 // non-nil, a live status line (see progressLine) is written to it and cleared
 // when done.
-func RunBenchmark(ctx context.Context, bc registry.BenchmarkCase, model string, promptOf func() string, iterations, concurrency int, progress io.Writer) BenchmarkReport {
+func RunBenchmark(ctx context.Context, bc registry.BenchmarkCase, model string, promptOf func() registry.BenchmarkPrompt, iterations, concurrency int, progress io.Writer) BenchmarkReport {
 	start := time.Now()
 	metrics := runWaves(ctx, bc, model, promptOf, iterations, concurrency, progress)
 	if progress != nil {
@@ -89,8 +89,25 @@ func progressLine(elapsed time.Duration, done, total int) string {
 		elapsed.Round(time.Second), done, total)
 }
 
+// runBenchmarkRequest invokes one benchmark request, records its start time,
+// and evaluates the prompt's answer check when present. Content is cleared
+// after evaluation so samples do not retain response text.
+func runBenchmarkRequest(ctx context.Context, bc registry.BenchmarkCase, model string, p registry.BenchmarkPrompt) *registry.Metrics {
+	start := time.Now()
+	m := bc.Run(ctx, model, p.Text)
+	if m.Started.IsZero() {
+		m.Started = start
+	}
+	if p.Check != nil {
+		m.Asserted = true
+		m.AssertOK = m.Err == nil && p.Check(m.Content)
+	}
+	m.Content = ""
+	return m
+}
+
 // runWaves runs `iterations` waves of `concurrency` parallel requests.
-func runWaves(ctx context.Context, bc registry.BenchmarkCase, model string, promptOf func() string, iterations, concurrency int, progress io.Writer) []registry.Metrics {
+func runWaves(ctx context.Context, bc registry.BenchmarkCase, model string, promptOf func() registry.BenchmarkPrompt, iterations, concurrency int, progress io.Writer) []registry.Metrics {
 	var mu sync.Mutex
 	metrics := make([]registry.Metrics, 0, iterations*concurrency)
 	total := iterations * concurrency
@@ -120,7 +137,7 @@ func runWaves(ctx context.Context, bc registry.BenchmarkCase, model string, prom
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
-				m := bc.Run(ctx, model, promptOf())
+				m := runBenchmarkRequest(ctx, bc, model, promptOf())
 				mu.Lock()
 				metrics = append(metrics, *m)
 				mu.Unlock()

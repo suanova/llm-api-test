@@ -33,8 +33,14 @@ func (c *BenchmarkCase) Run(ctx context.Context, model, prompt string) *registry
 	}
 	res, err := c.client.Send(ctx, req)
 	if err != nil {
-		return &registry.Metrics{Err: err}
+		if res == nil {
+			return &registry.Metrics{Err: err}
+		}
+		m := res.Metrics
+		m.Err = err
+		return &m
 	}
 	m := res.Metrics
+	m.Content = res.Content
 	return &m
 }

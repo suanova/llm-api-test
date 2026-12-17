@@ -441,6 +441,40 @@ func TestBenchmarkMetrics(t *testing.T) {
 	if m.CompletionTokens != 5 || m.PromptTokens != 10 {
 		t.Errorf("tokens = %d/%d, want 5/10", m.CompletionTokens, m.PromptTokens)
 	}
+	if m.Content != "abc" {
+		t.Errorf("Content = %q, want abc", m.Content)
+	}
+}
+
+// A request that fails mid-stream keeps the timings it already observed.
+func TestBenchmarkPreservesPartialMetricsOnStreamError(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hj, ok := w.(http.Hijacker)
+		if !ok {
+			t.Error("response writer is not a hijacker")
+			return
+		}
+		conn, buf, err := hj.Hijack()
+		if err != nil {
+			t.Errorf("hijack: %v", err)
+			return
+		}
+		body := "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"Hi\"}}\n\n"
+		io.WriteString(buf, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: 9999\r\n\r\n"+body)
+		buf.Flush()
+		conn.Close()
+	}))
+	defer server.Close()
+
+	client := New(server.URL, "test-key", nil, true)
+	bc := &BenchmarkCase{client: client}
+	m := bc.Run(context.Background(), "m", "p")
+	if m.Err == nil {
+		t.Fatal("expected a stream error")
+	}
+	if m.TTFB <= 0 || m.TTFT <= 0 || m.Total <= 0 {
+		t.Errorf("partial timings lost: TTFB=%v TTFT=%v Total=%v", m.TTFB, m.TTFT, m.Total)
+	}
 }
 
 func TestHTTPError(t *testing.T) {

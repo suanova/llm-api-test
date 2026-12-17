@@ -109,13 +109,15 @@ func runBenchmark(cmd *cobra.Command, o benchOpts) int {
 	if o.Mode == "throughput" {
 		prompt, promptLabel = cases.LongPrompt, "long"
 	}
-	promptOf := func() string { return prompt }
+	promptOf := func() registry.BenchmarkPrompt { return registry.BenchmarkPrompt{Text: prompt} }
 	if o.InputTokens > 0 {
 		promptLabel = fmt.Sprintf("filler:%d", o.InputTokens)
 		if o.PromptSalt {
 			// A fresh nonce per request defeats the provider's prefix cache.
 			promptLabel = fmt.Sprintf("filler+salt:%d", o.InputTokens)
-			promptOf = func() string { return cases.FillerPromptSalt(o.InputTokens) }
+			promptOf = func() registry.BenchmarkPrompt {
+				return registry.BenchmarkPrompt{Text: cases.FillerPromptSalt(o.InputTokens)}
+			}
 		} else {
 			prompt = cases.FillerPrompt(o.InputTokens)
 		}

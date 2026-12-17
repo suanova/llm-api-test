@@ -116,7 +116,10 @@ func TestRunRateCountsIncompleteOnDeadline(t *testing.T) {
 func TestRunRatePromptSourcePerRequest(t *testing.T) {
 	bc := &promptRecordingCase{}
 	n := 0
-	promptOf := func() string { n++; return fmt.Sprintf("prompt-%d", n) }
+	promptOf := func() registry.BenchmarkPrompt {
+		n++
+		return registry.BenchmarkPrompt{Text: fmt.Sprintf("prompt-%d", n)}
+	}
 	r := RunRate(context.Background(), bc, "m", promptOf, 20, 300*time.Millisecond, 100, nil)
 	if r.Sent < 3 {
 		t.Fatalf("Sent = %d, want >= 3", r.Sent)
