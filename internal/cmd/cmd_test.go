@@ -229,27 +229,83 @@ func apiMockHandler(t *testing.T) http.HandlerFunc {
 	}
 
 	return func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Fatalf("read request: %v", err)
+		}
+		reject := func(status int, typ, param, msg string) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(status)
+			json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{
+				"message": msg, "type": typ, "param": param, "code": "invalid_api_key",
+			}})
+		}
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/chat/completions"), strings.HasSuffix(r.URL.Path, "/responses"):
+			if auth := r.Header.Get("Authorization"); auth != "Bearer test-key" {
+				reject(http.StatusUnauthorized, "authentication_error", "", "invalid api key")
+				return
+			}
+		case strings.HasSuffix(r.URL.Path, "/messages"):
+			if key := r.Header.Get("x-api-key"); key != "test-key" {
+				reject(http.StatusUnauthorized, "authentication_error", "", "invalid api key")
+				return
+			}
+		default:
+			t.Fatalf("unexpected path %s", r.URL.Path)
+		}
+		var raw map[string]json.RawMessage
+		if err := json.Unmarshal(body, &raw); err != nil {
+			reject(http.StatusBadRequest, "invalid_request_error", "", "invalid json")
+			return
+		}
+		if _, ok := raw["model"]; !ok {
+			reject(http.StatusBadRequest, "invalid_request_error", "model", "model is required")
+			return
+		}
 		switch {
 		case strings.HasSuffix(r.URL.Path, "/chat/completions"):
 			var req chat.Request
-			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			if err := json.Unmarshal(body, &req); err != nil {
 				t.Fatalf("decode chat request: %v", err)
+			}
+			if len(req.Messages) == 0 {
+				reject(http.StatusBadRequest, "invalid_request_error", "messages", "messages is required")
+				return
+			}
+			if req.MaxCompletionTokens != nil && *req.MaxCompletionTokens < 0 {
+				reject(http.StatusBadRequest, "invalid_request_error", "max_completion_tokens", "must be positive")
+				return
 			}
 			serve(w, req.Stream, chatPayload(&req))
 		case strings.HasSuffix(r.URL.Path, "/responses"):
 			var req responses.Request
-			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			if err := json.Unmarshal(body, &req); err != nil {
 				t.Fatalf("decode responses request: %v", err)
+			}
+			if _, ok := raw["input"]; !ok && req.Instructions == nil {
+				reject(http.StatusBadRequest, "invalid_request_error", "input", "input is required")
+				return
+			}
+			if req.MaxOutputTokens != nil && *req.MaxOutputTokens < 0 {
+				reject(http.StatusBadRequest, "invalid_request_error", "max_output_tokens", "must be positive")
+				return
 			}
 			serve(w, req.Stream, responsesPayload(&req))
 		case strings.HasSuffix(r.URL.Path, "/messages"):
 			var req messages.Request
-			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			if err := json.Unmarshal(body, &req); err != nil {
 				t.Fatalf("decode messages request: %v", err)
 			}
+			if len(req.Messages) == 0 {
+				reject(http.StatusBadRequest, "invalid_request_error", "messages", "messages is required")
+				return
+			}
+			if req.MaxTokens < 0 {
+				reject(http.StatusBadRequest, "invalid_request_error", "max_tokens", "must be positive")
+				return
+			}
 			serve(w, req.Stream, messagesPayload(&req))
-		default:
-			t.Fatalf("unexpected path %s", r.URL.Path)
 		}
 	}
 }

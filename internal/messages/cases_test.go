@@ -206,7 +206,8 @@ func TestFormat(t *testing.T) {
 		Config: &config.Config{BaseURL: "http://mock", APIKey: "k"},
 		Stream: true,
 	})
-	want := []string{"messages:basic", "messages:system", "messages:thinking", "messages:cache_control", "messages:tool-use"}
+	want := []string{"messages:basic", "messages:system", "messages:thinking", "messages:cache_control", "messages:tool-use",
+		"messages:auth-invalid", "messages:auth-missing", "messages:missing-model", "messages:missing-required", "messages:invalid-param"}
 	if len(cases) != len(want) {
 		t.Fatalf("got %d cases, want %d", len(cases), len(want))
 	}
@@ -576,4 +577,123 @@ func TestStreamErrorEvent(t *testing.T) {
 	if len(res.Exchanges) != 1 || !strings.Contains(string(res.Exchanges[0].Error), "overloaded_error") {
 		t.Errorf("Exchanges = %+v, want error object with overloaded_error", res.Exchanges)
 	}
+}
+
+// --- negative and error-contract cases ---
+
+func runMessagesNegative(t *testing.T, id string, handler http.HandlerFunc) *registry.CompatResult {
+	t.Helper()
+	server := httptest.NewServer(handler)
+	defer server.Close()
+	for _, c := range negativeCases(New(server.URL, "test-key", nil, true)) {
+		if c.ID() == id {
+			return c.Run(context.Background(), "m")
+		}
+	}
+	t.Fatalf("negative case %s not found", id)
+	return nil
+}
+
+func TestMessagesNegativeCasesRejected(t *testing.T) {
+	for _, c := range negativeCases(New("http://unused", "test-key", nil, true)) {
+		if c.Intent() != registry.IntentNegative {
+			t.Errorf("%s intent = %q, want negative", c.ID(), c.Intent())
+		}
+	}
+	tests := []struct {
+		id     string
+		status int
+		check  func(t *testing.T, r *http.Request, body map[string]any)
+	}{
+		{"messages:auth-invalid", 401, func(t *testing.T, r *http.Request, _ map[string]any) {
+			if got := r.Header.Get("x-api-key"); got != "invalid-test-credential" {
+				t.Errorf("x-api-key = %q, want invalid credential", got)
+			}
+		}},
+		{"messages:auth-missing", 401, func(t *testing.T, r *http.Request, _ map[string]any) {
+			if got := r.Header.Get("x-api-key"); got != "" {
+				t.Errorf("x-api-key = %q, want absent", got)
+			}
+		}},
+		{"messages:missing-model", 400, func(t *testing.T, _ *http.Request, body map[string]any) {
+			if _, ok := body["model"]; ok {
+				t.Error("body has model, want it omitted")
+			}
+		}},
+		{"messages:missing-required", 400, func(t *testing.T, _ *http.Request, body map[string]any) {
+			if _, ok := body["messages"]; ok {
+				t.Error("body has messages, want it omitted")
+			}
+		}},
+		{"messages:invalid-param", 400, func(t *testing.T, _ *http.Request, body map[string]any) {
+			if body["max_tokens"] != float64(-1) {
+				t.Errorf("max_tokens = %v, want -1", body["max_tokens"])
+			}
+		}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.id, func(t *testing.T) {
+			res := runMessagesNegative(t, tc.id, func(w http.ResponseWriter, r *http.Request) {
+				var body map[string]any
+				if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+					t.Errorf("decode body: %v", err)
+				}
+				if tc.check != nil {
+					tc.check(t, r, body)
+				}
+				w.WriteHeader(tc.status)
+				io.WriteString(w, `{"type":"error","error":{"type":"authentication_error","message":"bad"}}`)
+			})
+			if res.Verdict != registry.VerdictPass {
+				t.Fatalf("Verdict = %q, want PASS (detail %s)", res.Verdict, res.Detail)
+			}
+			if !strings.Contains(res.Detail, "rejected as expected") {
+				t.Errorf("Detail = %q, want rejected as expected", res.Detail)
+			}
+		})
+	}
+}
+
+func TestMessagesNegativeCaseFailures(t *testing.T) {
+	t.Run("accepted", func(t *testing.T) {
+		res := runMessagesNegative(t, "messages:auth-invalid", func(w http.ResponseWriter, r *http.Request) {
+			io.WriteString(w, `{}`)
+		})
+		if res.Verdict != registry.VerdictFail || !strings.Contains(res.Detail, "expected rejection") {
+			t.Errorf("res = %+v, want FAIL expected rejection", res)
+		}
+	})
+	t.Run("server error", func(t *testing.T) {
+		res := runMessagesNegative(t, "messages:auth-invalid", func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusInternalServerError)
+			io.WriteString(w, `{"type":"error","error":{"type":"api_error"}}`)
+		})
+		if res.Verdict != registry.VerdictFail {
+			t.Errorf("Verdict = %q, want FAIL", res.Verdict)
+		}
+	})
+	t.Run("no error object", func(t *testing.T) {
+		res := runMessagesNegative(t, "messages:auth-invalid", func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusBadRequest)
+			io.WriteString(w, "<html>bad</html>")
+		})
+		if res.Verdict != registry.VerdictFail || !strings.Contains(res.Detail, "without error object") {
+			t.Errorf("res = %+v, want FAIL without error object", res)
+		}
+	})
+	t.Run("transport error", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+		url := server.URL
+		server.Close()
+		for _, c := range negativeCases(New(url, "test-key", nil, true)) {
+			if c.ID() == "messages:auth-invalid" {
+				res := c.Run(context.Background(), "m")
+				if res.Verdict != registry.VerdictInconclusive {
+					t.Fatalf("Verdict = %q, want INCONCLUSIVE (detail %s)", res.Verdict, res.Detail)
+				}
+				return
+			}
+		}
+		t.Fatal("case not found")
+	})
 }
