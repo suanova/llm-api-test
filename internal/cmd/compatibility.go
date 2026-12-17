@@ -11,6 +11,7 @@ import (
 
 	"llm-api-test/internal/chat"
 	"llm-api-test/internal/messages"
+	"llm-api-test/internal/profile"
 	"llm-api-test/internal/registry"
 	"llm-api-test/internal/responses"
 	"llm-api-test/internal/runner"
@@ -21,6 +22,7 @@ var formats = []registry.Format{chat.Format(), responses.Format(), messages.Form
 
 func newCompatibilityCmd() *cobra.Command {
 	var apiFormat string
+	var profilePath string
 	cmd := &cobra.Command{
 		Use:   "compatibility [tests...]",
 		Short: "Run compatibility tests",
@@ -29,19 +31,21 @@ func newCompatibilityCmd() *cobra.Command {
   llm-api-test compatibility chat:seed  # one test
   llm-api-test compatibility seed       # tests named seed
   llm-api-test compatibility chat       # all chat tests
+  llm-api-test compatibility --profile profiles/model.yaml  # judge probes against a reviewed profile
 Use 'list' to see available tests.`,
 		Args: cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			exitCode = runCompatibility(cmd, args, apiFormat)
+			exitCode = runCompatibility(cmd, args, apiFormat, profilePath)
 			return nil
 		},
 	}
 	cmd.Flags().StringVar(&apiFormat, "api-format", "all", "API format to test: all, chat, responses, messages")
+	cmd.Flags().StringVar(&profilePath, "profile", "", "reviewed baseline profile YAML for probe comparison")
 	return cmd
 }
 
 // runCompatibility runs the selected tests and returns the exit code.
-func runCompatibility(cmd *cobra.Command, tests []string, apiFormat string) int {
+func runCompatibility(cmd *cobra.Command, tests []string, apiFormat, profilePath string) int {
 	out, errOut := cmd.OutOrStdout(), cmd.ErrOrStderr()
 
 	cfg, err := loadConfig()
@@ -53,8 +57,21 @@ func runCompatibility(cmd *cobra.Command, tests []string, apiFormat string) int 
 	if !ok {
 		return 2
 	}
+	var prof *profile.Profile
+	if profilePath != "" {
+		loaded, err := profile.Load(profilePath)
+		if err != nil {
+			fmt.Fprintf(errOut, "profile: %v\n", err)
+			return 2
+		}
+		if !loaded.IsReviewed() {
+			fmt.Fprintf(errOut, "profile %s is not reviewed; set reviewed: <date> after checking\n", profilePath)
+			return 2
+		}
+		prof = loaded
+	}
 
-	p := registry.Params{Config: cfg, Stream: !noStream, Debug: debugWriter()}
+	p := registry.Params{Config: cfg, Stream: !noStream, Debug: debugWriter(), Profile: prof}
 	all := map[string][]registry.CompatCase{}
 	for _, f := range formats {
 		all[f.Name] = f.Cases(p)
@@ -64,7 +81,7 @@ func runCompatibility(cmd *cobra.Command, tests []string, apiFormat string) int 
 		fmt.Fprintln(errOut, "error:", err)
 		return 2
 	}
-	sel = filterProbes(sel, false, tests)
+	sel = filterProbes(sel, prof != nil, tests)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
@@ -81,10 +98,22 @@ func runCompatibility(cmd *cobra.Command, tests []string, apiFormat string) int 
 				fmt.Fprintln(out)
 			}
 			fmt.Fprintf(out, "base_url: %s  model: %s\n", cfg.BaseURL, m)
+			if prof != nil {
+				fmt.Fprintf(out, "profile: %s (reviewed %s)\n", prof.Model, prof.Reviewed)
+			}
 			fmt.Fprintf(out, "%s Compatibility\n\n", f.Desc)
 
 			results := runner.RunCompat(ctx, cases, m, errOut)
-			jsonReports = append(jsonReports, runner.BuildCompatJSON(m, cfg.BaseURL, f.Name, p.Stream, results))
+			rep := runner.BuildCompatJSON(m, cfg.BaseURL, f.Name, p.Stream, results)
+			if prof != nil {
+				rep.Profile = &runner.CompatJSONProfile{
+					Model:     prof.Model,
+					Source:    prof.Source,
+					Generated: prof.Generated,
+					Reviewed:  prof.Reviewed,
+				}
+			}
+			jsonReports = append(jsonReports, rep)
 			for _, r := range results {
 				fmt.Fprintf(out, "  %-30s %s  %s\n", r.Case.ID(), status(r.Result), r.Result.Detail)
 			}
