@@ -99,10 +99,12 @@ This round:
     rate uses observed warm turns; verdict `inconclusive` when no warm turn
     reported a hit field (new), preserving other verdict rules;
   - turn-1 `Cached > 0` flagged (`cold_turn_hit`);
-  - token-weighted rates (session & warm) computed only when the contract is
-    known (chat/responses inclusive; messages only with
-    `--messages-total-input exclusive|inclusive`); JSON/text omit them
-    otherwise and report `total_input_contract` / `token_rates_known`;
+  - token-weighted rates (session & warm) computed only over valid turn pairs
+    (turn with hit field and input field observed) and a known contract
+    (chat/responses inclusive; messages only with
+    `--messages-total-input exclusive|inclusive`); valid-pair counts are
+    reported and the rates are omitted when the contract is unconfirmed or no
+    valid pair exists;
   - responses session (`responses:cache`) with stable instructions + tools +
     growing input history.
 - `--reasoning-effort` flag on `cache` (same mapping as benchmark: chat
@@ -337,7 +339,11 @@ type CacheGroupCase interface {
 - pollution: `cold_pollution = count(cold probes with Cached > 0)`;
 - failures: `Failed = count(probes with Err != nil)`;
   `AssertionChecked = len(probes)`; `AssertionPassed = count(assert_ok)`;
-  exit code 1 when `Failed > 0` or `AssertionPassed < AssertionChecked`;
+  exit code 1 when `Failed > 0` or `AssertionPassed < AssertionChecked`.
+  A failed probe's partial observations (timings, raw usage) participate in
+  the phase aggregates, pairing, coverage, hit counts and verdict wherever
+  the observation exists — mirroring the benchmark timing convention; only
+  absent observations count as missing;
 - verdict: warm probes = `warm1` ∪ `warm2`:
   - any warm probe with `Cached > 0` → `cache observed`;
   - else if any warm probe has `HitObserved` → `no cache observed`;
@@ -444,28 +450,45 @@ type CacheTurn struct {
   - observed/missing counts over non-failed turns (`HitObserved`,
     `HitMissing`); `WarmObserved` (warm turns with hit field);
   - `RequestLevelHit = WarmHits / WarmObserved` (0 when WarmObserved is 0);
-  - when the contract is known (`TokenRatesKnown = contract != unconfirmed`):
-    derived prompt total per turn (chat/responses inclusive; messages
-    exclusive/inclusive), `PromptTokens`/`CachedTokens` sums,
-    `SessionHitRate` and `WarmHitRate` token-weighted;
+  - valid token pairs: non-failed turns with `HitObserved && InputObserved`;
+    `TokenPairs` / `WarmTokenPairs` count them; per-turn derived prompt total
+    exists only when the contract is known **and** `InputObserved` (chat/
+    responses inclusive; messages exclusive/inclusive); per-turn miss exists
+    only when the contract is known, `InputObserved` and `HitObserved`;
+  - `SessionHitRate` / `WarmHitRate` are computed only over valid pairs (all
+    pairs / warm pairs) with a known contract as `Σ Cached / Σ derived total`;
+    they are nil/omitted when the contract is unconfirmed or the respective
+    pair count is 0;
+  - `Sums`: `InputTokensTotal` = Σ raw input tokens over `InputObserved`
+    turns; `CachedTokensTotal` = Σ cached over `HitObserved` turns;
+    `PromptTokensTotal` = Σ derived totals (omitted when unknown);
   - `ColdTurnHit = turn 1 had Cached > 0` (pollution flag);
+  - failed turns abort the session (existing behavior) and are excluded from
+    observed/pair counts;
   - verdict: warm hits > 0 → `cache observed`; else if `WarmObserved == 0` →
     `inconclusive`; else if `FailedTurns > 0` → `inconclusive`; else `no
     cache observed`.
 - Session text report:
   - contract known: existing table/rates (`prompt` total derived, `miss`,
     `read%`, session/warm hit rates) plus observed/missing and cold-hit lines;
+    values that depend on a missing input/hit field render as `-`; when a
+    token rate has no valid pairs it renders `n/a (no turns with hit + input
+    fields observed)`;
   - contract unconfirmed (messages default): table shows raw `input` tokens
-    (no derived total/miss/read%); token-weighted rates replaced by a line
+    (`cached`/`written` render `-` when the hit field is missing), no derived
+    total/miss/read%; token-weighted rates replaced by a line
     `Token coverage: n/a (messages total_input unconfirmed; pass
     --messages-total-input exclusive|inclusive)`; request-level hit rate and
     observed/missing counts still shown.
 - Session JSON: `CacheJSONReport` adds `design` (`session`),
   `total_input_contract`, `hit_observed`, `hit_missing`, `warm_observed`,
-  `cold_turn_hit`, `token_rates_known`; `session_token_hit_rate` /
-  `warm_token_hit_rate` are omitted when rates are unknown; `CacheJSONTurn`
-  adds `input_tokens` and `hit_observed`, with `prompt_tokens`/`miss` omitted
-  when the contract is unknown.
+  `cold_turn_hit`, `token_pairs`, `warm_token_pairs`, `input_tokens_total`;
+  `prompt_tokens_total` is omitted when unknown; `session_token_hit_rate` /
+  `warm_token_hit_rate` are omitted when nil (unconfirmed contract or no
+  valid pairs); `CacheJSONTurn` adds `input_tokens`, `input_observed`,
+  `hit_observed`, with `prompt_tokens`/`miss` omitted when unavailable and
+  `cached`/`cache_write` kept as raw values (0 with `hit_observed: false`
+  when the hit field was missing).
 - Session questions/prefix/tools unchanged; default turns 8 and validation
   unchanged.
 
@@ -540,8 +563,10 @@ type CacheTurn struct {
    drive exit 1.
 6. **Field presence from raw usage JSON**: zero value = observed; absent key
    = missing. Chat hit observed = either `prompt_tokens_details.cached_tokens`
-   or `prompt_cache_hit_tokens` present. Token coverage only over probes/turns
-   with hit+input observed and a known contract.
+   or `prompt_cache_hit_tokens` present. Token coverage / token-weighted rates
+   only over valid pairs (hit+input observed) and a known contract; session
+   valid-pair counts (`token_pairs`, `warm_token_pairs`) are reported and the
+   rates are omitted when the contract is unconfirmed or no pair exists.
 7. **Total-input contract**: chat/responses inclusive automatically; messages
    `--messages-total-input` default unconfirmed; exclusive/inclusive opt-in;
    `total_input_contract` recorded in both designs.
@@ -558,9 +583,11 @@ type CacheTurn struct {
     existing failed-turns check; request-level hit rate uses WarmObserved as
     denominator.
 12. **Session text/JSON under unconfirmed messages**: raw input tokens only,
-    no derived prompt/miss/read%, token-weighted rates omitted with
-    `token_rates_known: false` and a n/a note; request-level hit rate and
-    observed/missing counts still shown.
+    no derived prompt/miss/read%, token-weighted rates omitted (nil) with a
+    n/a note; request-level hit rate, observed/missing counts, pair counts and
+    raw token totals (`input_tokens_total`, `cached_tokens_total`) still
+    shown. Per-turn derived `prompt_tokens`/`miss` are also omitted when the
+    contract is known but the input/hit field was not observed.
 13. **`--reasoning-effort` opt-in** on cache (same mapping as benchmark);
     default provider default; docs recommend `none` to match the reference.
 14. **`--no-stream` rejected for both designs** with design-specific messages;
@@ -573,6 +600,15 @@ type CacheTurn struct {
     `--api-format all` covers three formats and explicit responses works.
 17. **Timeout** scales with total cache requests across formats/models and
     includes group waits; 10-minute floor; extracted helper for testing.
+18. **Failed groups probes' partial observations participate** in phase
+    aggregates, pairing, coverage, hit counts and verdict wherever observed
+    (timings > 0, usage field present), mirroring the benchmark timing
+    convention; only absent observations are missing. Failure/assertion
+    counts still drive exit 1.
+19. **Session per-turn missing-field display**: `cached`/`written` render `-`
+    (and carry `hit_observed: false`) when no hit field was reported; derived
+    `prompt`/`miss`/`read%` render `-` when the contract/input/hit field is
+    unavailable.
 
 ## Open items left to the builder
 
