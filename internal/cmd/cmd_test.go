@@ -1456,3 +1456,74 @@ func TestFreshConnectionFlag(t *testing.T) {
 		t.Error("report fresh_connection = false, want true")
 	}
 }
+
+// writeModelsConfig writes a minimal config with the given models.
+func writeModelsConfig(t *testing.T, dir, baseURL string, models ...string) string {
+	t.Helper()
+	path := filepath.Join(dir, "config.yaml")
+	content := fmt.Sprintf("base_url: %s\napi_key: test-key\nmodels: [%s]\n", baseURL, strings.Join(models, ", "))
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+type benchOrderWant struct{ format, model, scenario string }
+
+func TestLatencyScenarioMultiModelOrder(t *testing.T) {
+	server := httptest.NewServer(apiMockHandler(t))
+	defer server.Close()
+	cfg := writeModelsConfig(t, t.TempDir(), server.URL, "m1", "m2")
+	outPath := filepath.Join(t.TempDir(), "multi.json")
+
+	code, out := runRoot(t, "--config", cfg, "-o", outPath, "latency",
+		"--scenario", "all", "--api-format", "all", "--iterations", "1")
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0\noutput:\n%s", code, out)
+	}
+	if got := strings.Count(out, "scenario="); got != 18 {
+		t.Errorf("scenario headers = %d, want 18\noutput:\n%s", got, out)
+	}
+	data, err := os.ReadFile(outPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reports []runner.BenchmarkJSONReport
+	if err := json.Unmarshal(data, &reports); err != nil {
+		t.Fatalf("parse report: %v\n%s", err, data)
+	}
+	var want []benchOrderWant
+	for _, f := range []string{"chat", "responses", "messages"} {
+		for _, m := range []string{"m1", "m2"} {
+			for _, s := range []string{"short", "long-input", "long-output"} {
+				want = append(want, benchOrderWant{f, m, s})
+			}
+		}
+	}
+	if len(reports) != len(want) {
+		t.Fatalf("got %d reports, want %d", len(reports), len(want))
+	}
+	for i, w := range want {
+		r := reports[i]
+		if r.APIFormat != w.format || r.Model != w.model || r.Scenario != w.scenario {
+			t.Errorf("reports[%d] = %s/%s/%s, want %s/%s/%s",
+				i, r.APIFormat, r.Model, r.Scenario, w.format, w.model, w.scenario)
+		}
+		if r.Assertion == nil || r.Assertion.Checked != 1 || r.Assertion.Passed != 1 {
+			t.Errorf("reports[%d] Assertion = %+v, want 1/1", i, r.Assertion)
+		}
+	}
+}
+
+func TestBenchmarkCommandTimeout(t *testing.T) {
+	if got := benchmarkCommandTimeout(1, 1, 0, 1, 1); got != 10*time.Minute {
+		t.Errorf("single request timeout = %v, want 10m floor", got)
+	}
+	// 3 scenarios x 3 formats x 2 models x 1 iteration x 1 concurrency = 18.
+	if got := benchmarkCommandTimeout(3, 2, 3, 1, 1); got != 18*120*time.Second {
+		t.Errorf("scenario multi-model timeout = %v, want 36m", got)
+	}
+	if got := benchmarkCommandTimeout(1, 1, 0, 10, 5); got != 50*120*time.Second {
+		t.Errorf("default latency timeout = %v, want 100m", got)
+	}
+}

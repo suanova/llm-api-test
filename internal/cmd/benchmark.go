@@ -164,12 +164,7 @@ func runBenchmark(cmd *cobra.Command, o benchOpts) int {
 		ReasoningEffort: o.ReasoningEffort,
 		FreshConnection: o.FreshConnection,
 	}
-	scenarioRuns := len(scenarios)
-	if scenarioRuns == 0 {
-		scenarioRuns = 1
-	}
-	totalRequests := len(formats) * len(cfg.Models) * scenarioRuns * o.Iterations * o.Concurrency
-	timeout := benchmarkTimeout(totalRequests)
+	timeout := benchmarkCommandTimeout(len(formats), len(cfg.Models), len(scenarios), o.Iterations, o.Concurrency)
 	if o.RPS > 0 {
 		timeout = o.Duration + rateDrainTimeout
 	}
@@ -278,4 +273,14 @@ func benchmarkTimeout(totalRequests int) time.Duration {
 		t = 10 * time.Minute
 	}
 	return t
+}
+
+// benchmarkCommandTimeout returns the wave-mode context budget for a command:
+// every wave request across all formats, models, and scenarios gets 120s,
+// with a 10-minute floor.
+func benchmarkCommandTimeout(formats, models, scenarios, iterations, concurrency int) time.Duration {
+	if scenarios == 0 {
+		scenarios = 1
+	}
+	return benchmarkTimeout(formats * models * scenarios * iterations * concurrency)
 }
