@@ -26,10 +26,10 @@ func (c *SeedCase) Run(ctx context.Context, model string) *registry.CompatResult
 	}
 	res, err := c.client.Send(ctx, req)
 	if err != nil {
-		return cases.Fail("request failed: %v", err)
+		return cases.FailEx(chatExchanges(res), "request failed: %v", err)
 	}
 	if res.Content == "" {
-		return cases.FailRaw(res.Raw, "no assistant output")
+		return cases.FailEx(chatExchanges(res), "no assistant output")
 	}
-	return cases.Pass("seed accepted", res.Raw)
+	return cases.PassEx(chatExchanges(res), "seed accepted")
 }

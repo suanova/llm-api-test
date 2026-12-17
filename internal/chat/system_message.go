@@ -36,15 +36,17 @@ func (c *SystemMessageCase) Run(ctx context.Context, model string) *registry.Com
 		Temperature: &zero,
 	}
 	res, err := c.client.Send(ctx, req)
+	exs := chatExchanges(res)
 	if cases.TemperatureRejected(err) {
 		req.Temperature = nil
 		res, err = c.client.Send(ctx, req)
+		exs = append(exs, chatExchanges(res)...)
 	}
 	if err != nil {
-		return cases.Fail("request failed: %v", err)
+		return cases.FailEx(exs, "request failed: %v", err)
 	}
 	if strings.TrimSpace(res.Content) != "hello" {
-		return cases.FailRaw(res.Raw, "system message not followed (got %q)", res.Content)
+		return cases.FailEx(exs, "system message not followed (got %q)", res.Content)
 	}
-	return cases.Pass("system message followed", res.Raw)
+	return cases.PassEx(exs, "system message followed")
 }

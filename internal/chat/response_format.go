@@ -36,16 +36,16 @@ func (c *ResponseFormatCase) Run(ctx context.Context, model string) *registry.Co
 	}
 	res, err := c.client.Send(ctx, req)
 	if err != nil {
-		return cases.Fail("request failed: %v", err)
+		return cases.FailEx(chatExchanges(res), "request failed: %v", err)
 	}
 	var v struct {
 		Name string `json:"name"`
 	}
 	if err := json.Unmarshal([]byte(res.Content), &v); err != nil {
-		return cases.FailRaw(res.Raw, "response is not valid JSON: %v", err)
+		return cases.FailEx(chatExchanges(res), "response is not valid JSON: %v", err)
 	}
 	if v.Name == "" {
-		return cases.FailRaw(res.Raw, "response JSON misses required field 'name'")
+		return cases.FailEx(chatExchanges(res), "response JSON misses required field 'name'")
 	}
-	return cases.Pass("JSON response", res.Raw)
+	return cases.PassEx(chatExchanges(res), "JSON response")
 }
