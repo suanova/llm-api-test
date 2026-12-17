@@ -104,3 +104,44 @@ func TestCheckToolArgs(t *testing.T) {
 		t.Error("array args: want error")
 	}
 }
+
+func TestClassifyExchange(t *testing.T) {
+	tests := []struct {
+		name       string
+		ex         registry.Exchange
+		wantKind   string
+		wantDetail string
+		wantType   string
+		wantCode   string
+	}{
+		{"accepted", registry.Exchange{HTTPStatus: 200}, OutcomeAccepted, "HTTP 200", "", ""},
+		{
+			"rejected with error object",
+			registry.Exchange{HTTPStatus: 401, Error: json.RawMessage(`{"type":"authentication_error","code":"bad_key"}`)},
+			OutcomeRejected, "HTTP 401, error present", "authentication_error", "bad_key",
+		},
+		{"rejected empty error object", registry.Exchange{HTTPStatus: 400, Error: json.RawMessage(`{}`)}, OutcomeUnexpected, "HTTP 400, without error object", "", ""},
+		{"rejected html body", registry.Exchange{HTTPStatus: 400, Raw: "<html>bad</html>"}, OutcomeUnexpected, "HTTP 400, without error object", "", ""},
+		{"408", registry.Exchange{HTTPStatus: 408}, OutcomeInconclusive, "HTTP 408; rejection not verified", "", ""},
+		{"429", registry.Exchange{HTTPStatus: 429}, OutcomeInconclusive, "HTTP 429; rejection not verified", "", ""},
+		{"500", registry.Exchange{HTTPStatus: 500, Error: json.RawMessage(`{"type":"server_error"}`)}, OutcomeUnexpected, "HTTP 500", "", ""},
+		{"302", registry.Exchange{HTTPStatus: 302}, OutcomeUnexpected, "HTTP 302", "", ""},
+		{"incomplete", registry.Exchange{HTTPStatus: 200, Incomplete: true, Err: "reset"}, OutcomeInconclusive, "did not complete: reset", "", ""},
+		{"no response", registry.Exchange{Err: "refused"}, OutcomeInconclusive, "did not complete: refused", "", ""},
+		{"malformed 200", registry.Exchange{HTTPStatus: 200, Err: "bad json"}, OutcomeUnexpected, "malformed 2xx: bad json", "", ""},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			kind, detail, errType, errCode := ClassifyExchange(tc.ex)
+			if kind != tc.wantKind {
+				t.Errorf("kind = %q, want %q", kind, tc.wantKind)
+			}
+			if detail != tc.wantDetail {
+				t.Errorf("detail = %q, want %q", detail, tc.wantDetail)
+			}
+			if errType != tc.wantType || errCode != tc.wantCode {
+				t.Errorf("errType/errCode = %q/%q, want %q/%q", errType, errCode, tc.wantType, tc.wantCode)
+			}
+		})
+	}
+}

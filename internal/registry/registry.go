@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"llm-api-test/internal/config"
+	"llm-api-test/internal/profile"
 )
 
 // CompatVerdict is the outcome state of one compatibility case.
@@ -142,6 +143,9 @@ type Params struct {
 	// (chat reasoning_effort, responses reasoning.effort); empty leaves the
 	// provider default. Set by the --reasoning-effort flag.
 	ReasoningEffort string
+	// Profile is the reviewed baseline profile bound to probe cases, or nil
+	// when probes run in observation-only mode.
+	Profile *profile.Profile
 }
 
 // Format describes one API format (chat, responses, messages). The format
