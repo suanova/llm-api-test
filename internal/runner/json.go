@@ -191,6 +191,7 @@ type BenchmarkJSONReport struct {
 	Mode              string          `json:"mode"`   // latency | throughput
 	Prompt            string          `json:"prompt"` // pong | long | filler
 	Scenario          string          `json:"scenario,omitempty"`
+	FreshConnection   bool            `json:"fresh_connection,omitempty"`
 	Stream            bool            `json:"stream"`
 	Iterations        int             `json:"iterations"`
 	Concurrency       int             `json:"concurrency"`
@@ -241,6 +242,7 @@ func (r BenchmarkReport) JSON(model, baseURL, apiFormat string) BenchmarkJSONRep
 		Mode:              r.Mode,
 		Prompt:            r.Prompt,
 		Scenario:          r.Scenario,
+		FreshConnection:   r.FreshConnection,
 		Stream:            r.Stream,
 		Iterations:        r.Iterations,
 		Concurrency:       r.Concurrency,

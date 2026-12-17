@@ -158,8 +158,11 @@ type Params struct {
 	MaxOutputTokens int
 	// ReasoningEffort is passed to reasoning-capable benchmark formats
 	// (chat reasoning_effort, responses reasoning.effort); empty leaves the
-	// provider default. Set by the --reasoning-effort flag.
+	// provider default. Set by the --reasoning-effort flag. For messages,
+	// "none" maps to thinking {"type":"disabled"}.
 	ReasoningEffort string
+	// FreshConnection disables connection reuse for benchmark requests.
+	FreshConnection bool
 	// Profile is the reviewed baseline profile bound to probe cases, or nil
 	// when probes run in observation-only mode.
 	Profile *profile.Profile

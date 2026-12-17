@@ -1391,3 +1391,68 @@ func TestBenchmarkTimeoutScales(t *testing.T) {
 		t.Errorf("timeout(10) = %v, want 20m", got)
 	}
 }
+
+func TestFreshConnectionFlag(t *testing.T) {
+	// Default run reuses one keep-alive connection across serial requests.
+	var mu sync.Mutex
+	defaultSeen := map[string]bool{}
+	base := apiMockHandler(t)
+	defaultServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defaultSeen[r.RemoteAddr] = true
+		mu.Unlock()
+		base(w, r)
+	}))
+	defer defaultServer.Close()
+	cfg := writeConfig(t, t.TempDir(), defaultServer.URL)
+
+	code, out := runRoot(t, "--config", cfg, "latency", "--iterations", "2", "--concurrency", "1")
+	if code != 0 {
+		t.Fatalf("default run: exit code = %d, want 0\noutput:\n%s", code, out)
+	}
+	mu.Lock()
+	reused := len(defaultSeen)
+	mu.Unlock()
+	if reused != 1 {
+		t.Errorf("default serial run used %d connections, want 1 (keep-alive reuse)", reused)
+	}
+
+	// --fresh-connection opens a new connection per request and records it.
+	freshSeen := map[string]bool{}
+	freshBase := apiMockHandler(t)
+	freshServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		freshSeen[r.RemoteAddr] = true
+		mu.Unlock()
+		freshBase(w, r)
+	}))
+	defer freshServer.Close()
+	freshCfg := writeConfig(t, t.TempDir(), freshServer.URL)
+	outPath := filepath.Join(t.TempDir(), "fresh.json")
+
+	code, out = runRoot(t, "--config", freshCfg, "-o", outPath, "latency",
+		"--iterations", "2", "--concurrency", "1", "--fresh-connection")
+	if code != 0 {
+		t.Fatalf("fresh run: exit code = %d, want 0\noutput:\n%s", code, out)
+	}
+	if !strings.Contains(out, "fresh_connection=true") {
+		t.Errorf("output missing fresh_connection=true\noutput:\n%s", out)
+	}
+	mu.Lock()
+	opened := len(freshSeen)
+	mu.Unlock()
+	if opened != 2 {
+		t.Errorf("fresh-connection run used %d connections, want 2 (one per request)", opened)
+	}
+	data, err := os.ReadFile(outPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reports []runner.BenchmarkJSONReport
+	if err := json.Unmarshal(data, &reports); err != nil {
+		t.Fatalf("parse report: %v\n%s", err, data)
+	}
+	if !reports[0].FreshConnection {
+		t.Error("report fresh_connection = false, want true")
+	}
+}

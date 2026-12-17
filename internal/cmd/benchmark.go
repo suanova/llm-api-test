@@ -26,6 +26,7 @@ type benchOpts struct {
 	PromptSalt      bool
 	MaxOutputTokens int
 	ReasoningEffort string
+	FreshConnection bool
 	RPS             float64 // rate mode: offered requests/second; 0 = wave mode
 	Duration        time.Duration
 	MaxInFlight     int
@@ -72,7 +73,8 @@ func addBenchmarkFlags(cmd *cobra.Command, o *benchOpts) {
 	cmd.Flags().IntVar(&o.InputTokens, "input-tokens", o.InputTokens, "replace the prompt with a generated filler prompt of about N tokens (0 = built-in prompt)")
 	cmd.Flags().BoolVar(&o.PromptSalt, "prompt-salt", false, "prepend a random nonce to each --input-tokens filler prompt so no two requests share a prefix (uncached traffic)")
 	cmd.Flags().IntVar(&o.MaxOutputTokens, "max-output-tokens", o.MaxOutputTokens, "generation cap per request, in tokens")
-	cmd.Flags().StringVar(&o.ReasoningEffort, "reasoning-effort", o.ReasoningEffort, "reasoning effort sent to reasoning-capable formats (chat/responses), e.g. none disables thinking")
+	cmd.Flags().StringVar(&o.ReasoningEffort, "reasoning-effort", o.ReasoningEffort, "reasoning effort for reasoning-capable formats; none disables thinking (chat reasoning_effort, responses reasoning.effort, messages thinking disabled)")
+	cmd.Flags().BoolVar(&o.FreshConnection, "fresh-connection", false, "open a new connection per request (disable keep-alive reuse)")
 	cmd.Flags().Float64Var(&o.RPS, "rps", o.RPS, "rate mode: offer this many requests per second (needs --duration)")
 	cmd.Flags().DurationVar(&o.Duration, "duration", o.Duration, "rate mode: how long to offer the rate (e.g. 3m)")
 	cmd.Flags().IntVar(&o.MaxInFlight, "max-in-flight", o.MaxInFlight, "rate mode: in-flight cap; over-cap ticks are counted as shed")
@@ -160,6 +162,7 @@ func runBenchmark(cmd *cobra.Command, o benchOpts) int {
 		Debug:           debugWriter(),
 		MaxOutputTokens: o.MaxOutputTokens,
 		ReasoningEffort: o.ReasoningEffort,
+		FreshConnection: o.FreshConnection,
 	}
 	scenarioRuns := len(scenarios)
 	if scenarioRuns == 0 {
@@ -172,6 +175,11 @@ func runBenchmark(cmd *cobra.Command, o benchOpts) int {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
+
+	freshSuffix := ""
+	if o.FreshConnection {
+		freshSuffix = "  fresh_connection=true"
+	}
 
 	type benchmarkRun struct {
 		scenario *cases.Scenario
@@ -204,13 +212,13 @@ func runBenchmark(cmd *cobra.Command, o benchOpts) int {
 				first = false
 				fmt.Fprintf(out, "base_url: %s  model: %s\n", cfg.BaseURL, m)
 				if o.RPS > 0 {
-					fmt.Fprintf(out, "rps=%.1f  duration=%s  prompt=%s\n\n", o.RPS, o.Duration, rr.label)
+					fmt.Fprintf(out, "rps=%.1f  duration=%s  prompt=%s%s\n\n", o.RPS, o.Duration, rr.label, freshSuffix)
 				} else if rr.scenario != nil {
-					fmt.Fprintf(out, "scenario=%s  iterations=%d  concurrency=%d\n\n",
-						rr.scenario.Name, o.Iterations, o.Concurrency)
+					fmt.Fprintf(out, "scenario=%s  iterations=%d  concurrency=%d%s\n\n",
+						rr.scenario.Name, o.Iterations, o.Concurrency, freshSuffix)
 				} else {
-					fmt.Fprintf(out, "iterations=%d  concurrency=%d  prompt=%s\n\n",
-						o.Iterations, o.Concurrency, rr.label)
+					fmt.Fprintf(out, "iterations=%d  concurrency=%d  prompt=%s%s\n\n",
+						o.Iterations, o.Concurrency, rr.label, freshSuffix)
 				}
 
 				var rep runner.BenchmarkReport
@@ -227,6 +235,7 @@ func runBenchmark(cmd *cobra.Command, o benchOpts) int {
 				if rr.scenario != nil {
 					rep.Scenario = rr.scenario.Name
 				}
+				rep.FreshConnection = o.FreshConnection
 				jsonReports = append(jsonReports, rep.JSON(m, cfg.BaseURL, f.Name))
 				fmt.Fprintln(out, runner.FormatBenchmarkReport(rep))
 				if rep.Failed > 0 || rep.AssertionChecked > rep.AssertionPassed {

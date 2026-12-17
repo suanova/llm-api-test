@@ -17,6 +17,7 @@ type BenchmarkReport struct {
 	Mode                    string // latency | throughput
 	Prompt                  string // pong | long | filler
 	Scenario                string // latency scenario name; empty for non-scenario runs
+	FreshConnection         bool
 	Iterations              int
 	Concurrency             int
 	TotalRequests           int

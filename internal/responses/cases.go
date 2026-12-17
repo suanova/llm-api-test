@@ -1,6 +1,7 @@
 package responses
 
 import (
+	"llm-api-test/internal/httpx"
 	"llm-api-test/internal/registry"
 )
 
@@ -25,8 +26,12 @@ func Format() registry.Format {
 			return append(cases, negativeCases(client)...)
 		},
 		Benchmark: func(p registry.Params) registry.BenchmarkCase {
+			client := New(p.Config.BaseURL, p.Config.APIKey, p.Debug, p.Stream)
+			if p.FreshConnection {
+				client.oc.HTTP = httpx.FreshClient()
+			}
 			return &BenchmarkCase{
-				client:          New(p.Config.BaseURL, p.Config.APIKey, p.Debug, p.Stream),
+				client:          client,
 				maxTokens:       p.MaxOutputTokens,
 				reasoningEffort: p.ReasoningEffort,
 			}

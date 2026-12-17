@@ -477,6 +477,40 @@ func TestBenchmarkPreservesPartialMetricsOnStreamError(t *testing.T) {
 	}
 }
 
+func TestBenchmarkReasoningEffortNoneDisablesThinking(t *testing.T) {
+	for _, tc := range []struct {
+		effort   string
+		wantType string
+	}{
+		{"none", "disabled"},
+		{"high", ""},
+	} {
+		t.Run(tc.effort, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				req := decodeRequest(t, r)
+				if tc.wantType == "" {
+					if req.Thinking != nil {
+						t.Errorf("thinking = %+v, want nil for effort %q", req.Thinking, tc.effort)
+					}
+				} else if req.Thinking == nil || req.Thinking.Type != tc.wantType {
+					t.Errorf("thinking = %+v, want type %q", req.Thinking, tc.wantType)
+				}
+				msgStream(w, "pong")
+			}))
+			defer server.Close()
+
+			bc := Format().Benchmark(registry.Params{
+				Config:          &config.Config{BaseURL: server.URL, APIKey: "k"},
+				Stream:          true,
+				ReasoningEffort: tc.effort,
+			})
+			if m := bc.Run(context.Background(), "m", "p"); m.Err != nil {
+				t.Fatalf("unexpected error: %v", m.Err)
+			}
+		})
+	}
+}
+
 func TestHTTPError(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusBadRequest)

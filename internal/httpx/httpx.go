@@ -4,12 +4,23 @@
 package httpx
 
 import (
+	"crypto/tls"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"strings"
 )
+
+// FreshClient returns an HTTP client that opens a new connection for every
+// request: keep-alive reuse is disabled and HTTP/2 multiplexing is turned off
+// so each request pays its own TCP/TLS setup.
+func FreshClient() *http.Client {
+	tr := http.DefaultTransport.(*http.Transport).Clone()
+	tr.DisableKeepAlives = true
+	tr.TLSNextProto = map[string]func(string, *tls.Conn) http.RoundTripper{}
+	return &http.Client{Transport: tr}
+}
 
 // APIError is returned for non-2xx responses.
 type APIError struct {
