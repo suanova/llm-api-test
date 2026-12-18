@@ -1,0 +1,916 @@
+[
+  {
+    "model": "deepseek-flash",
+    "base_url": "https://api.deepseek.com/anthropic/v1",
+    "api_format": "messages",
+    "stream": true,
+    "support": true,
+    "profile": {
+      "model": "deepseek-flash",
+      "source": "baseline-snapshot",
+      "generated": "2026-12-18T04:24:16Z",
+      "reviewed": "2026-12-18"
+    },
+    "cases": [
+      {
+        "id": "messages:basic",
+        "name": "basic",
+        "intent": "positive",
+        "verdict": "PASS",
+        "support": true,
+        "evidence": [
+          {
+            "request": {
+              "model": "deepseek-flash",
+              "max_tokens": 1024,
+              "messages": [
+                {
+                  "role": "user",
+                  "content": "Reply with exactly the word: pong"
+                }
+              ],
+              "stream": true
+            },
+            "http_status": 200,
+            "finish": "end_turn",
+            "terminal": "message_stop",
+            "usage": {
+              "cache_creation_input_tokens": 0,
+              "cache_read_input_tokens": 0,
+              "input_tokens": 38,
+              "output_tokens": 10,
+              "output_tokens_details": {
+                "thinking_tokens": 7
+              },
+              "service_tier": "standard"
+            },
+            "timing_ms": {
+              "ttfb_ms": 133,
+              "ttft_ms": 328,
+              "total_ms": 328
+            },
+            "raw": "{\"type\":\"message_start\",\"message\":{\"id\":\"969fe7f5-5313-475a-9430-eae8954a0a7a\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"deepseek-flash\",\"content\":[],\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"input_tokens\":38,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":0,\"service_tier\":\"standard\"}}}\n{\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"\"}}\n{\"type\":\"ping\"}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"We\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" need\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" answer\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" exactly\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" p\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"ong\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\".\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"signature_delta\",\"signature\":\"969fe7f5-5313-475a-9430-eae8954a0a7a\"}}\n{\"type\":\"content_block_stop\",\"index\":0}\n{\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n{\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"p\"}}\n{\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"ong\"}}\n{\"type\":\"content_block_stop\",\"index\":1}\n{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null},\"usage\":{\"input_tokens\":38,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":10,\"service_tier\":\"standard\",\"output_tokens_details\":{\"thinking_tokens\":7}}}\n{\"type\":\"message_stop\"}\n"
+          }
+        ]
+      },
+      {
+        "id": "messages:system",
+        "name": "system",
+        "intent": "positive",
+        "verdict": "PASS",
+        "support": true,
+        "evidence": [
+          {
+            "request": {
+              "model": "deepseek-flash",
+              "max_tokens": 1024,
+              "system": [
+                {
+                  "type": "text",
+                  "text": "Reply with exactly: hello"
+                }
+              ],
+              "messages": [
+                {
+                  "role": "user",
+                  "content": "Say: hello"
+                }
+              ],
+              "stream": true,
+              "temperature": 0
+            },
+            "http_status": 200,
+            "finish": "end_turn",
+            "terminal": "message_stop",
+            "usage": {
+              "cache_creation_input_tokens": 0,
+              "cache_read_input_tokens": 0,
+              "input_tokens": 38,
+              "output_tokens": 25,
+              "output_tokens_details": {
+                "thinking_tokens": 23
+              },
+              "service_tier": "standard"
+            },
+            "timing_ms": {
+              "ttfb_ms": 203,
+              "ttft_ms": 305,
+              "total_ms": 305
+            },
+            "raw": "{\"type\":\"message_start\",\"message\":{\"id\":\"21f081b1-3dc6-4421-a1d3-dc62479e8759\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"deepseek-flash\",\"content\":[],\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"input_tokens\":38,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":0,\"service_tier\":\"standard\"}}}\n{\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"\"}}\n{\"type\":\"ping\"}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"We\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" need\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" answer\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" exactly\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" hello\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\".\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" User\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" says\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" Reply\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" with\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" exactly\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\":\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" hello\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\".\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" Then\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" Say\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\":\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" hello\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\".\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" Need\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" just\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" hello\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\".\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"signature_delta\",\"signature\":\"21f081b1-3dc6-4421-a1d3-dc62479e8759\"}}\n{\"type\":\"content_block_stop\",\"index\":0}\n{\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n{\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"hello\"}}\n{\"type\":\"content_block_stop\",\"index\":1}\n{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null},\"usage\":{\"input_tokens\":38,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":25,\"service_tier\":\"standard\",\"output_tokens_details\":{\"thinking_tokens\":23}}}\n{\"type\":\"message_stop\"}\n"
+          }
+        ]
+      },
+      {
+        "id": "messages:thinking",
+        "name": "thinking",
+        "intent": "positive",
+        "verdict": "PASS",
+        "support": true,
+        "evidence": [
+          {
+            "request": {
+              "model": "deepseek-flash",
+              "max_tokens": 4096,
+              "messages": [
+                {
+                  "role": "user",
+                  "content": "Reply with exactly the word: pong"
+                }
+              ],
+              "stream": true,
+              "thinking": {
+                "type": "enabled",
+                "budget_tokens": 1024
+              }
+            },
+            "http_status": 200,
+            "finish": "end_turn",
+            "terminal": "message_stop",
+            "usage": {
+              "cache_creation_input_tokens": 0,
+              "cache_read_input_tokens": 0,
+              "input_tokens": 38,
+              "output_tokens": 20,
+              "output_tokens_details": {
+                "thinking_tokens": 17
+              },
+              "service_tier": "standard"
+            },
+            "timing_ms": {
+              "ttfb_ms": 281,
+              "ttft_ms": 282,
+              "total_ms": 282
+            },
+            "raw": "{\"type\":\"message_start\",\"message\":{\"id\":\"ff533882-4e0c-4105-8b29-65045a2893e4\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"deepseek-flash\",\"content\":[],\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"input_tokens\":38,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":0,\"service_tier\":\"standard\"}}}\n{\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"\"}}\n{\"type\":\"ping\"}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"The\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" user\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" wants\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" exactly\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" the\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" word\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" \\\"\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"p\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"ong\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"\\\".\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" I\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" should\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" reply\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" with\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" just\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" that\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\".\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"signature_delta\",\"signature\":\"ff533882-4e0c-4105-8b29-65045a2893e4\"}}\n{\"type\":\"content_block_stop\",\"index\":0}\n{\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n{\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"p\"}}\n{\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"ong\"}}\n{\"type\":\"content_block_stop\",\"index\":1}\n{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null},\"usage\":{\"input_tokens\":38,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":20,\"service_tier\":\"standard\",\"output_tokens_details\":{\"thinking_tokens\":17}}}\n{\"type\":\"message_stop\"}\n"
+          }
+        ]
+      },
+      {
+        "id": "messages:cache_control",
+        "name": "cache_control",
+        "intent": "positive",
+        "verdict": "PASS",
+        "support": true,
+        "evidence": [
+          {
+            "request": {
+              "model": "deepseek-flash",
+              "max_tokens": 1024,
+              "system": [
+                {
+                  "type": "text",
+                  "text": "You are a helpful assistant.",
+                  "cache_control": {
+                    "type": "ephemeral"
+                  }
+                }
+              ],
+              "messages": [
+                {
+                  "role": "user",
+                  "content": "Reply with exactly the word: pong"
+                }
+              ],
+              "stream": true
+            },
+            "http_status": 200,
+            "finish": "end_turn",
+            "terminal": "message_stop",
+            "usage": {
+              "cache_creation_input_tokens": 0,
+              "cache_read_input_tokens": 0,
+              "input_tokens": 44,
+              "output_tokens": 11,
+              "output_tokens_details": {
+                "thinking_tokens": 8
+              },
+              "service_tier": "standard"
+            },
+            "timing_ms": {
+              "ttfb_ms": 350,
+              "ttft_ms": 363,
+              "total_ms": 363
+            },
+            "raw": "{\"type\":\"message_start\",\"message\":{\"id\":\"beb44e92-4b7d-4c07-9591-81bf49395ac0\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"deepseek-flash\",\"content\":[],\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"input_tokens\":44,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":0,\"service_tier\":\"standard\"}}}\n{\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"\"}}\n{\"type\":\"ping\"}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"We\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" need\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" answer\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" exactly\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" word\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" p\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"ong\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\".\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"signature_delta\",\"signature\":\"beb44e92-4b7d-4c07-9591-81bf49395ac0\"}}\n{\"type\":\"content_block_stop\",\"index\":0}\n{\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n{\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"p\"}}\n{\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"ong\"}}\n{\"type\":\"content_block_stop\",\"index\":1}\n{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null},\"usage\":{\"input_tokens\":44,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":11,\"service_tier\":\"standard\",\"output_tokens_details\":{\"thinking_tokens\":8}}}\n{\"type\":\"message_stop\"}\n"
+          }
+        ]
+      },
+      {
+        "id": "messages:tool-use",
+        "name": "tool-use",
+        "intent": "positive",
+        "verdict": "PASS",
+        "support": true,
+        "evidence": [
+          {
+            "request": {
+              "model": "deepseek-flash",
+              "max_tokens": 1024,
+              "messages": [
+                {
+                  "role": "user",
+                  "content": "Call get_weather exactly once with location \"Shanghai\". After the tool result arrives, reply with exactly the receipt text."
+                }
+              ],
+              "stream": true,
+              "tools": [
+                {
+                  "name": "get_weather",
+                  "description": "Get the weather for a location",
+                  "input_schema": {
+                    "properties": {
+                      "location": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "location"
+                    ],
+                    "type": "object"
+                  }
+                }
+              ]
+            },
+            "http_status": 200,
+            "finish": "tool_use",
+            "terminal": "message_stop",
+            "usage": {
+              "cache_creation_input_tokens": 0,
+              "cache_read_input_tokens": 128,
+              "input_tokens": 186,
+              "output_tokens": 73,
+              "output_tokens_details": {
+                "thinking_tokens": 33
+              },
+              "service_tier": "standard"
+            },
+            "timing_ms": {
+              "ttfb_ms": 391,
+              "total_ms": 536
+            },
+            "raw": "{\"type\":\"message_start\",\"message\":{\"id\":\"82864286-f572-41b4-b300-96d4ffa9af02\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"deepseek-flash\",\"content\":[],\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"input_tokens\":186,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":128,\"output_tokens\":0,\"service_tier\":\"standard\"}}}\n{\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"\"}}\n{\"type\":\"ping\"}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"The\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" user\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" wants\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" me\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" to\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" call\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" get\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"_\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"weather\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" with\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" location\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" \\\"\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"Shang\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"hai\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"\\\"\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" exactly\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" once\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\",\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" then\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" reply\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" with\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" exactly\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" \\\"\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"the\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" receipt\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" text\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"\\\".\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" Let\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" me\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" call\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" the\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" tool\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\".\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"signature_delta\",\"signature\":\"82864286-f572-41b4-b300-96d4ffa9af02\"}}\n{\"type\":\"content_block_stop\",\"index\":0}\n{\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"tool_use\",\"id\":\"call_00_7e5oe9xaLUJJ90Wow29g5882\",\"name\":\"get_weather\",\"input\":{}}}\n{\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"\"}}\n{\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"location\"}}\n{\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"\\\"\"}}\n{\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\": \\\"\"}}\n{\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"Shang\"}}\n{\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"hai\"}}\n{\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"\\\"\"}}\n{\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"}\"}}\n{\"type\":\"content_block_stop\",\"index\":1}\n{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"tool_use\",\"stop_sequence\":null},\"usage\":{\"input_tokens\":186,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":128,\"output_tokens\":73,\"service_tier\":\"standard\",\"output_tokens_details\":{\"thinking_tokens\":33}}}\n{\"type\":\"message_stop\"}\n"
+          },
+          {
+            "request": {
+              "model": "deepseek-flash",
+              "max_tokens": 1024,
+              "messages": [
+                {
+                  "role": "user",
+                  "content": "Call get_weather exactly once with location \"Shanghai\". After the tool result arrives, reply with exactly the receipt text."
+                },
+                {
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "signature": "82864286-f572-41b4-b300-96d4ffa9af02",
+                      "thinking": "The user wants me to call get_weather with location \"Shanghai\" exactly once, then reply with exactly \"the receipt text\". Let me call the tool.",
+                      "type": "thinking"
+                    },
+                    {
+                      "id": "call_00_7e5oe9xaLUJJ90Wow29g5882",
+                      "input": {
+                        "location": "Shanghai"
+                      },
+                      "name": "get_weather",
+                      "type": "tool_use"
+                    }
+                  ]
+                },
+                {
+                  "role": "user",
+                  "content": [
+                    {
+                      "content": "RCPT_91",
+                      "tool_use_id": "call_00_7e5oe9xaLUJJ90Wow29g5882",
+                      "type": "tool_result"
+                    }
+                  ]
+                }
+              ],
+              "stream": true,
+              "tools": [
+                {
+                  "name": "get_weather",
+                  "description": "Get the weather for a location",
+                  "input_schema": {
+                    "properties": {
+                      "location": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "location"
+                    ],
+                    "type": "object"
+                  }
+                }
+              ],
+              "tool_choice": {
+                "type": "none"
+              }
+            },
+            "http_status": 200,
+            "finish": "end_turn",
+            "terminal": "message_stop",
+            "usage": {
+              "cache_creation_input_tokens": 0,
+              "cache_read_input_tokens": 0,
+              "input_tokens": 145,
+              "output_tokens": 6,
+              "output_tokens_details": {
+                "thinking_tokens": 0
+              },
+              "service_tier": "standard"
+            },
+            "timing_ms": {
+              "ttfb_ms": 70,
+              "ttft_ms": 343,
+              "total_ms": 351
+            },
+            "raw": "{\"type\":\"message_start\",\"message\":{\"id\":\"a5ee9c8a-746e-4260-85ef-f7ef423a23b6\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"deepseek-flash\",\"content\":[],\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"input_tokens\":145,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":0,\"service_tier\":\"standard\"}}}\n{\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"\"}}\n{\"type\":\"ping\"}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"signature_delta\",\"signature\":\"a5ee9c8a-746e-4260-85ef-f7ef423a23b6\"}}\n{\"type\":\"content_block_stop\",\"index\":0}\n{\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n{\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"R\"}}\n{\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"CP\"}}\n{\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"T\"}}\n{\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"_\"}}\n{\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"91\"}}\n{\"type\":\"content_block_stop\",\"index\":1}\n{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null},\"usage\":{\"input_tokens\":145,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":6,\"service_tier\":\"standard\",\"output_tokens_details\":{\"thinking_tokens\":0}}}\n{\"type\":\"message_stop\"}\n"
+          }
+        ]
+      },
+      {
+        "id": "messages:stream-usage",
+        "name": "stream-usage",
+        "intent": "positive",
+        "verdict": "PASS",
+        "support": true,
+        "evidence": [
+          {
+            "request": {
+              "model": "deepseek-flash",
+              "max_tokens": 1024,
+              "messages": [
+                {
+                  "role": "user",
+                  "content": "Reply with exactly the word: pong"
+                }
+              ],
+              "stream": true
+            },
+            "http_status": 200,
+            "finish": "end_turn",
+            "terminal": "message_stop",
+            "usage": {
+              "cache_creation_input_tokens": 0,
+              "cache_read_input_tokens": 0,
+              "input_tokens": 38,
+              "output_tokens": 12,
+              "output_tokens_details": {
+                "thinking_tokens": 9
+              },
+              "service_tier": "standard"
+            },
+            "timing_ms": {
+              "ttfb_ms": 107,
+              "ttft_ms": 235,
+              "total_ms": 235
+            },
+            "raw": "{\"type\":\"message_start\",\"message\":{\"id\":\"39862efe-32f0-4447-9ce0-b39bd7fa3789\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"deepseek-flash\",\"content\":[],\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"input_tokens\":38,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":0,\"service_tier\":\"standard\"}}}\n{\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"\"}}\n{\"type\":\"ping\"}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"We\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" need\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" must\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" reply\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" exactly\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" \\\"\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"p\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"ong\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"\\\".\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"signature_delta\",\"signature\":\"39862efe-32f0-4447-9ce0-b39bd7fa3789\"}}\n{\"type\":\"content_block_stop\",\"index\":0}\n{\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n{\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"p\"}}\n{\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"ong\"}}\n{\"type\":\"content_block_stop\",\"index\":1}\n{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null},\"usage\":{\"input_tokens\":38,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":12,\"service_tier\":\"standard\",\"output_tokens_details\":{\"thinking_tokens\":9}}}\n{\"type\":\"message_stop\"}\n"
+          }
+        ]
+      },
+      {
+        "id": "messages:probe-temperature-0",
+        "name": "probe-temperature-0",
+        "intent": "probe",
+        "verdict": "PASS",
+        "support": true,
+        "evidence": [
+          {
+            "request": {
+              "max_tokens": 16,
+              "messages": [
+                {
+                  "content": "Reply with exactly the word: pong",
+                  "role": "user"
+                }
+              ],
+              "model": "deepseek-flash",
+              "temperature": 0
+            },
+            "http_status": 200,
+            "finish": "max_tokens",
+            "terminal": "max_tokens",
+            "usage": {
+              "input_tokens": 38,
+              "cache_creation_input_tokens": 0,
+              "cache_read_input_tokens": 0,
+              "output_tokens": 16,
+              "service_tier": "standard",
+              "output_tokens_details": {
+                "thinking_tokens": 16
+              }
+            },
+            "timing_ms": {
+              "total_ms": 264
+            },
+            "raw": "{\"id\":\"8e9147d1-775c-446a-8bd2-ab960dbe0c07\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"deepseek-flash\",\"content\":[{\"type\":\"thinking\",\"thinking\":\"We need answer exactly word pong. Need be careful user asks reply exactly word\",\"signature\":\"8e9147d1-775c-446a-8bd2-ab960dbe0c07\"}],\"stop_reason\":\"max_tokens\",\"stop_sequence\":null,\"usage\":{\"input_tokens\":38,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":16,\"service_tier\":\"standard\",\"output_tokens_details\":{\"thinking_tokens\":16}}}"
+          }
+        ]
+      },
+      {
+        "id": "messages:probe-temperature-1",
+        "name": "probe-temperature-1",
+        "intent": "probe",
+        "verdict": "PASS",
+        "support": true,
+        "evidence": [
+          {
+            "request": {
+              "max_tokens": 16,
+              "messages": [
+                {
+                  "content": "Reply with exactly the word: pong",
+                  "role": "user"
+                }
+              ],
+              "model": "deepseek-flash",
+              "temperature": 1
+            },
+            "http_status": 200,
+            "finish": "end_turn",
+            "terminal": "end_turn",
+            "usage": {
+              "input_tokens": 38,
+              "cache_creation_input_tokens": 0,
+              "cache_read_input_tokens": 0,
+              "output_tokens": 14,
+              "service_tier": "standard",
+              "output_tokens_details": {
+                "thinking_tokens": 11
+              }
+            },
+            "timing_ms": {
+              "total_ms": 245
+            },
+            "raw": "{\"id\":\"8a4144c1-fd95-44de-9fe8-aff2a396f2e1\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"deepseek-flash\",\"content\":[{\"type\":\"thinking\",\"thinking\":\"We need answer exactly word pong. Need obey.\",\"signature\":\"8a4144c1-fd95-44de-9fe8-aff2a396f2e1\"},{\"type\":\"text\",\"text\":\"pong\"}],\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"usage\":{\"input_tokens\":38,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":14,\"service_tier\":\"standard\",\"output_tokens_details\":{\"thinking_tokens\":11}}}"
+          }
+        ]
+      },
+      {
+        "id": "messages:probe-temperature-below",
+        "name": "probe-temperature-below",
+        "intent": "probe",
+        "verdict": "PASS",
+        "support": true,
+        "evidence": [
+          {
+            "request": {
+              "max_tokens": 16,
+              "messages": [
+                {
+                  "content": "Reply with exactly the word: pong",
+                  "role": "user"
+                }
+              ],
+              "model": "deepseek-flash",
+              "temperature": -0.1
+            },
+            "http_status": 400,
+            "error": {
+              "type": "invalid_request_error",
+              "message": "Invalid temperature value, the valid range of temperature is [0, 2] (request_id: 87321568-2fd3-470b-9485-c2f52dbee7d6)"
+            },
+            "err": "HTTP 400: {\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"Invalid temperature value, the valid range of temperature is [0, 2] (request_id: 87321568-2fd3-470b-9485-c2f52dbee7d6)\"}}",
+            "timing_ms": {
+              "total_ms": 66
+            },
+            "raw": "{\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"Invalid temperature value, the valid range of temperature is [0, 2] (request_id: 87321568-2fd3-470b-9485-c2f52dbee7d6)\"}}"
+          }
+        ]
+      },
+      {
+        "id": "messages:probe-temperature-above",
+        "name": "probe-temperature-above",
+        "intent": "probe",
+        "verdict": "PASS",
+        "support": true,
+        "evidence": [
+          {
+            "request": {
+              "max_tokens": 16,
+              "messages": [
+                {
+                  "content": "Reply with exactly the word: pong",
+                  "role": "user"
+                }
+              ],
+              "model": "deepseek-flash",
+              "temperature": 1.1
+            },
+            "http_status": 200,
+            "finish": "end_turn",
+            "terminal": "end_turn",
+            "usage": {
+              "input_tokens": 38,
+              "cache_creation_input_tokens": 0,
+              "cache_read_input_tokens": 0,
+              "output_tokens": 10,
+              "service_tier": "standard",
+              "output_tokens_details": {
+                "thinking_tokens": 7
+              }
+            },
+            "timing_ms": {
+              "total_ms": 455
+            },
+            "raw": "{\"id\":\"e16d5c5e-2c39-4565-a402-36569b9adb5d\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"deepseek-flash\",\"content\":[{\"type\":\"thinking\",\"thinking\":\"We need answer exactly pong.\",\"signature\":\"e16d5c5e-2c39-4565-a402-36569b9adb5d\"},{\"type\":\"text\",\"text\":\"pong\"}],\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"usage\":{\"input_tokens\":38,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":10,\"service_tier\":\"standard\",\"output_tokens_details\":{\"thinking_tokens\":7}}}"
+          }
+        ]
+      },
+      {
+        "id": "messages:probe-top_p-0",
+        "name": "probe-top_p-0",
+        "intent": "probe",
+        "verdict": "PASS",
+        "support": true,
+        "evidence": [
+          {
+            "request": {
+              "max_tokens": 16,
+              "messages": [
+                {
+                  "content": "Reply with exactly the word: pong",
+                  "role": "user"
+                }
+              ],
+              "model": "deepseek-flash",
+              "top_p": 0
+            },
+            "http_status": 400,
+            "error": {
+              "type": "invalid_request_error",
+              "message": "Invalid top_p value, the valid range of top_p is (0, 1.0] (request_id: d35d903c-700a-4160-82ca-55ae5e51bbc9)"
+            },
+            "err": "HTTP 400: {\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"Invalid top_p value, the valid range of top_p is (0, 1.0] (request_id: d35d903c-700a-4160-82ca-55ae5e51bbc9)\"}}",
+            "timing_ms": {
+              "total_ms": 101
+            },
+            "raw": "{\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"Invalid top_p value, the valid range of top_p is (0, 1.0] (request_id: d35d903c-700a-4160-82ca-55ae5e51bbc9)\"}}"
+          }
+        ]
+      },
+      {
+        "id": "messages:probe-top_p-1",
+        "name": "probe-top_p-1",
+        "intent": "probe",
+        "verdict": "PASS",
+        "support": true,
+        "evidence": [
+          {
+            "request": {
+              "max_tokens": 16,
+              "messages": [
+                {
+                  "content": "Reply with exactly the word: pong",
+                  "role": "user"
+                }
+              ],
+              "model": "deepseek-flash",
+              "top_p": 1
+            },
+            "http_status": 200,
+            "finish": "end_turn",
+            "terminal": "end_turn",
+            "usage": {
+              "input_tokens": 38,
+              "cache_creation_input_tokens": 0,
+              "cache_read_input_tokens": 0,
+              "output_tokens": 11,
+              "service_tier": "standard",
+              "output_tokens_details": {
+                "thinking_tokens": 8
+              }
+            },
+            "timing_ms": {
+              "total_ms": 204
+            },
+            "raw": "{\"id\":\"96a0d46f-5746-468a-8d0e-f68133b65ece\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"deepseek-flash\",\"content\":[{\"type\":\"thinking\",\"thinking\":\"We need answer exactly word pong.\",\"signature\":\"96a0d46f-5746-468a-8d0e-f68133b65ece\"},{\"type\":\"text\",\"text\":\"pong\"}],\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"usage\":{\"input_tokens\":38,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":11,\"service_tier\":\"standard\",\"output_tokens_details\":{\"thinking_tokens\":8}}}"
+          }
+        ]
+      },
+      {
+        "id": "messages:probe-top_p-above",
+        "name": "probe-top_p-above",
+        "intent": "probe",
+        "verdict": "PASS",
+        "support": true,
+        "evidence": [
+          {
+            "request": {
+              "max_tokens": 16,
+              "messages": [
+                {
+                  "content": "Reply with exactly the word: pong",
+                  "role": "user"
+                }
+              ],
+              "model": "deepseek-flash",
+              "top_p": 1.1
+            },
+            "http_status": 400,
+            "error": {
+              "type": "invalid_request_error",
+              "message": "Invalid top_p value, the valid range of top_p is (0, 1.0] (request_id: 52332c89-0ab9-4f53-b30f-c50a9435cd3f)"
+            },
+            "err": "HTTP 400: {\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"Invalid top_p value, the valid range of top_p is (0, 1.0] (request_id: 52332c89-0ab9-4f53-b30f-c50a9435cd3f)\"}}",
+            "timing_ms": {
+              "total_ms": 70
+            },
+            "raw": "{\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"Invalid top_p value, the valid range of top_p is (0, 1.0] (request_id: 52332c89-0ab9-4f53-b30f-c50a9435cd3f)\"}}"
+          }
+        ]
+      },
+      {
+        "id": "messages:probe-stop-16",
+        "name": "probe-stop-16",
+        "intent": "probe",
+        "verdict": "PASS",
+        "support": true,
+        "evidence": [
+          {
+            "request": {
+              "max_tokens": 16,
+              "messages": [
+                {
+                  "content": "Reply with exactly the word: pong",
+                  "role": "user"
+                }
+              ],
+              "model": "deepseek-flash",
+              "stop_sequences": [
+                "stop_0",
+                "stop_1",
+                "stop_2",
+                "stop_3",
+                "stop_4",
+                "stop_5",
+                "stop_6",
+                "stop_7",
+                "stop_8",
+                "stop_9",
+                "stop_10",
+                "stop_11",
+                "stop_12",
+                "stop_13",
+                "stop_14",
+                "stop_15"
+              ]
+            },
+            "http_status": 200,
+            "finish": "end_turn",
+            "terminal": "end_turn",
+            "usage": {
+              "input_tokens": 38,
+              "cache_creation_input_tokens": 0,
+              "cache_read_input_tokens": 0,
+              "output_tokens": 10,
+              "service_tier": "standard",
+              "output_tokens_details": {
+                "thinking_tokens": 7
+              }
+            },
+            "timing_ms": {
+              "total_ms": 258
+            },
+            "raw": "{\"id\":\"734e9899-c07e-4d71-9d6e-624a0febb6ca\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"deepseek-flash\",\"content\":[{\"type\":\"thinking\",\"thinking\":\"We need answer exactly pong.\",\"signature\":\"734e9899-c07e-4d71-9d6e-624a0febb6ca\"},{\"type\":\"text\",\"text\":\"pong\"}],\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"usage\":{\"input_tokens\":38,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":10,\"service_tier\":\"standard\",\"output_tokens_details\":{\"thinking_tokens\":7}}}"
+          }
+        ]
+      },
+      {
+        "id": "messages:probe-stop-17",
+        "name": "probe-stop-17",
+        "intent": "probe",
+        "verdict": "PASS",
+        "support": true,
+        "evidence": [
+          {
+            "request": {
+              "max_tokens": 16,
+              "messages": [
+                {
+                  "content": "Reply with exactly the word: pong",
+                  "role": "user"
+                }
+              ],
+              "model": "deepseek-flash",
+              "stop_sequences": [
+                "stop_0",
+                "stop_1",
+                "stop_2",
+                "stop_3",
+                "stop_4",
+                "stop_5",
+                "stop_6",
+                "stop_7",
+                "stop_8",
+                "stop_9",
+                "stop_10",
+                "stop_11",
+                "stop_12",
+                "stop_13",
+                "stop_14",
+                "stop_15",
+                "stop_16"
+              ]
+            },
+            "http_status": 400,
+            "error": {
+              "type": "invalid_request_error",
+              "message": "Stop string array too long: 17 (request_id: 207f5fbd-2338-41b7-9ec8-b69a336886ff)"
+            },
+            "err": "HTTP 400: {\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"Stop string array too long: 17 (request_id: 207f5fbd-2338-41b7-9ec8-b69a336886ff)\"}}",
+            "timing_ms": {
+              "total_ms": 207
+            },
+            "raw": "{\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"Stop string array too long: 17 (request_id: 207f5fbd-2338-41b7-9ec8-b69a336886ff)\"}}"
+          }
+        ]
+      },
+      {
+        "id": "messages:probe-max-tokens-0",
+        "name": "probe-max-tokens-0",
+        "intent": "probe",
+        "verdict": "PASS",
+        "support": true,
+        "evidence": [
+          {
+            "request": {
+              "max_tokens": 0,
+              "messages": [
+                {
+                  "content": "Reply with exactly the word: pong",
+                  "role": "user"
+                }
+              ],
+              "model": "deepseek-flash"
+            },
+            "http_status": 400,
+            "error": {
+              "type": "invalid_request_error",
+              "message": "Invalid max_tokens value, the valid range of max_tokens is [1, 393216] (request_id: 530165f4-1ec8-4ec4-918d-aa845873ec86)"
+            },
+            "err": "HTTP 400: {\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"Invalid max_tokens value, the valid range of max_tokens is [1, 393216] (request_id: 530165f4-1ec8-4ec4-918d-aa845873ec86)\"}}",
+            "timing_ms": {
+              "total_ms": 212
+            },
+            "raw": "{\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"Invalid max_tokens value, the valid range of max_tokens is [1, 393216] (request_id: 530165f4-1ec8-4ec4-918d-aa845873ec86)\"}}"
+          }
+        ]
+      },
+      {
+        "id": "messages:auth-invalid",
+        "name": "auth-invalid",
+        "intent": "negative",
+        "verdict": "PASS",
+        "support": true,
+        "evidence": [
+          {
+            "request": {
+              "max_tokens": 16,
+              "messages": [
+                {
+                  "content": "Reply with exactly the word: pong",
+                  "role": "user"
+                }
+              ],
+              "model": "deepseek-flash"
+            },
+            "http_status": 401,
+            "error": {
+              "type": "authentication_error",
+              "message": "Authentication Fails, Your api key: ****tial is invalid (request_id: 6f2e3f20-56dd-4070-90c8-6520f1deabd8)"
+            },
+            "err": "HTTP 401: {\"type\":\"error\",\"error\":{\"type\":\"authentication_error\",\"message\":\"Authentication Fails, Your api key: ****tial is invalid (request_id: 6f2e3f20-56dd-4070-90c8-6520f1deabd8)\"}}",
+            "timing_ms": {
+              "total_ms": 78
+            },
+            "raw": "{\"type\":\"error\",\"error\":{\"type\":\"authentication_error\",\"message\":\"Authentication Fails, Your api key: ****tial is invalid (request_id: 6f2e3f20-56dd-4070-90c8-6520f1deabd8)\"}}"
+          }
+        ]
+      },
+      {
+        "id": "messages:auth-missing",
+        "name": "auth-missing",
+        "intent": "negative",
+        "verdict": "PASS",
+        "support": true,
+        "evidence": [
+          {
+            "request": {
+              "max_tokens": 16,
+              "messages": [
+                {
+                  "content": "Reply with exactly the word: pong",
+                  "role": "user"
+                }
+              ],
+              "model": "deepseek-flash"
+            },
+            "http_status": 401,
+            "error": {
+              "type": "authentication_error",
+              "message": "Authentication Fails (governor) (request_id: 8378ec3e-711d-4db6-8e10-a303a516e0fc)"
+            },
+            "err": "HTTP 401: {\"type\":\"error\",\"error\":{\"type\":\"authentication_error\",\"message\":\"Authentication Fails (governor) (request_id: 8378ec3e-711d-4db6-8e10-a303a516e0fc)\"}}",
+            "timing_ms": {
+              "total_ms": 331
+            },
+            "raw": "{\"type\":\"error\",\"error\":{\"type\":\"authentication_error\",\"message\":\"Authentication Fails (governor) (request_id: 8378ec3e-711d-4db6-8e10-a303a516e0fc)\"}}"
+          }
+        ]
+      },
+      {
+        "id": "messages:missing-model",
+        "name": "missing-model",
+        "intent": "negative",
+        "verdict": "PASS",
+        "support": true,
+        "evidence": [
+          {
+            "request": {
+              "max_tokens": 16,
+              "messages": [
+                {
+                  "content": "Reply with exactly the word: pong",
+                  "role": "user"
+                }
+              ]
+            },
+            "http_status": 422,
+            "error": {
+              "type": "invalid_request_error",
+              "message": "Failed to deserialize the JSON body into the target type: missing field `model` at line 1 column 92 (request_id: 91cc6b67-e9f7-4f47-b6b1-8b6591c7bfc5)"
+            },
+            "err": "HTTP 422: {\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"Failed to deserialize the JSON body into the target type: missing field `model` at line 1 column 92 (request_id: 91cc6b67-e9f7-4f47-b6b1-8b6591c7bfc5)\"}}",
+            "timing_ms": {
+              "total_ms": 177
+            },
+            "raw": "{\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"Failed to deserialize the JSON body into the target type: missing field `model` at line 1 column 92 (request_id: 91cc6b67-e9f7-4f47-b6b1-8b6591c7bfc5)\"}}"
+          }
+        ]
+      },
+      {
+        "id": "messages:missing-required",
+        "name": "missing-required",
+        "intent": "negative",
+        "verdict": "PASS",
+        "support": true,
+        "evidence": [
+          {
+            "request": {
+              "max_tokens": 16,
+              "model": "deepseek-flash"
+            },
+            "http_status": 422,
+            "error": {
+              "type": "invalid_request_error",
+              "message": "Failed to deserialize the JSON body into the target type: missing field `messages` at line 1 column 42 (request_id: 6f3540ce-5da2-4fe0-b2be-883335cdf9eb)"
+            },
+            "err": "HTTP 422: {\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"Failed to deserialize the JSON body into the target type: missing field `messages` at line 1 column 42 (request_id: 6f3540ce-5da2-4fe0-b2be-883335cdf9eb)\"}}",
+            "timing_ms": {
+              "total_ms": 238
+            },
+            "raw": "{\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"Failed to deserialize the JSON body into the target type: missing field `messages` at line 1 column 42 (request_id: 6f3540ce-5da2-4fe0-b2be-883335cdf9eb)\"}}"
+          }
+        ]
+      },
+      {
+        "id": "messages:invalid-param",
+        "name": "invalid-param",
+        "intent": "negative",
+        "verdict": "PASS",
+        "support": true,
+        "evidence": [
+          {
+            "request": {
+              "max_tokens": -1,
+              "messages": [
+                {
+                  "content": "Reply with exactly the word: pong",
+                  "role": "user"
+                }
+              ],
+              "model": "deepseek-flash"
+            },
+            "http_status": 422,
+            "error": {
+              "type": "invalid_request_error",
+              "message": "Failed to deserialize the JSON body into the target type: max_tokens: invalid value: integer `-1`, expected u32 at line 1 column 16 (request_id: 579c2b4f-f38c-4641-a457-021895521fe3)"
+            },
+            "err": "HTTP 422: {\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"Failed to deserialize the JSON body into the target type: max_tokens: invalid value: integer `-1`, expected u32 at line 1 column 16 (request_id: 579c2b4f-f38c-4641-a457-021895521fe3)\"}}",
+            "timing_ms": {
+              "total_ms": 301
+            },
+            "raw": "{\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"Failed to deserialize the JSON body into the target type: max_tokens: invalid value: integer `-1`, expected u32 at line 1 column 16 (request_id: 579c2b4f-f38c-4641-a457-021895521fe3)\"}}"
+          }
+        ]
+      }
+    ]
+  }
+]
