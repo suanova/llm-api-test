@@ -96,6 +96,25 @@ func probeRangeReject(path string, raw map[string]json.RawMessage) (msg, param s
 			}
 		}
 	}
+	if strings.HasSuffix(path, "/chat/completions") {
+		if v, ok := raw["max_tokens"]; ok {
+			var n int
+			if json.Unmarshal(v, &n) == nil && n > 393216 {
+				return "max_tokens out of range", "max_tokens"
+			}
+		}
+	}
+	return "", ""
+}
+
+// probeStreamReject rejects a non-boolean stream value before typed decode.
+func probeStreamReject(raw map[string]json.RawMessage) (msg, param string) {
+	if v, ok := raw["stream"]; ok {
+		var b bool
+		if json.Unmarshal(v, &b) != nil {
+			return "stream must be boolean", "stream"
+		}
+	}
 	return "", ""
 }
 
@@ -182,13 +201,68 @@ func probeToolChoiceIsNone(raw map[string]json.RawMessage) bool {
 }
 
 // probeChatReasoningOn reports whether the mock should include
-// reasoning_content for a chat request.
+// reasoning_content for a chat request: thinking is on by default unless
+// explicitly disabled.
 func probeChatReasoningOn(raw map[string]json.RawMessage) bool {
-	if s, ok := rawStringValue(raw, "reasoning_effort"); ok && s != "" && s != "none" {
-		return true
+	on := true
+	if s, ok := rawStringValue(raw, "reasoning_effort"); ok && s == "none" {
+		on = false
 	}
 	if th, ok := rawObjectValue(raw, "thinking"); ok {
+		if typ, ok := rawStringValue(th, "type"); ok && typ == "disabled" {
+			on = false
+		}
+	}
+	return on
+}
+
+// probeChatHistoryMissingReasoning reports whether a thinking-on tool request
+// ending in a tool result omits reasoning_content on an assistant tool call.
+func probeChatHistoryMissingReasoning(raw map[string]json.RawMessage) bool {
+	toolsRaw, ok := raw["tools"]
+	if !ok {
+		return false
+	}
+	var tools []json.RawMessage
+	if json.Unmarshal(toolsRaw, &tools) != nil || len(tools) == 0 {
+		return false
+	}
+	explicitOn := false
+	if th, ok := rawObjectValue(raw, "thinking"); ok {
 		if typ, ok := rawStringValue(th, "type"); ok && typ == "enabled" {
+			explicitOn = true
+		}
+	}
+	if s, ok := rawStringValue(raw, "reasoning_effort"); ok && s != "" && s != "none" {
+		explicitOn = true
+	}
+	if !explicitOn {
+		return false
+	}
+	msgsRaw, ok := raw["messages"]
+	if !ok {
+		return false
+	}
+	var msgs []map[string]json.RawMessage
+	if json.Unmarshal(msgsRaw, &msgs) != nil || len(msgs) == 0 {
+		return false
+	}
+	if lastRole, _ := rawStringValue(msgs[len(msgs)-1], "role"); lastRole != "tool" {
+		return false
+	}
+	for _, m := range msgs {
+		if role, _ := rawStringValue(m, "role"); role != "assistant" {
+			continue
+		}
+		tcsRaw, ok := m["tool_calls"]
+		if !ok {
+			continue
+		}
+		var tcs []json.RawMessage
+		if json.Unmarshal(tcsRaw, &tcs) != nil || len(tcs) == 0 {
+			continue
+		}
+		if rc, ok := rawStringValue(m, "reasoning_content"); !ok || rc == "" {
 			return true
 		}
 	}
@@ -291,6 +365,15 @@ func chatCapabilityReject(raw map[string]json.RawMessage) (msg, param string) {
 		if typ, ok := rawStringValue(th, "type"); ok && typ != "enabled" && typ != "disabled" {
 			return "thinking type invalid", "thinking"
 		}
+	}
+	if _, ok := raw["stream_options"]; ok {
+		var on bool
+		if v, ok := raw["stream"]; !ok || json.Unmarshal(v, &on) != nil || !on {
+			return "stream_options should be set along with stream = true", "stream_options"
+		}
+	}
+	if probeChatHistoryMissingReasoning(raw) {
+		return "reasoning_content must be passed back", "reasoning_content"
 	}
 	if toolsRaw, ok := raw["tools"]; ok {
 		var tools []map[string]json.RawMessage
@@ -975,6 +1058,10 @@ func apiMockHandler(t *testing.T) http.HandlerFunc {
 		}
 		if _, ok := raw["model"]; !ok {
 			reject(http.StatusBadRequest, "invalid_request_error", "model", "model is required")
+			return
+		}
+		if msg, param := probeStreamReject(raw); param != "" {
+			reject(http.StatusBadRequest, "invalid_request_error", param, msg)
 			return
 		}
 		if msg, param := probeRangeReject(r.URL.Path, raw); param != "" {

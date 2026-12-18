@@ -176,6 +176,64 @@ func chatImageAnswerOK(want int) func(*Result) map[string]string {
 	}
 }
 
+// chatReasoningHistoryBody builds a multi-turn reasoning history probe body.
+// With tools the last message is a tool result and the assistant tool call
+// history carries reasoning_content when withReasoning is true; without tools
+// a plain assistant turn carries reasoning_content.
+func chatReasoningHistoryBody(prompt string, withTools, withReasoning bool) func(string) map[string]any {
+	return func(model string) map[string]any {
+		if !withTools {
+			return map[string]any{
+				"model": model,
+				"messages": []any{
+					map[string]any{"role": "user", "content": prompt},
+					map[string]any{
+						"role":              "assistant",
+						"content":           "OK",
+						"reasoning_content": "I will reply OK.",
+					},
+					map[string]any{"role": "user", "content": prompt},
+				},
+				"thinking":   map[string]any{"type": "enabled"},
+				"max_tokens": 256,
+			}
+		}
+		assistant := map[string]any{
+			"role":    "assistant",
+			"content": "Calling record.",
+			"tool_calls": []any{
+				map[string]any{
+					"id":   "call_probe_1",
+					"type": "function",
+					"function": map[string]any{
+						"name":      "record",
+						"arguments": `{"code":"probe","count":1,"ok":true}`,
+					},
+				},
+			},
+		}
+		if withReasoning {
+			assistant["reasoning_content"] = "The user wants the record tool called with code=probe, count=1, ok=true."
+		}
+		return map[string]any{
+			"model": model,
+			"messages": []any{
+				map[string]any{"role": "user", "content": prompt},
+				assistant,
+				map[string]any{
+					"role":         "tool",
+					"tool_call_id": "call_probe_1",
+					"content":      `{"receipt":"R1"}`,
+				},
+			},
+			"thinking":         map[string]any{"type": "enabled"},
+			"reasoning_effort": "high",
+			"max_tokens":       256,
+			"tools":            []any{chatRecordTool("record")},
+		}
+	}
+}
+
 // probeCases are the sampling and capability probes for the chat format.
 func probeCases(client *Client, prof *profile.Profile) []registry.CompatCase {
 	base := chatBaseBody
@@ -234,12 +292,17 @@ func probeCases(client *Client, prof *profile.Profile) []registry.CompatCase {
 		mk("probe-top_p-0", "POST /v1/chat/completions probe top_p=0", with("top_p", 0), nil),
 		mk("probe-top_p-1", "POST /v1/chat/completions probe top_p=1", with("top_p", 1), nil),
 		mk("probe-top_p-above", "POST /v1/chat/completions probe top_p=1.1", with("top_p", 1.1), nil),
+		mk("probe-top_p-0.5", "POST /v1/chat/completions probe top_p=0.5", with("top_p", 0.5), nil),
 		mk("probe-stop-16", "POST /v1/chat/completions probe stop list of 16", with("stop", stopItems(16)), nil),
 		mk("probe-stop-17", "POST /v1/chat/completions probe stop list of 17", with("stop", stopItems(17)), nil),
+		mk("probe-stop-string", "POST /v1/chat/completions probe stop single string", with("stop", "STOP"), nil),
 		mk("probe-logprobs-0", "POST /v1/chat/completions probe logprobs top_logprobs=0", withLogprobs(0), chatLogprobsPresent),
 		mk("probe-logprobs-20", "POST /v1/chat/completions probe logprobs top_logprobs=20", withLogprobs(20), chatLogprobsPresent),
 		mk("probe-logprobs-21", "POST /v1/chat/completions probe logprobs top_logprobs=21", withLogprobs(21), nil),
 		mk("probe-max-completion-tokens-0", "POST /v1/chat/completions probe max_completion_tokens=0", with("max_completion_tokens", 0), nil),
+		mk("probe-stream-options-without-stream", "POST /v1/chat/completions probe stream_options without stream",
+			with("stream_options", map[string]any{"include_usage": true}), nil),
+		mk("probe-stream-invalid", "POST /v1/chat/completions probe invalid stream type", with("stream", "invalid"), nil),
 
 		// Thinking / reasoning.
 		mk("probe-reasoning-effort-none", "POST /v1/chat/completions probe reasoning_effort=none",
@@ -252,12 +315,20 @@ func probeCases(client *Client, prof *profile.Profile) []registry.CompatCase {
 			capWith(chatProbePrompt, func(b map[string]any) { b["reasoning_effort"] = "max" }), chatReasoningPresent),
 		mk("probe-reasoning-effort-minimal", "POST /v1/chat/completions probe reasoning_effort=minimal",
 			capWith(chatProbePrompt, func(b map[string]any) { b["reasoning_effort"] = "minimal" }), chatReasoningPresent),
+		mk("probe-reasoning-effort-medium", "POST /v1/chat/completions probe reasoning_effort=medium",
+			capWith(chatProbePrompt, func(b map[string]any) { b["reasoning_effort"] = "medium" }), chatReasoningPresent),
+		mk("probe-reasoning-effort-xhigh", "POST /v1/chat/completions probe reasoning_effort=xhigh",
+			capWith(chatProbePrompt, func(b map[string]any) { b["reasoning_effort"] = "xhigh" }), chatReasoningPresent),
+		mk("probe-reasoning-effort-ultra", "POST /v1/chat/completions probe reasoning_effort=ultra",
+			capWith(chatProbePrompt, func(b map[string]any) { b["reasoning_effort"] = "ultra" }), chatReasoningPresent),
 		mk("probe-reasoning-effort-invalid", "POST /v1/chat/completions probe reasoning_effort=invalid_effort",
 			capWith(chatProbePrompt, func(b map[string]any) { b["reasoning_effort"] = "invalid_effort" }), nil),
 		mk("probe-thinking-disabled", "POST /v1/chat/completions probe thinking.type=disabled",
 			capWith(chatProbePrompt, func(b map[string]any) { b["thinking"] = map[string]any{"type": "disabled"} }), chatReasoningPresent),
 		mk("probe-thinking-enabled", "POST /v1/chat/completions probe thinking.type=enabled",
 			capWith(chatProbePrompt, func(b map[string]any) { b["thinking"] = map[string]any{"type": "enabled"} }), chatReasoningPresent),
+		mk("probe-thinking-default", "POST /v1/chat/completions probe default thinking",
+			capWith(chatProbePrompt, func(map[string]any) {}), chatReasoningPresent),
 
 		// Tools.
 		mk("probe-tool-choice-none", "POST /v1/chat/completions probe tool_choice=none",
@@ -316,6 +387,12 @@ func probeCases(client *Client, prof *profile.Profile) []registry.CompatCase {
 				b["tools"] = []any{chatRecordTool("record")}
 				b["tool_choice"] = "required"
 			}), chatToolCallPresent),
+		mk("probe-reasoning-history-tools", "POST /v1/chat/completions probe reasoning history with tools",
+			chatReasoningHistoryBody(chatToolPrompt, true, true), nil),
+		mk("probe-reasoning-history-tools-missing", "POST /v1/chat/completions probe reasoning history missing content",
+			chatReasoningHistoryBody(chatToolPrompt, true, false), nil),
+		mk("probe-reasoning-history-no-tools", "POST /v1/chat/completions probe reasoning history without tools",
+			chatReasoningHistoryBody(chatProbePrompt, false, true), nil),
 
 		// Structured output / output budget.
 		mk("probe-response-format-json-object", "POST /v1/chat/completions probe response_format=json_object",
@@ -334,6 +411,10 @@ func probeCases(client *Client, prof *profile.Profile) []registry.CompatCase {
 			capWith(chatProbePrompt, both(off, func(b map[string]any) { b["max_tokens"] = 0 })), nil),
 		mk("probe-max-tokens-field-below", "POST /v1/chat/completions probe max_tokens=-1",
 			capWith(chatProbePrompt, both(off, func(b map[string]any) { b["max_tokens"] = -1 })), nil),
+		mk("probe-max-tokens-upper", "POST /v1/chat/completions probe max_tokens=393216",
+			capWith(chatProbePrompt, both(off, func(b map[string]any) { b["max_tokens"] = 393216 })), nil),
+		mk("probe-max-tokens-over", "POST /v1/chat/completions probe max_tokens=393217",
+			capWith(chatProbePrompt, both(off, func(b map[string]any) { b["max_tokens"] = 393217 })), nil),
 
 		// Sampling / protocol additions.
 		mk("probe-user-id-512", "POST /v1/chat/completions probe user_id length 512",
