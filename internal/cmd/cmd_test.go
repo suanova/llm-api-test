@@ -177,6 +177,29 @@ func probeCapabilityReject(path string, raw map[string]json.RawMessage) (msg, pa
 	if strings.HasSuffix(path, "/responses") {
 		return responsesCapabilityReject(raw)
 	}
+	if strings.HasSuffix(path, "/messages") {
+		return messagesCapabilityReject(raw)
+	}
+	return "", ""
+}
+
+// messagesCapabilityReject validates messages capability parameters.
+func messagesCapabilityReject(raw map[string]json.RawMessage) (msg, param string) {
+	if th, ok := rawObjectValue(raw, "thinking"); ok {
+		if typ, ok := rawStringValue(th, "type"); ok && typ != "enabled" && typ != "disabled" {
+			return "thinking type invalid", "thinking"
+		}
+	}
+	if oc, ok := rawObjectValue(raw, "output_config"); ok {
+		if eff, ok := rawStringValue(oc, "effort"); ok && eff != "low" && eff != "high" && eff != "max" {
+			return "output_config.effort invalid", "output_config"
+		}
+	}
+	if md, ok := rawObjectValue(raw, "metadata"); ok {
+		if uid, ok := rawStringValue(md, "user_id"); ok && (len(uid) > 512 || !probeToolNameRe.MatchString(uid)) {
+			return "metadata.user_id invalid", "metadata"
+		}
+	}
 	return "", ""
 }
 
@@ -591,7 +614,46 @@ func apiMockHandler(t *testing.T) http.HandlerFunc {
 		}
 	}
 	msgCacheTurns := 0
-	messagesPayload := func(req *messages.Request) payload {
+	messagesPayload := func(req *messages.Request, raw map[string]json.RawMessage) payload {
+		thinkingOn := false
+		if th, ok := rawObjectValue(raw, "thinking"); ok {
+			if typ, _ := rawStringValue(th, "type"); typ == "enabled" {
+				thinkingOn = true
+			}
+		}
+		toolChoiceType := func() string {
+			if s, ok := rawStringValue(raw, "tool_choice"); ok {
+				return s
+			}
+			if tc, ok := rawObjectValue(raw, "tool_choice"); ok {
+				typ, _ := rawStringValue(tc, "type")
+				return typ
+			}
+			return ""
+		}
+		textPayload := func(text string) payload {
+			content := []any{}
+			if thinkingOn {
+				content = append(content, map[string]any{"type": "thinking", "thinking": "thinking"})
+			}
+			content = append(content, map[string]any{"type": "text", "text": text})
+			delta, _ := json.Marshal(map[string]any{"type": "content_block_delta", "delta": map[string]any{"type": "text_delta", "text": text}})
+			js, _ := json.Marshal(map[string]any{
+				"content":     content,
+				"stop_reason": "end_turn",
+				"usage":       map[string]any{"input_tokens": 10, "output_tokens": 5},
+			})
+			return payload{
+				events: []string{
+					`{"type":"content_block_start","content_block":{"type":"text","text":""}}`,
+					string(delta),
+					`{"type":"content_block_stop"}`,
+					`{"type":"message_delta","usage":{"input_tokens":10,"output_tokens":5}}`,
+					`{"type":"message_stop"}`,
+				},
+				json: string(js),
+			}
+		}
 		if len(req.Messages) > 0 {
 			if s := promptText(req.Messages[0].Content); s != "" {
 				if cached, write, ok := probeCached(s); ok {
@@ -648,39 +710,48 @@ func apiMockHandler(t *testing.T) http.HandlerFunc {
 					}
 				}
 			}
+			if toolChoiceType() == "none" {
+				return textPayload("pong")
+			}
+			toolName := "record"
+			if len(req.Tools) > 0 && req.Tools[0].Name != "" {
+				toolName = req.Tools[0].Name
+			}
+			input := map[string]any{"code": "probe", "count": 1, "ok": true}
+			if toolName == "get_weather" {
+				input = map[string]any{"location": "Shanghai"}
+			}
+			inputJSON, _ := json.Marshal(input)
+			startEv, _ := json.Marshal(map[string]any{
+				"type": "content_block_start", "index": 0,
+				"content_block": map[string]any{"type": "tool_use", "id": "tu1", "name": toolName, "input": map[string]any{}},
+			})
+			deltaEv, _ := json.Marshal(map[string]any{
+				"type": "content_block_delta", "index": 0,
+				"delta": map[string]any{"type": "input_json_delta", "partial_json": string(inputJSON)},
+			})
+			js, _ := json.Marshal(map[string]any{
+				"content": []any{map[string]any{
+					"type": "tool_use", "id": "tu1", "name": toolName, "input": input,
+				}},
+				"stop_reason": "tool_use",
+				"usage":       map[string]any{"input_tokens": 10, "output_tokens": 5},
+			})
 			return payload{
 				events: []string{
 					`{"type":"message_start","message":{"usage":{"input_tokens":10,"output_tokens":1}}}`,
-					`{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"tu1","name":"get_weather","input":{}}}`,
-					`{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"location\":\"Shanghai\"}"}}`,
+					string(startEv),
+					string(deltaEv),
 					`{"type":"content_block_stop","index":0}`,
 					`{"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":5}}`,
 					`{"type":"message_stop"}`,
 				},
-				json: `{"content":[{"type":"tool_use","id":"tu1","name":"get_weather","input":{"location":"Shanghai"}}],"stop_reason":"tool_use","usage":{"input_tokens":10,"output_tokens":5}}`,
+				json: string(js),
 			}
 		case len(req.System) > 0:
-			return payload{
-				events: []string{
-					`{"type":"content_block_start","content_block":{"type":"text","text":""}}`,
-					`{"type":"content_block_delta","delta":{"type":"text_delta","text":"hello"}}`,
-					`{"type":"content_block_stop"}`,
-					`{"type":"message_delta","usage":{"input_tokens":10,"output_tokens":5}}`,
-					`{"type":"message_stop"}`,
-				},
-				json: `{"content":[{"type":"text","text":"hello"}],"stop_reason":"end_turn","usage":{"input_tokens":10,"output_tokens":5}}`,
-			}
+			return textPayload("hello")
 		default:
-			return payload{
-				events: []string{
-					`{"type":"content_block_start","content_block":{"type":"text","text":""}}`,
-					`{"type":"content_block_delta","delta":{"type":"text_delta","text":"pong"}}`,
-					`{"type":"content_block_stop"}`,
-					`{"type":"message_delta","usage":{"input_tokens":10,"output_tokens":5}}`,
-					`{"type":"message_stop"}`,
-				},
-				json: `{"content":[{"type":"text","text":"pong"}],"stop_reason":"end_turn","usage":{"input_tokens":10,"output_tokens":5}}`,
-			}
+			return textPayload("pong")
 		}
 	}
 
@@ -793,7 +864,7 @@ func apiMockHandler(t *testing.T) http.HandlerFunc {
 				reject(http.StatusBadRequest, "invalid_request_error", "max_tokens", "must be positive")
 				return
 			}
-			serve(w, req.Stream, messagesPayload(&req))
+			serve(w, req.Stream, messagesPayload(&req, raw))
 		}
 	}
 }
