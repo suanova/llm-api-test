@@ -11,7 +11,7 @@ fields, echoed in the `-o report.json` output.
 
 | Test | Default load | Prompt | Gen cap | Est. tokens per run |
 |---|---|---|---|---|
-| `compatibility` | 35 cases per model by default (11 chat / 13 responses / 11 messages; the 3 tool cases send a second closure request, so 38 requests per model); plus 31 opt-in probe cases (chat 13 / responses 8 / messages 10) when `--profile` is set or a probe is selected by name; a format's remaining cases are skipped (`NOT_RUN`) once its first selected case is a non-`PASS` `basic` | tiny prompts (`"Reply with exactly the word: pong"`, `"Say: hello"`, tool-closure prompt, parameter probes) | none for chat/responses (the provider's default); 1024 for messages, 4096 for `messages:thinking` (1024 of it a thinking budget) | ~1-2k total: most cases are a few dozen tokens, `responses:reasoning` (effort `high`, uncapped) and `messages:thinking` dominate. Seconds to ~a minute; the whole run is capped at 10 minutes |
+| `compatibility` | 35 cases per model by default (11 chat / 13 responses / 11 messages; the 3 tool cases send a second closure request, so 38 requests per model); plus 124 opt-in probe cases (chat 42 / responses 52 / messages 30: 31 sampling-boundary + 93 capability probes) when `--profile` is set or a probe is selected by name; a format's remaining cases are skipped (`NOT_RUN`) once its first selected case is a non-`PASS` `basic` | tiny prompts (`"Reply with exactly the word: pong"`, `"Say: hello"`, tool-closure prompt, parameter probes) | none for chat/responses (the provider's default); 1024 for messages, 4096 for `messages:thinking` (1024 of it a thinking budget) | ~1-2k total: most cases are a few dozen tokens, `responses:reasoning` (effort `high`, uncapped) and `messages:thinking` dominate. Seconds to ~a minute; the whole run is capped at 10 minutes; profile generation runs 124 tiny probes (~2-3 minutes) |
 | `latency` | 10 iters × 5 concurrency = 50 requests; `--scenario all` runs 3 scenarios × 20 serial per format (180 requests across 3 formats) | `"Reply with exactly the word: pong"`, or the three scenario prompts (short arithmetic, 180-line prefix + arithmetic, JSON array 1..100) | 4096 (unused for pong; scenario answers are short except long-output) | ~1k default; scenario suite ≈ ~30k input + ~7k output per format, still cheap; seconds to a couple of minutes |
 | `throughput` | 3 iters × 3 concurrency = 9 requests | ~3000-word article task (short instruction, long generation) | 4096 \* | ~40-60k output; ~3-5 min |
 | `cache` | session: 1 session, 8 turns (default); groups: 8 groups × 4 phases per format = 32 streamed requests (96 across 3 formats) | session: ~2k-token system prompt + 170-line knowledge base + 6 tool schemas, then one question per turn; groups: 140-line inventory prefix per group branch + `Return exactly CACHE_OK.` | 300 per turn / probe | session ~50k input per session (~90% served from cache on warm turns), ~2.4k output max; groups ~48k input + ~5k output per format |
@@ -187,19 +187,24 @@ Tool cases use a custom `function` tool (`get_weather`) rather than built-in too
 
 #### Probe matrix and baseline profiles
 
-The sampling/parameter probe matrix (31 cases, intent `probe`) checks parameter
-boundaries without hard-coding model-specific ranges. It is opt-in: a default
-`compatibility` run does **not** include probes. Probes run when `--profile`
-is set or when one is selected explicitly (e.g.
+The probe matrix (124 cases, intent `probe`) checks common parameter boundaries
+and model-capability parameters without hard-coding model-specific ranges. It
+is opt-in: a default `compatibility` run does **not** include probes. Probes
+run when `--profile` is set or when one is selected explicitly (e.g.
 `compatibility chat:probe-temperature-0`). Without a profile they are
 observation-only: verdict `INCONCLUSIVE`, detail `observed accepted (HTTP 200)`
 / `observed rejected (HTTP 400, error present)`, evidence recorded.
 
 | Format | Probes |
 |---|---|
-| chat (13) | `probe-temperature-0` / `-2` / `-below` (`-0.1`) / `-above` (`2.1`), `probe-top_p-0` / `-1` / `-above` (`1.1`), `probe-stop-16` / `-17`, `probe-logprobs-0` / `-20` / `-21` (records `logprobs_present`), `probe-max-tokens-0` |
-| responses (8) | `probe-temperature-0` / `-2` / `-below` / `-above`, `probe-top_p-0` / `-1` / `-above`, `probe-max-tokens-0` (`max_output_tokens: 0`) |
-| messages (10) | `probe-temperature-0` / `-1` / `-below` (`-0.1`) / `-above` (`1.1`), `probe-top_p-0` / `-1` / `-above`, `probe-stop-16` / `-17` (`stop_sequences`), `probe-max-tokens-0` |
+| chat (42) | **sampling (13):** `temperature` 0 / 2 / -0.1 / 2.1, `top_p` 0 / 1 / 1.1, `stop` 16 / 17, `logprobs` 0 / 20 / 21 (records `logprobs_present`), `probe-max-completion-tokens-0` (`max_completion_tokens: 0`). **capability (29):** `reasoning_effort` none / low / high / max / minimal / invalid, `thinking` disabled / enabled, `tool_choice` none / required / named, tool name 128 / 129 / invalid / duplicate, tool schema empty / `strict`, multi-tool, thinking+tools, `response_format` json_object / json_schema / invalid, official `max_tokens` 0 / -1 (`probe-max-tokens-field-*`), `user_id` 512 / 513 / invalid, `frequency_penalty` / `presence_penalty` |
+| responses (52) | **sampling (8):** `temperature` 0 / 2 / -0.1 / 2.1, `top_p` 0 / 1 / 1.1, `max_output_tokens: 0`. **capability (44):** `reasoning.effort` none / low / high / max / invalid, `reasoning.summary` auto, default reasoning, `text.format` text / json_object / json_schema / invalid, `text.verbosity` low, `top_logprobs` 0 / 20 / 21, `max_output_tokens: -1`, `tool_choice` none / required / named, tool name 128 / 129 / invalid / duplicate, multi-tool, custom `apply_patch` / unknown custom, builtin `web_search`, 14 protocol-compat fields (`previous_response_id`, `conversation`, `metadata`, `include`, `prompt`, `truncation`, `service_tier`, `safety_identifier`, `prompt_cache_key`, `prompt_cache_retention`, `context_management`, `stream_options`, `parallel_tool_calls`, `max_tool_calls`), `user` 512 / 513 / invalid |
+| messages (30) | **sampling (10):** `temperature` 0 / 1 / -0.1 / 1.1, `top_p` 0 / 1 / 1.1, `stop_sequences` 16 / 17, `max_tokens: 0`. **capability (20):** `thinking` disabled / enabled / `budget_tokens` ignored, `output_config.effort` low / high / max / invalid, `tool_choice` none / any / named, `disable_parallel_tool_use`, tool `cache_control`, compat fields (`container`, `mcp_servers`, `service_tier`, `top_k`, `metadata.user_id` valid / invalid / other), `max_tokens: -1` |
+
+Capability probes record a few deterministic facts on 2xx responses:
+`reasoning_present` (chat `reasoning_content`, responses reasoning item,
+messages thinking block) and `tool_call_present` (any tool call / `tool_use`
+block). Rejected responses carry no facts.
 
 Generate a baseline profile by running the probes against the baseline
 (`-o` is required; the config must have exactly one model; a per-format
@@ -231,6 +236,11 @@ probes:
     http_status: 200
     facts:
       logprobs_present: "true"
+  responses:probe-reasoning-effort-high:
+    outcome: accepted
+    http_status: 200
+    facts:
+      reasoning_present: "true"
 ```
 
 `compatibility --profile <file>` refuses an unreviewed profile (exit 2),
@@ -238,8 +248,12 @@ judges each probe against the snapshot (`PASS` when outcome and recorded facts
 match, `FAIL` on a mismatch or unexpected HTTP outcome, `INCONCLUSIVE` on
 transport/timeout/408/429, `NOT_RUN` `probe not in profile` when the profile
 has no entry), prints `profile: <model> (reviewed <date>)` in the header, and
-adds profile metadata to the `-o` JSON report. Probes can be generated from a
-baseline once and reused for every supplier of the same model.
+adds profile metadata to the `-o` JSON report. When `profile.model` differs
+from a configured model (supplier deployment names often differ, e.g.
+`deepseek-v4-flash`), the text report prints a `warning: profile model ...
+does not match configured model ...` line and continues; the JSON report
+records both names. Probes can be generated from a baseline once and reused
+for every supplier of the same model.
 
 ```bash
 # all cases across all API formats (default --api-format all)

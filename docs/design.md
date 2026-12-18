@@ -80,7 +80,10 @@ selected case.
 
 Flags also include `--profile <file>`: a reviewed baseline profile YAML that
 judges the probe cases against the baseline snapshot (unreviewed profiles are
-refused with exit 2). Without `--profile`, probe cases are dropped from the
+refused with exit 2). When `profile.model` differs from a configured model, a
+`warning: profile model ... does not match configured model ...` line is printed
+and the run continues (supplier deployment names often differ from the official
+model name). Without `--profile`, probe cases are dropped from the
 default run and run only when explicitly selected (observation-only:
 `INCONCLUSIVE`, detail `observed <outcome> (<detail>)`, evidence recorded).
 
@@ -89,7 +92,8 @@ Case results are four-state and carry an intent:
 - Verdicts: `PASS`, `FAIL`, `INCONCLUSIVE` (no capability verdict: no HTTP
   response, or a read error / timeout before the response completed),
   `NOT_RUN` (gated behind a non-`PASS` basic case, or `probe not in profile`).
-- Intents: `positive`, `negative`, `probe` (the 31 sampling probes).
+- Intents: `positive`, `negative`, `probe` (124 probes: 31 sampling-boundary +
+  93 capability probes).
 - Negative cases pass when the endpoint rejects the request with a 4xx
   (except 408/429) containing a top-level `error` member; 2xx/3xx/5xx or a
   4xx without an error object fail; 408/429 and transport errors are
@@ -108,11 +112,19 @@ Case results are four-state and carry an intent:
   object, timing and raw response.
 - Exit code is 0 only when every case is `PASS`; the JSON report's `support`
   uses the same rule.
-- Probe matrix: 31 fixed parameter probes (chat 13, responses 8, messages 10)
-  over `temperature`, `top_p`, `stop`/`stop_sequences`, `logprobs`/
-  `top_logprobs`, and zero output budgets; non-streamed raw requests via
-  `SendRaw`; evidence may carry `facts` (chat logprobs probes record
-  `logprobs_present`). `profile` runs a non-streamed per-format `basic`
+- Probe matrix: 124 fixed probes (chat 42, responses 52, messages 30) —
+  31 sampling-boundary probes over `temperature`, `top_p`,
+  `stop`/`stop_sequences`, `logprobs`/`top_logprobs`, zero output budgets, and
+  `user_id` bounds, plus 93 capability probes: thinking/reasoning effort levels
+  (including invalid/compat values, summary, budget-ignored), tool choice
+  modes, tool name/schema boundaries, `strict`, multi-tool, custom/builtin
+  tools, thinking+tools, structured output (`response_format`/`text.format`/
+  verbosity/top_logprobs/max-token boundaries), protocol compatibility fields
+  (responses `compat_*`, messages `container`/`mcp_servers`/`service_tier`/
+  `top_k`/metadata, chat penalties). Non-streamed raw requests via
+  `SendRaw`; evidence may carry `facts`: `logprobs_present`, and on 2xx
+  responses `reasoning_present` / `tool_call_present` (facts are absent on
+  rejected responses). `profile` runs a non-streamed per-format `basic`
   preflight, then the probes against a single-model baseline and writes a
   `version: 1` YAML snapshot (`model`, `source: baseline-snapshot`,
   `generated`, empty `reviewed`, per-probe `outcome`/`http_status`/
@@ -638,7 +650,10 @@ basic-gating. The `cmd` integration test drives the 35 default cases end-to-end
 against a 3-format mock in streamed and `--no-stream` modes, round-trips the
 `-o` JSON reports against the schema above (including intent, verdict and
 evidence), and covers the probe matrix: profile generation, the reviewed gate,
-profile match/mismatch/missing-probe verdicts, and observation-only probes.
+profile match/mismatch/missing-probe verdicts, observation-only probes,
+capability probe request shapes and fact-mismatch detection, the retired
+`chat:probe-max-tokens-0` ID behavior (`NOT_RUN` on old profiles), and the
+model-name mismatch warning.
 
 ## cache — cache hit-rate test (session and groups designs)
 
