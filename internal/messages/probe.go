@@ -118,6 +118,50 @@ func messagesRecordTool(name string) map[string]any {
 	}
 }
 
+func messagesTextBlock(text string) map[string]any {
+	return map[string]any{"type": "text", "text": text}
+}
+
+func messagesImageBlock(mediaType, data string) map[string]any {
+	return map[string]any{
+		"type": "image",
+		"source": map[string]any{
+			"type":       "base64",
+			"media_type": mediaType,
+			"data":       data,
+		},
+	}
+}
+
+func messagesVisionBody(messages []any) func(string) map[string]any {
+	return func(model string) map[string]any {
+		b := messagesCapabilityBody(model, "")
+		b["messages"] = messages
+		return b
+	}
+}
+
+// messagesVisionUser builds a single user message with a text prompt followed
+// by the supplied content blocks.
+func messagesVisionUser(prompt string, blocks ...any) []any {
+	content := []any{messagesTextBlock(prompt)}
+	content = append(content, blocks...)
+	return []any{map[string]any{"role": "user", "content": content}}
+}
+
+func messagesImageAnswerOK(want int) func(*Result) map[string]string {
+	return func(res *Result) map[string]string {
+		if res == nil || res.Exchange.HTTPStatus < 200 || res.Exchange.HTTPStatus >= 300 {
+			return nil
+		}
+		v := "false"
+		if cases.VisionAnswerOK(res.Content, want) {
+			v = "true"
+		}
+		return map[string]string{"image_answer_ok": v}
+	}
+}
+
 // probeCases are the sampling and capability probes for the messages format.
 func probeCases(client *Client, prof *profile.Profile) []registry.CompatCase {
 	base := messagesBaseBody
@@ -232,5 +276,46 @@ func probeCases(client *Client, prof *profile.Profile) []registry.CompatCase {
 		// Output budget.
 		mk("probe-max-tokens-below", "POST /v1/messages probe max_tokens=-1",
 			capWith(messagesProbePrompt, func(b map[string]any) { b["max_tokens"] = -1 }), nil),
+
+		// Vision.
+		mk("probe-image-png", "POST /v1/messages probe inline PNG image",
+			messagesVisionBody(messagesVisionUser(cases.VisionSinglePrompt, messagesImageBlock("image/png", cases.VisionImageBase64("png")))),
+			messagesImageAnswerOK(cases.VisionRedSquares)),
+		mk("probe-image-jpeg", "POST /v1/messages probe inline JPEG image",
+			messagesVisionBody(messagesVisionUser(cases.VisionSinglePrompt, messagesImageBlock("image/jpeg", cases.VisionImageBase64("jpeg")))),
+			messagesImageAnswerOK(cases.VisionRedSquares)),
+		mk("probe-image-gif", "POST /v1/messages probe inline GIF image",
+			messagesVisionBody(messagesVisionUser(cases.VisionSinglePrompt, messagesImageBlock("image/gif", cases.VisionImageBase64("gif")))),
+			messagesImageAnswerOK(cases.VisionRedSquares)),
+		mk("probe-image-webp", "POST /v1/messages probe inline WebP image",
+			messagesVisionBody(messagesVisionUser(cases.VisionSinglePrompt, messagesImageBlock("image/webp", cases.VisionImageBase64("webp")))),
+			messagesImageAnswerOK(cases.VisionRedSquares)),
+		mk("probe-image-mime-mismatch", "POST /v1/messages probe PNG bytes declared as image/jpeg",
+			messagesVisionBody(messagesVisionUser(cases.VisionSinglePrompt, messagesImageBlock("image/jpeg", cases.VisionImageBase64("png")))),
+			messagesImageAnswerOK(cases.VisionRedSquares)),
+		mk("probe-two-images", "POST /v1/messages probe two inline images",
+			messagesVisionBody(messagesVisionUser(cases.VisionTwoPrompt,
+				messagesImageBlock("image/png", cases.VisionImageBase64("png")),
+				messagesImageBlock("image/png", cases.VisionImageBase64("png")))),
+			messagesImageAnswerOK(cases.VisionTwoImagesTotal)),
+		mk("probe-image-corrupt", "POST /v1/messages probe corrupt image data",
+			messagesVisionBody(messagesVisionUser(cases.VisionSinglePrompt, messagesImageBlock("image/png", "not-valid-base64!!!"))),
+			nil),
+		mk("probe-image-role-system", "POST /v1/messages probe image in system message",
+			messagesVisionBody([]any{
+				map[string]any{"role": "system", "content": []any{
+					messagesTextBlock(cases.VisionSinglePrompt),
+					messagesImageBlock("image/png", cases.VisionImageBase64("png")),
+				}},
+				map[string]any{"role": "user", "content": "Reply with OK."},
+			}), nil),
+		mk("probe-image-role-assistant", "POST /v1/messages probe image in assistant message",
+			messagesVisionBody([]any{
+				map[string]any{"role": "user", "content": "Reply with OK."},
+				map[string]any{"role": "assistant", "content": []any{
+					messagesTextBlock(cases.VisionSinglePrompt),
+					messagesImageBlock("image/png", cases.VisionImageBase64("png")),
+				}},
+			}), nil),
 	}
 }

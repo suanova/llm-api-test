@@ -112,21 +112,26 @@ Case results are four-state and carry an intent:
   object, timing and raw response.
 - Exit code is 0 only when every case is `PASS`; the JSON report's `support`
   uses the same rule.
-- Probe matrix: 124 fixed probes (chat 42, responses 52, messages 30) —
+- Probe matrix: 163 fixed probes (chat 56, responses 68, messages 39) —
   31 sampling-boundary probes over `temperature`, `top_p`,
-  `stop`/`stop_sequences`, `logprobs`/`top_logprobs`, zero output budgets, and
-  `user_id` bounds, plus 93 capability probes: thinking/reasoning effort levels
-  (including invalid/compat values, summary, budget-ignored), tool choice
-  modes, tool name/schema boundaries, `strict`, multi-tool, custom/builtin
-  tools, thinking+tools, structured output (`response_format`/`text.format`/
+  `stop`/`stop_sequences`, `logprobs`/`top_logprobs`, and zero output budgets;
+  93 capability probes: thinking/reasoning effort levels (including
+  invalid/compat values, summary, budget-ignored), tool choice modes, tool
+  name/schema boundaries, `strict`, multi-tool, custom/builtin tools,
+  thinking+tools, structured output (`response_format`/`text.format`/
   verbosity/top_logprobs/max-token boundaries), protocol compatibility fields
   (responses `compat_*`, messages `container`/`mcp_servers`/`service_tier`/
-  `top_k`/metadata, chat penalties). Non-streamed raw requests via
-  `SendRaw`; evidence may carry `facts`: `logprobs_present`, and on 2xx
-  responses `reasoning_present` / `tool_call_present` (facts are absent on
-  rejected responses). `profile` runs a non-streamed per-format `basic`
-  preflight, then the probes against a single-model baseline and writes a
-  `version: 1` YAML snapshot (`model`, `source: baseline-snapshot`,
+  `top_k`/metadata), chat penalties, and `user_id`/`user` bounds; and 39
+  vision probes: inline base64 PNG/JPEG/GIF/WebP fixtures (240×120 white with
+  three red squares), `detail` low/high/auto/invalid (chat/responses), MIME
+  mismatch, chat `file_data`, responses `developer` role, two images, corrupt
+  data, image-in-role negatives (system/assistant), responses missing/two
+  sources. Non-streamed raw requests via `SendRaw`; evidence may carry `facts`:
+  `logprobs_present`, and on 2xx responses `reasoning_present` /
+  `tool_call_present` / `image_answer_ok` (vision positive probes; facts are
+  absent on rejected responses). `profile` runs a non-streamed per-format
+  `basic` preflight, then the probes against a single-model baseline and
+  writes a `version: 1` YAML snapshot (`model`, `source: baseline-snapshot`,
   `generated`, empty `reviewed`, per-probe `outcome`/`http_status`/
   `error_type`/`error_code`/`facts`); it aborts without writing on any
   inconclusive/unexpected probe. `compatibility --profile` compares each

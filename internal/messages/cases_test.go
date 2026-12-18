@@ -371,6 +371,9 @@ func TestFormat(t *testing.T) {
 		"messages:probe-compat-top-k", "messages:probe-compat-metadata-user-id",
 		"messages:probe-compat-metadata-user-id-invalid", "messages:probe-compat-metadata-other",
 		"messages:probe-max-tokens-below",
+		"messages:probe-image-png", "messages:probe-image-jpeg", "messages:probe-image-gif", "messages:probe-image-webp",
+		"messages:probe-image-mime-mismatch", "messages:probe-two-images", "messages:probe-image-corrupt",
+		"messages:probe-image-role-system", "messages:probe-image-role-assistant",
 		"messages:auth-invalid", "messages:auth-missing", "messages:missing-model", "messages:missing-required", "messages:invalid-param"}
 	if len(cases) != len(want) {
 		t.Fatalf("got %d cases, want %d", len(cases), len(want))

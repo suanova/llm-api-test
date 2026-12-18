@@ -392,6 +392,11 @@ func TestFormat(t *testing.T) {
 		"responses:probe-compat-context-management", "responses:probe-compat-stream-options",
 		"responses:probe-compat-parallel-tool-calls", "responses:probe-compat-max-tool-calls",
 		"responses:probe-user-512", "responses:probe-user-513", "responses:probe-user-invalid",
+		"responses:probe-image-png", "responses:probe-image-jpeg", "responses:probe-image-gif", "responses:probe-image-webp",
+		"responses:probe-image-detail-low", "responses:probe-image-detail-high", "responses:probe-image-detail-auto",
+		"responses:probe-image-detail-invalid", "responses:probe-image-developer-role", "responses:probe-image-mime-mismatch",
+		"responses:probe-image-missing-source", "responses:probe-image-two-sources", "responses:probe-two-images",
+		"responses:probe-image-corrupt", "responses:probe-image-role-system", "responses:probe-image-role-assistant",
 		"responses:auth-invalid", "responses:auth-missing", "responses:missing-model",
 		"responses:missing-required", "responses:invalid-param",
 	}

@@ -26,7 +26,7 @@ probes; only the five types below):
 
 | Type | What it answers | API formats | Cost |
 |---|---|---|---|
-| `compatibility` | does the API implement the feature surface and protocol contract? (35 default cases: positive, tool closure, stream/usage, 15 negative; plus 124 opt-in probes — 31 sampling-boundary + 93 capability probes — judged against a reviewed baseline profile) | chat, responses, messages | cheap |
+| `compatibility` | does the API implement the feature surface and protocol contract? (35 default cases: positive, tool closure, stream/usage, 15 negative; plus 163 opt-in probes — 31 sampling-boundary + 93 capability + 39 vision probes — judged against a reviewed baseline profile) | chat, responses, messages | cheap |
 | `latency` | how fast is a short request (TTFB/TTFT/Total)? (`--scenario` adds three deterministic workloads with answer checks) | chat, responses, messages | cheap |
 | `throughput` | how fast does it generate (tokens/s, long prompt)? | chat, responses, messages | **expensive — opt-in** |
 | `cache` | does prompt caching actually hit in a session (or the controlled groups cold/warm A/B design)? | chat, responses, messages | ~1-2 min (session); ~2-4 min (groups) |
@@ -113,7 +113,7 @@ exceed 4096 tokens/request and take minutes.
 ./llm-api-test compatibility -c <config> seed            # every case named seed
 ./llm-api-test compatibility -c <config> --profile profiles/model.yaml  # probes vs reviewed baseline profile
 ./llm-api-test profile -c <baseline-config> -o profiles/model.yaml     # generate a baseline profile snapshot
-./llm-api-test list                                       # available cases (35 default + 124 probes)
+./llm-api-test list                                       # available cases (35 default + 163 probes)
 ```
 
 Requests stream by default; `--no-stream` disables. `-o report.json` writes
@@ -127,19 +127,23 @@ when every case is `PASS`; a non-`PASS` basic case gates the format's rest to
 selected case is `basic`. Negative cases pass when the endpoint rejects the
 request with a 4xx and an error object.
 
-**Probe matrix and baseline profile.** The 124 probes (`<format>:probe-*`,
-intent `probe`; chat 42 / responses 52 / messages 30) are opt-in: a default
+**Probe matrix and baseline profile.** The 163 probes (`<format>:probe-*`,
+intent `probe`; chat 56 / responses 68 / messages 39) are opt-in: a default
 compatibility run is still the 35 cases; probes run with `--profile` or an
 explicit probe selector. Without a profile they are observation-only
 (`INCONCLUSIVE`, detail `observed ...`). Probes cover 31 sampling boundaries
-(`temperature`, `top_p`, `stop`, `logprobs`, output budgets, `user_id`/`user`
-bounds) and 93 capability parameters: thinking/reasoning effort levels and
-invalid/compat values, `tool_choice` modes, tool name/schema boundaries,
-`strict`, multi-tool, custom/builtin tools, thinking+tools,
-`response_format`/`text.format`/verbosity/top_logprobs, responses
-protocol-compat fields, messages `container`/`mcp_servers`/`service_tier`/
-`top_k`/metadata, chat penalties. Some probes record facts on 2xx responses
-(`reasoning_present`, `tool_call_present`, `logprobs_present`).
+(`temperature`, `top_p`, `stop`, `logprobs`, output budgets), 93 capability
+parameters (thinking/reasoning effort levels and invalid/compat values,
+`tool_choice` modes, tool name/schema boundaries, `strict`, multi-tool,
+custom/builtin tools, thinking+tools, `response_format`/`text.format`/
+verbosity/top_logprobs, responses protocol-compat fields, messages
+`container`/`mcp_servers`/`service_tier`/`top_k`/metadata, chat penalties,
+`user_id`/`user` bounds), and 39 vision probes (inline base64 PNG/JPEG/GIF/WebP
+fixtures, `detail` low/high/auto/invalid, MIME mismatch, chat `file_data`,
+responses `developer` role, two images, corrupt data, system/assistant role
+negatives, responses missing/two sources). Some probes record facts on 2xx
+responses (`reasoning_present`, `tool_call_present`, `logprobs_present`,
+`image_answer_ok` for red-square count 3 / 6).
 
 To compare a supplier against a baseline:
 

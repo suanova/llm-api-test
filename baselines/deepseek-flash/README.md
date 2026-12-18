@@ -8,10 +8,10 @@ Baseline standard reference for supplier admission (cuberouter): a supplier of
   - Anthropic-style: `https://api.deepseek.com/anthropic` (messages)
 - Model: `deepseek-flash` (DeepSeek-V4.1-Flash)
 - Baseline date: 2026-12-18
-- Tool: `llm-api-test` at `2fbcca1` (capability-probe branch; profile and self-check evidence
+- Tool: `llm-api-test` at `434cc96` (vision-probe branch; profile and self-check evidence
   regenerated with this build; default compat and latency/cache evidence were produced earlier
   at `01fe705`)
-- Profile: `profiles/deepseek-flash.yaml` (124 probes: chat 42 + responses 52 + messages 30 — 31 sampling-boundary + 93 capability probes; 89 accepted / 35 rejected; `reviewed: 2026-12-18`)
+- Profile: `profiles/deepseek-flash.yaml` (163 probes: chat 56 + responses 68 + messages 39 — 31 sampling-boundary + 93 capability + 39 vision probes; 118 accepted / 45 rejected; `reviewed: 2026-12-18`)
 - Official contract: `official-contract.md` (DeepSeek docs frozen snapshot 2026-09-24 + coverage/gap analysis)
 - Local configs (gitignored, hold the API key): `upstream.config/config.deepseek.yaml`,
   `upstream.config/config.deepseek.anthropic.yaml` (same key, base_url `.../anthropic`)
@@ -21,10 +21,10 @@ Baseline standard reference for supplier admission (cuberouter): a supplier of
 | File | What |
 |---|---|
 | `compat-{chat,responses,messages}.json` | default compatibility runs (35 cases across 3 formats; full evidence) |
-| `compat-{chat,responses,messages}-profile.json` | self-check with `--profile` (default cases + 124 probes; all probes matched) |
+| `compat-{chat,responses,messages}-profile.json` | self-check with `--profile` (default cases + 163 probes; all probes matched) |
 | `latency-{chat,responses,messages}.json` | `--scenario all`: short / long-input / long-output, 20×1 serial, fresh connection, reasoning-effort none |
 | `cache-groups-{chat,responses,messages}.json` | `--design groups`: 8 groups × 4 phases, cache-wait 3s, reasoning-effort none; messages ran with `--messages-total-input exclusive` |
-| `../../profiles/deepseek-flash.yaml` | reviewed compatibility probe baseline (124 probes) |
+| `../../profiles/deepseek-flash.yaml` | reviewed compatibility probe baseline (163 probes) |
 | `official-contract.md` | official parameter contract, reference-package coverage, gaps, doc-vs-baseline differences |
 
 Text reports and progress logs are not stored; JSON artifacts carry the same
@@ -43,9 +43,9 @@ data (`-o` output) and the tables below summarize them.
 - **Cache** — run `--design groups --groups 8 --cache-wait 3s --reasoning-effort none` per format
   (messages adds `--messages-total-input exclusive`); compare warm hit rate, token coverage,
   cold pollution, and the signed paired warm−cold TTFT median.
-- **Not in this baseline yet**: throughput, soak, vision inputs, and the remaining gaps listed in
-  `official-contract.md` §9 (semantic assertions, multi-turn/context contract probes,
-  Files/prefix/FIM).
+- **Not in this baseline yet**: throughput, soak, and the remaining gaps listed in
+  `official-contract.md` §9 (external image URLs, Files API `file_id`, image size/dimension
+  limits, semantic assertions, multi-turn/context contract probes, Files/prefix/FIM).
 
 ## Results
 
@@ -58,7 +58,7 @@ Default cases (35): chat 10/11 PASS, responses 13/13 PASS, messages 11/11 PASS.
   `max_tokens: -1` → 422, `max_tokens: 0` → 400 (`valid range of max_tokens is [1, 393216]`);
   non-streamed re-check also 200.
 
-Profile probes (124; self-check 124/124 PASS on all 3 formats): 89 accepted / 35 rejected.
+Profile probes (163; self-check 163/163 PASS on all 3 formats): 118 accepted / 45 rejected.
 
 Sampling boundaries:
 
@@ -100,6 +100,20 @@ Capability probes:
   none; `disable_parallel_tool_use` and tool `cache_control` accepted;
   compat fields (`container`, `mcp_servers`, `service_tier`, `top_k`,
   `metadata.user_id` valid/invalid/other) accepted; `max_tokens: -1` rejected 422.
+
+Vision probes (39; inline 240×120 3-red-square fixtures, thinking disabled):
+
+- All positive probes accepted with `image_answer_ok: "true"` on all formats:
+  PNG/JPEG/GIF/WebP, `detail` low/high/auto (chat/responses), MIME mismatch
+  (PNG bytes declared image/jpeg — content-based detection works),
+  chat `file_data`, responses `developer` role, and two images (answer 6).
+- Outcomes: `detail: invalid_detail` rejected 422 (chat/responses); corrupt
+  image data rejected 400 (all formats); responses `input_image` missing
+  source rejected 400 and with both `image_url` + `file_id` rejected 422;
+  `assistant` role image rejected 400 (all formats); **`system` role image
+  accepted 200** on all formats (see Findings; recorded as accepted, no fact).
+- messages: no `detail` field; PNG/JPEG/GIF/WebP, MIME mismatch and two images
+  accepted with `image_answer_ok: "true"`; corrupt/assistant-role rejected. 
 
 ### Latency (20×1 serial, fresh connection, reasoning-effort none; p50/p90 in ms)
 
@@ -146,12 +160,14 @@ messages warm `input_tokens≈138`, `cached≈2432`, total ≈ 2570 (exclusive).
 6. **Profiles spanning two configs were merged manually**: `profile` runs per `--api-format` (no
    comma list; `--api-format all` fails the messages preflight on an OpenAI-style config).
    Three `profile` runs → merge `probes` maps into `profiles/deepseek-flash.yaml` → stamp `reviewed`.
-7. **Doc vs baseline** (2026-12-18 capability run): `seed`, `prompt_cache_key`,
+7. **Doc vs baseline** (2026-12-18 capability + vision runs): `seed`, `prompt_cache_key`,
    `cache_control`, `text.verbosity`, `reasoning.summary` are accepted although the official
    field docs do not list them or mark them ignored/no-op; chat `response_format: json_schema`
    and `user_id`/`user` invalid characters are accepted despite documented constraints; all 14
    responses compat fields and messages compat fields are accepted (200) although docs mark them
-   unsupported/ignored; messages `metadata.user_id` invalid characters are accepted. See
+   unsupported/ignored; messages `metadata.user_id` invalid characters are accepted; vision
+   image in `system` role is accepted 200 on all formats (responses docs say system images
+   return 400; `assistant` role images are rejected 400 as documented). See
    `official-contract.md` §10 for the full list.
 
 ## Reproduce

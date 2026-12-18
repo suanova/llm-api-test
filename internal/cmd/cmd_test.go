@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -137,6 +138,32 @@ func jsonWithout(raw map[string]json.RawMessage, keys ...string) []byte {
 		delete(out, k)
 	}
 	data, _ := json.Marshal(out)
+	return data
+}
+
+// chatTypedBody prepares raw for decoding into chat.Request: strips
+// tool_choice and blanks non-string message contents (vision probes send
+// content block arrays while chat.Request.Message.Content is a string).
+func chatTypedBody(raw map[string]json.RawMessage) []byte {
+	copied := maps.Clone(raw)
+	delete(copied, "tool_choice")
+	if msgsRaw, ok := raw["messages"]; ok {
+		var msgs []map[string]json.RawMessage
+		if json.Unmarshal(msgsRaw, &msgs) == nil {
+			for _, msg := range msgs {
+				if rawContent, ok := msg["content"]; ok {
+					var s string
+					if json.Unmarshal(rawContent, &s) != nil {
+						msg["content"] = json.RawMessage(`""`)
+					}
+				}
+			}
+			if data, err := json.Marshal(msgs); err == nil {
+				copied["messages"] = data
+			}
+		}
+	}
+	data, _ := json.Marshal(copied)
 	return data
 }
 
@@ -286,6 +313,142 @@ func chatCapabilityReject(raw map[string]json.RawMessage) (msg, param string) {
 	}
 	if uid, ok := rawStringValue(raw, "user_id"); ok && (len(uid) > 512 || !probeToolNameRe.MatchString(uid)) {
 		return "user_id invalid", "user_id"
+	}
+	return "", ""
+}
+
+// visionStats summarizes image blocks found in a request body for the test
+// mock.
+type visionStats struct {
+	Images        int
+	Corrupt       bool
+	InvalidDetail bool
+	BadRole       bool
+	MissingSource bool
+	TwoSources    bool
+}
+
+// probeVisionDataURLValid reports whether u is a base64 data URL with a valid
+// payload.
+func probeVisionDataURLValid(u string) bool {
+	_, payload, ok := strings.Cut(u, ";base64,")
+	if !ok {
+		return false
+	}
+	_, err := base64.StdEncoding.DecodeString(payload)
+	return err == nil
+}
+
+// probeVisionStatsFromBody walks messages/input content blocks and records
+// image count and validation flags.
+func probeVisionStatsFromBody(raw map[string]json.RawMessage) visionStats {
+	var st visionStats
+	bodyBytes, err := json.Marshal(raw)
+	if err != nil {
+		return st
+	}
+	var body map[string]any
+	if json.Unmarshal(bodyBytes, &body) != nil {
+		return st
+	}
+	for _, key := range []string{"messages", "input"} {
+		items, ok := body[key].([]any)
+		if !ok {
+			continue
+		}
+		for _, rawItem := range items {
+			item, ok := rawItem.(map[string]any)
+			if !ok {
+				continue
+			}
+			role, _ := item["role"].(string)
+			blocks, ok := item["content"].([]any)
+			if !ok {
+				continue
+			}
+			for _, rawBlock := range blocks {
+				block, ok := rawBlock.(map[string]any)
+				if !ok {
+					continue
+				}
+				isImage := false
+				switch block["type"] {
+				case "image_url":
+					img, _ := block["image_url"].(map[string]any)
+					u, _ := img["url"].(string)
+					if !probeVisionDataURLValid(u) {
+						st.Corrupt = true
+					}
+					if d, _ := img["detail"].(string); d != "" {
+						switch d {
+						case "low", "high", "original", "auto":
+						default:
+							st.InvalidDetail = true
+						}
+					}
+					isImage = true
+				case "input_image":
+					u, hasURL := block["image_url"].(string)
+					_, hasFile := block["file_id"].(string)
+					if !hasURL && !hasFile {
+						st.MissingSource = true
+					}
+					if hasURL && hasFile {
+						st.TwoSources = true
+					}
+					if hasURL && !probeVisionDataURLValid(u) {
+						st.Corrupt = true
+					}
+					if d, _ := block["detail"].(string); d != "" {
+						switch d {
+						case "low", "high", "original", "auto":
+						default:
+							st.InvalidDetail = true
+						}
+					}
+					isImage = true
+				case "file":
+					u, _ := block["file_data"].(string)
+					if !strings.HasPrefix(u, "data:image/") || !probeVisionDataURLValid(u) {
+						st.Corrupt = true
+					}
+					isImage = true
+				case "image":
+					src, _ := block["source"].(map[string]any)
+					if stype, _ := src["type"].(string); stype == "base64" {
+						data, _ := src["data"].(string)
+						if _, err := base64.StdEncoding.DecodeString(data); err != nil {
+							st.Corrupt = true
+						}
+						isImage = true
+					}
+				}
+				if isImage {
+					if role == "system" || role == "assistant" {
+						st.BadRole = true
+					}
+					st.Images++
+				}
+			}
+		}
+	}
+	return st
+}
+
+// probeVisionReject applies image validation rules for the probe matrix.
+func probeVisionReject(_ string, raw map[string]json.RawMessage) (msg, param string) {
+	st := probeVisionStatsFromBody(raw)
+	switch {
+	case st.Corrupt:
+		return "invalid image data", "image_url"
+	case st.InvalidDetail:
+		return "invalid image detail", "detail"
+	case st.BadRole:
+		return "image not allowed in role", "messages"
+	case st.MissingSource:
+		return "input_image missing source", "input"
+	case st.TwoSources:
+		return "input_image has two sources", "input"
 	}
 	return "", ""
 }
@@ -443,6 +606,9 @@ func apiMockHandler(t *testing.T) http.HandlerFunc {
 				return chatText(ans, false)
 			}
 		}
+		if st := probeVisionStatsFromBody(raw); st.Images > 0 {
+			return chatText(fmt.Sprintf(`{"red_squares": %d}`, 3*st.Images), false)
+		}
 		switch {
 		case len(req.Tools) > 0 && len(req.Messages) > 0 && req.Messages[0].Role == "system":
 			// cache session: system message + tools + growing history
@@ -543,6 +709,9 @@ func apiMockHandler(t *testing.T) http.HandlerFunc {
 			if ans := scenarioAnswer(s); ans != "" {
 				return responsesText(ans)
 			}
+		}
+		if st := probeVisionStatsFromBody(raw); st.Images > 0 {
+			return textPayload(fmt.Sprintf(`{"red_squares": %d}`, 3*st.Images))
 		}
 		switch {
 		case req.Instructions != nil && len(req.Tools) > 0:
@@ -682,6 +851,9 @@ func apiMockHandler(t *testing.T) http.HandlerFunc {
 				}
 			}
 		}
+		if st := probeVisionStatsFromBody(raw); st.Images > 0 {
+			return textPayload(fmt.Sprintf(`{"red_squares": %d}`, 3*st.Images))
+		}
 		switch {
 		case len(req.System) > 0 && len(req.Tools) > 0:
 			// cache session: system block + tools + growing history
@@ -813,6 +985,10 @@ func apiMockHandler(t *testing.T) http.HandlerFunc {
 			reject(http.StatusBadRequest, "invalid_request_error", param, msg)
 			return
 		}
+		if msg, param := probeVisionReject(r.URL.Path, raw); param != "" {
+			reject(http.StatusBadRequest, "invalid_request_error", param, msg)
+			return
+		}
 		if strings.HasSuffix(r.URL.Path, "/chat/completions") {
 			if lpRaw, ok := raw["logprobs"]; ok {
 				var logprobs bool
@@ -825,7 +1001,7 @@ func apiMockHandler(t *testing.T) http.HandlerFunc {
 		switch {
 		case strings.HasSuffix(r.URL.Path, "/chat/completions"):
 			var req chat.Request
-			if err := json.Unmarshal(jsonWithout(raw, "tool_choice"), &req); err != nil {
+			if err := json.Unmarshal(chatTypedBody(raw), &req); err != nil {
 				t.Fatalf("decode chat request: %v", err)
 			}
 			if len(req.Messages) == 0 {

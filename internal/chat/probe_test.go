@@ -2,7 +2,9 @@ package chat
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"llm-api-test/internal/cases"
 	"llm-api-test/internal/profile"
 	"llm-api-test/internal/registry"
 )
@@ -32,6 +35,60 @@ func chatProbeToolChoiceNone(body map[string]any) bool {
 		return t == "none"
 	}
 	return false
+}
+
+// probeDataURLValid reports whether u is a base64 data URL with valid payload.
+func probeDataURLValid(u string) bool {
+	_, payload, ok := strings.Cut(u, ";base64,")
+	if !ok {
+		return false
+	}
+	_, err := base64.StdEncoding.DecodeString(payload)
+	return err == nil
+}
+
+// chatProbeVision inspects image blocks in a chat request and returns the
+// image count or a rejection param.
+func chatProbeVision(body map[string]any) (int, string) {
+	images := 0
+	msgs, _ := body["messages"].([]any)
+	for _, rawMsg := range msgs {
+		mm, _ := rawMsg.(map[string]any)
+		role, _ := mm["role"].(string)
+		blocks, _ := mm["content"].([]any)
+		for _, rawBlock := range blocks {
+			bm, _ := rawBlock.(map[string]any)
+			switch bm["type"] {
+			case "image_url":
+				img, _ := bm["image_url"].(map[string]any)
+				u, _ := img["url"].(string)
+				if !probeDataURLValid(u) {
+					return images, "image_url"
+				}
+				if d, _ := img["detail"].(string); d != "" {
+					switch d {
+					case "low", "high", "original", "auto":
+					default:
+						return images, "detail"
+					}
+				}
+				if role == "system" || role == "assistant" {
+					return images, "messages"
+				}
+				images++
+			case "file":
+				u, _ := bm["file_data"].(string)
+				if !probeDataURLValid(u) {
+					return images, "file_data"
+				}
+				if role == "system" || role == "assistant" {
+					return images, "messages"
+				}
+				images++
+			}
+		}
+	}
+	return images, ""
 }
 
 // newChatProbeServer applies chat probe acceptance rules: sampling ranges,
@@ -105,6 +162,16 @@ func newChatProbeServer(t *testing.T) *httptest.Server {
 			reject("user_id")
 			return
 		}
+		images, imageReject := chatProbeVision(body)
+		if imageReject != "" {
+			reject(imageReject)
+			return
+		}
+		if images > 0 {
+			w.Header().Set("Content-Type", "application/json")
+			fmt.Fprintf(w, `{"choices":[{"message":{"content":"{\"red_squares\": %d}"},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}`, cases.VisionRedSquares*images)
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
 		if lp, ok := body["logprobs"].(bool); ok && lp {
 			io.WriteString(w, `{"choices":[{"message":{"content":"pong"},"logprobs":{"content":[{"token":"pong"}]},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}`)
@@ -164,6 +231,10 @@ func chatProbeProfile() *profile.Profile {
 		"chat:probe-max-tokens-field-below":      true,
 		"chat:probe-user-id-513":                 true,
 		"chat:probe-user-id-invalid":             true,
+		"chat:probe-image-detail-invalid":        true,
+		"chat:probe-image-corrupt":               true,
+		"chat:probe-image-role-system":           true,
+		"chat:probe-image-role-assistant":        true,
 	}
 	facts := map[string]map[string]string{
 		"chat:probe-logprobs-0":               {"logprobs_present": "true"},
@@ -180,6 +251,16 @@ func chatProbeProfile() *profile.Profile {
 		"chat:probe-tool-choice-named":        {"tool_call_present": "true"},
 		"chat:probe-multi-tool":               {"tool_call_present": "true"},
 		"chat:probe-tool-thinking":            {"tool_call_present": "true"},
+		"chat:probe-image-png":                {"image_answer_ok": "true"},
+		"chat:probe-image-jpeg":               {"image_answer_ok": "true"},
+		"chat:probe-image-gif":                {"image_answer_ok": "true"},
+		"chat:probe-image-webp":               {"image_answer_ok": "true"},
+		"chat:probe-image-detail-low":         {"image_answer_ok": "true"},
+		"chat:probe-image-detail-high":        {"image_answer_ok": "true"},
+		"chat:probe-image-detail-auto":        {"image_answer_ok": "true"},
+		"chat:probe-image-mime-mismatch":      {"image_answer_ok": "true"},
+		"chat:probe-image-file-data":          {"image_answer_ok": "true"},
+		"chat:probe-two-images":               {"image_answer_ok": "true"},
 	}
 	probes := map[string]profile.ProbeObservation{}
 	for _, c := range probeCases(New("http://unused", "k", nil, false), nil) {
@@ -201,8 +282,8 @@ func TestChatProbesMatchProfile(t *testing.T) {
 	defer server.Close()
 	client := New(server.URL, "test-key", nil, false)
 	probes := probeCases(client, chatProbeProfile())
-	if len(probes) != 42 {
-		t.Fatalf("probes = %d, want 42", len(probes))
+	if len(probes) != 56 {
+		t.Fatalf("probes = %d, want 56", len(probes))
 	}
 	for _, c := range probes {
 		if c.Intent() != registry.IntentProbe {
@@ -299,6 +380,112 @@ func TestChatProbeRequestShapes(t *testing.T) {
 			}
 		},
 		"chat:probe-frequency-penalty": func(t *testing.T, b map[string]any) { assertFloat(t, b, "frequency_penalty", 0.5) },
+		"chat:probe-image-png": func(t *testing.T, b map[string]any) {
+			role, blocks := chatMessageBlocks(t, b, 0)
+			if role != "user" {
+				t.Errorf("role = %q, want user", role)
+			}
+			img := chatImageURLFor(t, blocks)
+			if u, _ := img["url"].(string); !strings.HasPrefix(u, "data:image/png;base64,") {
+				t.Errorf("image url prefix = %q", u[:min(len(u), 30)])
+			}
+			if img["detail"] != "original" {
+				t.Errorf("detail = %v, want original", img["detail"])
+			}
+			if tb := chatBlockByType(blocks, "text"); tb == nil || tb["text"] != cases.VisionSinglePrompt {
+				t.Errorf("text block = %#v, want VisionSinglePrompt", tb)
+			}
+		},
+		"chat:probe-image-webp": func(t *testing.T, b map[string]any) {
+			_, blocks := chatMessageBlocks(t, b, 0)
+			img := chatImageURLFor(t, blocks)
+			if u, _ := img["url"].(string); !strings.HasPrefix(u, "data:image/webp;base64,") {
+				t.Errorf("image url prefix = %q", u[:min(len(u), 30)])
+			}
+		},
+		"chat:probe-image-detail-low": func(t *testing.T, b map[string]any) {
+			_, blocks := chatMessageBlocks(t, b, 0)
+			if img := chatImageURLFor(t, blocks); img["detail"] != "low" {
+				t.Errorf("detail = %v, want low", img["detail"])
+			}
+		},
+		"chat:probe-image-detail-invalid": func(t *testing.T, b map[string]any) {
+			_, blocks := chatMessageBlocks(t, b, 0)
+			if img := chatImageURLFor(t, blocks); img["detail"] != "invalid_detail" {
+				t.Errorf("detail = %v, want invalid_detail", img["detail"])
+			}
+		},
+		"chat:probe-image-mime-mismatch": func(t *testing.T, b map[string]any) {
+			_, blocks := chatMessageBlocks(t, b, 0)
+			img := chatImageURLFor(t, blocks)
+			if u, _ := img["url"].(string); !strings.HasPrefix(u, "data:image/jpeg;base64,iVBOR") {
+				t.Errorf("image url prefix = %q", u[:min(len(u), 30)])
+			}
+		},
+		"chat:probe-image-file-data": func(t *testing.T, b map[string]any) {
+			_, blocks := chatMessageBlocks(t, b, 0)
+			fb := chatBlockByType(blocks, "file")
+			if fb == nil {
+				t.Fatalf("no file block in %#v", blocks)
+			}
+			if d, _ := fb["file_data"].(string); !strings.HasPrefix(d, "data:image/png;base64,") {
+				t.Errorf("file_data prefix = %q", d[:min(len(d), 30)])
+			}
+			if fb["filename"] != "probe.png" {
+				t.Errorf("filename = %v, want probe.png", fb["filename"])
+			}
+		},
+		"chat:probe-two-images": func(t *testing.T, b map[string]any) {
+			_, blocks := chatMessageBlocks(t, b, 0)
+			count := 0
+			for _, raw := range blocks {
+				bm, _ := raw.(map[string]any)
+				if bm["type"] == "image_url" {
+					count++
+				}
+			}
+			if count != 2 {
+				t.Errorf("image blocks = %d, want 2", count)
+			}
+			if tb := chatBlockByType(blocks, "text"); tb == nil || tb["text"] != cases.VisionTwoPrompt {
+				t.Errorf("text block = %#v, want VisionTwoPrompt", tb)
+			}
+		},
+		"chat:probe-image-corrupt": func(t *testing.T, b map[string]any) {
+			_, blocks := chatMessageBlocks(t, b, 0)
+			img := chatImageURLFor(t, blocks)
+			if u, _ := img["url"].(string); !strings.Contains(u, "not-valid-base64") {
+				t.Errorf("corrupt url = %q", u)
+			}
+		},
+		"chat:probe-image-role-system": func(t *testing.T, b map[string]any) {
+			role, blocks := chatMessageBlocks(t, b, 0)
+			if role != "system" || chatBlockByType(blocks, "image_url") == nil {
+				t.Errorf("first message role=%q blocks=%#v, want system with image", role, blocks)
+			}
+			msgs, _ := b["messages"].([]any)
+			if len(msgs) != 2 {
+				t.Fatalf("messages len = %d, want 2", len(msgs))
+			}
+			second, _ := msgs[1].(map[string]any)
+			if second["role"] != "user" || second["content"] != "Reply with OK." {
+				t.Errorf("second message = %#v, want user Reply with OK.", second)
+			}
+		},
+		"chat:probe-image-role-assistant": func(t *testing.T, b map[string]any) {
+			msgs, _ := b["messages"].([]any)
+			if len(msgs) != 2 {
+				t.Fatalf("messages len = %d, want 2", len(msgs))
+			}
+			first, _ := msgs[0].(map[string]any)
+			if first["role"] != "user" || first["content"] != "Reply with OK." {
+				t.Errorf("first message = %#v, want user Reply with OK.", first)
+			}
+			role, blocks := chatMessageBlocks(t, b, 1)
+			if role != "assistant" || chatBlockByType(blocks, "image_url") == nil {
+				t.Errorf("second message role=%q blocks=%#v, want assistant with image", role, blocks)
+			}
+		},
 	}
 	for id, check := range checks {
 		c, ok := byID[id]
@@ -320,6 +507,38 @@ func assertFloat(t *testing.T, body map[string]any, key string, want float64) {
 	if !ok || got != want {
 		t.Errorf("%s = %v, want %v", key, body[key], want)
 	}
+}
+
+func chatMessageBlocks(t *testing.T, body map[string]any, idx int) (string, []any) {
+	t.Helper()
+	msgs, _ := body["messages"].([]any)
+	if len(msgs) <= idx {
+		t.Fatalf("messages len = %d, want > %d", len(msgs), idx)
+	}
+	mm, _ := msgs[idx].(map[string]any)
+	role, _ := mm["role"].(string)
+	blocks, _ := mm["content"].([]any)
+	return role, blocks
+}
+
+func chatBlockByType(blocks []any, typ string) map[string]any {
+	for _, raw := range blocks {
+		bm, _ := raw.(map[string]any)
+		if bm["type"] == typ {
+			return bm
+		}
+	}
+	return nil
+}
+
+func chatImageURLFor(t *testing.T, blocks []any) map[string]any {
+	t.Helper()
+	b := chatBlockByType(blocks, "image_url")
+	if b == nil {
+		t.Fatalf("no image_url block in %#v", blocks)
+	}
+	img, _ := b["image_url"].(map[string]any)
+	return img
 }
 
 func TestChatProbeObservationOnly(t *testing.T) {
@@ -383,4 +602,25 @@ func TestChatProbeReasoningFactMismatch(t *testing.T) {
 		return
 	}
 	t.Fatal("chat:probe-reasoning-effort-high not found")
+}
+
+func TestChatProbeImageFactMismatch(t *testing.T) {
+	// Server accepts the request but answers the wrong count.
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"choices":[{"message":{"content":"{\"red_squares\": 2}"},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}`)
+	}))
+	defer server.Close()
+	client := New(server.URL, "test-key", nil, false)
+	for _, c := range probeCases(client, chatProbeProfile()) {
+		if c.ID() != "chat:probe-image-png" {
+			continue
+		}
+		res := c.Run(context.Background(), "m")
+		if res.Verdict != registry.VerdictFail || !strings.Contains(res.Detail, "fact image_answer_ok") {
+			t.Errorf("res = %+v, want FAIL fact image_answer_ok", res)
+		}
+		return
+	}
+	t.Fatal("chat:probe-image-png not found")
 }

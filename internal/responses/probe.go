@@ -109,6 +109,43 @@ func responsesRecordTool(name string) map[string]any {
 	}
 }
 
+func responsesInputTextBlock(text string) map[string]any {
+	return map[string]any{"type": "input_text", "text": text}
+}
+
+func responsesInputImageBlock(dataURL, detail string) map[string]any {
+	return map[string]any{"type": "input_image", "image_url": dataURL, "detail": detail}
+}
+
+func responsesVisionBody(items []any) func(string) map[string]any {
+	return func(model string) map[string]any {
+		b := responsesCapabilityBody(model, "")
+		b["input"] = items
+		return b
+	}
+}
+
+// responsesVisionUser builds a single user input item with a text prompt
+// followed by the supplied content blocks.
+func responsesVisionUser(prompt string, blocks ...any) []any {
+	content := []any{responsesInputTextBlock(prompt)}
+	content = append(content, blocks...)
+	return []any{map[string]any{"role": "user", "content": content}}
+}
+
+func responsesImageAnswerOK(want int) func(*Result) map[string]string {
+	return func(res *Result) map[string]string {
+		if res == nil || res.Exchange.HTTPStatus < 200 || res.Exchange.HTTPStatus >= 300 {
+			return nil
+		}
+		v := "false"
+		if cases.VisionAnswerOK(res.Content, want) {
+			v = "true"
+		}
+		return map[string]string{"image_answer_ok": v}
+	}
+}
+
 // probeCases are the sampling and capability probes for the responses format.
 func probeCases(client *Client, prof *profile.Profile) []registry.CompatCase {
 	base := responsesBaseBody
@@ -283,5 +320,77 @@ func probeCases(client *Client, prof *profile.Profile) []registry.CompatCase {
 			capWith(responsesProbePrompt, func(b map[string]any) { b["user"] = strings.Repeat("u", 513) }), nil),
 		mk("probe-user-invalid", "POST /responses probe user invalid characters",
 			capWith(responsesProbePrompt, func(b map[string]any) { b["user"] = "bad user@id" }), nil),
+
+		// Vision.
+		mk("probe-image-png", "POST /responses probe inline PNG input_image",
+			responsesVisionBody(responsesVisionUser(cases.VisionSinglePrompt, responsesInputImageBlock(cases.VisionImageDataURL("png"), "original"))),
+			responsesImageAnswerOK(cases.VisionRedSquares)),
+		mk("probe-image-jpeg", "POST /responses probe inline JPEG input_image",
+			responsesVisionBody(responsesVisionUser(cases.VisionSinglePrompt, responsesInputImageBlock(cases.VisionImageDataURL("jpeg"), "original"))),
+			responsesImageAnswerOK(cases.VisionRedSquares)),
+		mk("probe-image-gif", "POST /responses probe inline GIF input_image",
+			responsesVisionBody(responsesVisionUser(cases.VisionSinglePrompt, responsesInputImageBlock(cases.VisionImageDataURL("gif"), "original"))),
+			responsesImageAnswerOK(cases.VisionRedSquares)),
+		mk("probe-image-webp", "POST /responses probe inline WebP input_image",
+			responsesVisionBody(responsesVisionUser(cases.VisionSinglePrompt, responsesInputImageBlock(cases.VisionImageDataURL("webp"), "original"))),
+			responsesImageAnswerOK(cases.VisionRedSquares)),
+		mk("probe-image-detail-low", "POST /responses probe input_image detail=low",
+			responsesVisionBody(responsesVisionUser(cases.VisionSinglePrompt, responsesInputImageBlock(cases.VisionImageDataURL("png"), "low"))),
+			responsesImageAnswerOK(cases.VisionRedSquares)),
+		mk("probe-image-detail-high", "POST /responses probe input_image detail=high",
+			responsesVisionBody(responsesVisionUser(cases.VisionSinglePrompt, responsesInputImageBlock(cases.VisionImageDataURL("png"), "high"))),
+			responsesImageAnswerOK(cases.VisionRedSquares)),
+		mk("probe-image-detail-auto", "POST /responses probe input_image detail=auto",
+			responsesVisionBody(responsesVisionUser(cases.VisionSinglePrompt, responsesInputImageBlock(cases.VisionImageDataURL("png"), "auto"))),
+			responsesImageAnswerOK(cases.VisionRedSquares)),
+		mk("probe-image-detail-invalid", "POST /responses probe input_image detail=invalid_detail",
+			responsesVisionBody(responsesVisionUser(cases.VisionSinglePrompt, responsesInputImageBlock(cases.VisionImageDataURL("png"), "invalid_detail"))),
+			nil),
+		mk("probe-image-developer-role", "POST /responses probe input_image in developer message",
+			responsesVisionBody([]any{map[string]any{"role": "developer", "content": []any{
+				responsesInputTextBlock(cases.VisionSinglePrompt),
+				responsesInputImageBlock(cases.VisionImageDataURL("png"), "original"),
+			}}}), responsesImageAnswerOK(cases.VisionRedSquares)),
+		mk("probe-image-mime-mismatch", "POST /responses probe PNG bytes declared as image/jpeg",
+			responsesVisionBody(responsesVisionUser(cases.VisionSinglePrompt, responsesInputImageBlock(cases.VisionPNGDeclaredAsJPEGDataURL(), "original"))),
+			responsesImageAnswerOK(cases.VisionRedSquares)),
+		mk("probe-image-missing-source", "POST /responses probe input_image without source",
+			responsesVisionBody([]any{map[string]any{"role": "user", "content": []any{
+				map[string]any{"type": "input_image"},
+			}}}), nil),
+		mk("probe-image-two-sources", "POST /responses probe input_image with two sources",
+			responsesVisionBody([]any{map[string]any{"role": "user", "content": []any{
+				responsesInputTextBlock(cases.VisionSinglePrompt),
+				map[string]any{
+					"type":      "input_image",
+					"image_url": cases.VisionImageDataURL("png"),
+					"detail":    "original",
+					"file_id":   "file-api-probe",
+				},
+			}}}), nil),
+		mk("probe-two-images", "POST /responses probe two input_image blocks",
+			responsesVisionBody(responsesVisionUser(cases.VisionTwoPrompt,
+				responsesInputImageBlock(cases.VisionImageDataURL("png"), "original"),
+				responsesInputImageBlock(cases.VisionImageDataURL("png"), "original"))),
+			responsesImageAnswerOK(cases.VisionTwoImagesTotal)),
+		mk("probe-image-corrupt", "POST /responses probe corrupt image data",
+			responsesVisionBody(responsesVisionUser(cases.VisionSinglePrompt, responsesInputImageBlock(cases.VisionCorruptDataURL(), "original"))),
+			nil),
+		mk("probe-image-role-system", "POST /responses probe input_image in system message",
+			responsesVisionBody([]any{
+				map[string]any{"role": "system", "content": []any{
+					responsesInputTextBlock(cases.VisionSinglePrompt),
+					responsesInputImageBlock(cases.VisionImageDataURL("png"), "original"),
+				}},
+				map[string]any{"role": "user", "content": []any{responsesInputTextBlock("Reply with OK.")}},
+			}), nil),
+		mk("probe-image-role-assistant", "POST /responses probe input_image in assistant message",
+			responsesVisionBody([]any{
+				map[string]any{"role": "user", "content": []any{responsesInputTextBlock("Reply with OK.")}},
+				map[string]any{"role": "assistant", "content": []any{
+					responsesInputTextBlock(cases.VisionSinglePrompt),
+					responsesInputImageBlock(cases.VisionImageDataURL("png"), "original"),
+				}},
+			}), nil),
 	}
 }
