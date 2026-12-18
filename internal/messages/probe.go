@@ -189,12 +189,16 @@ func probeCases(client *Client, prof *profile.Profile) []registry.CompatCase {
 		mk("probe-temperature-0", "POST /v1/messages probe temperature=0", with("temperature", 0), nil),
 		mk("probe-temperature-1", "POST /v1/messages probe temperature=1", with("temperature", 1), nil),
 		mk("probe-temperature-below", "POST /v1/messages probe temperature=-0.1", with("temperature", -0.1), nil),
-		mk("probe-temperature-above", "POST /v1/messages probe temperature=1.1", with("temperature", 1.1), nil),
+		mk("probe-temperature-1-1", "POST /v1/messages probe temperature=1.1", with("temperature", 1.1), nil),
+		mk("probe-temperature-2", "POST /v1/messages probe temperature=2", with("temperature", 2), nil),
+		mk("probe-temperature-above", "POST /v1/messages probe temperature=2.1", with("temperature", 2.1), nil),
 		mk("probe-top_p-0", "POST /v1/messages probe top_p=0", with("top_p", 0), nil),
 		mk("probe-top_p-1", "POST /v1/messages probe top_p=1", with("top_p", 1), nil),
 		mk("probe-top_p-above", "POST /v1/messages probe top_p=1.1", with("top_p", 1.1), nil),
+		mk("probe-top_p-0.5", "POST /v1/messages probe top_p=0.5", with("top_p", 0.5), nil),
 		mk("probe-stop-16", "POST /v1/messages probe stop_sequences list of 16", with("stop_sequences", probeStopItems(16)), nil),
 		mk("probe-stop-17", "POST /v1/messages probe stop_sequences list of 17", with("stop_sequences", probeStopItems(17)), nil),
+		mk("probe-stop-1", "POST /v1/messages probe stop_sequences list of 1", with("stop_sequences", []any{"STOP"}), nil),
 		mk("probe-max-tokens-0", "POST /v1/messages probe max_tokens=0", with("max_tokens", 0), nil),
 
 		// Thinking / effort.
@@ -204,6 +208,8 @@ func probeCases(client *Client, prof *profile.Profile) []registry.CompatCase {
 			}), messagesReasoningPresent),
 		mk("probe-thinking-enabled", "POST /v1/messages probe thinking enabled",
 			capWith(messagesProbePrompt, thinkingEnabled), messagesReasoningPresent),
+		mk("probe-thinking-default", "POST /v1/messages probe default thinking",
+			capWith(messagesProbePrompt, func(b map[string]any) { delete(b, "thinking") }), messagesReasoningPresent),
 		mk("probe-thinking-budget-ignored", "POST /v1/messages probe thinking budget_tokens=1",
 			capWith(messagesProbePrompt, func(b map[string]any) {
 				b["thinking"] = map[string]any{"type": "enabled", "budget_tokens": 1}
@@ -222,6 +228,26 @@ func probeCases(client *Client, prof *profile.Profile) []registry.CompatCase {
 			capWith(messagesProbePrompt, func(b map[string]any) {
 				thinkingEnabled(b)
 				b["output_config"] = map[string]any{"effort": "max"}
+			}), messagesReasoningPresent),
+		mk("probe-output-config-effort-minimal", "POST /v1/messages probe output_config.effort=minimal",
+			capWith(messagesProbePrompt, func(b map[string]any) {
+				thinkingEnabled(b)
+				b["output_config"] = map[string]any{"effort": "minimal"}
+			}), messagesReasoningPresent),
+		mk("probe-output-config-effort-medium", "POST /v1/messages probe output_config.effort=medium",
+			capWith(messagesProbePrompt, func(b map[string]any) {
+				thinkingEnabled(b)
+				b["output_config"] = map[string]any{"effort": "medium"}
+			}), messagesReasoningPresent),
+		mk("probe-output-config-effort-xhigh", "POST /v1/messages probe output_config.effort=xhigh",
+			capWith(messagesProbePrompt, func(b map[string]any) {
+				thinkingEnabled(b)
+				b["output_config"] = map[string]any{"effort": "xhigh"}
+			}), messagesReasoningPresent),
+		mk("probe-output-config-effort-ultra", "POST /v1/messages probe output_config.effort=ultra",
+			capWith(messagesProbePrompt, func(b map[string]any) {
+				thinkingEnabled(b)
+				b["output_config"] = map[string]any{"effort": "ultra"}
 			}), messagesReasoningPresent),
 		mk("probe-output-config-effort-invalid", "POST /v1/messages probe output_config.effort=invalid_effort",
 			capWith(messagesProbePrompt, func(b map[string]any) {
@@ -256,6 +282,12 @@ func probeCases(client *Client, prof *profile.Profile) []registry.CompatCase {
 				tool["cache_control"] = map[string]any{"type": "ephemeral"}
 				b["tools"] = []any{tool}
 			}), nil),
+		mk("probe-tool-thinking-any", "POST /v1/messages probe thinking with any tool",
+			capWith(messagesToolPrompt, func(b map[string]any) {
+				thinkingEnabled(b)
+				b["tools"] = []any{messagesRecordTool("record")}
+				b["tool_choice"] = map[string]any{"type": "any"}
+			}), messagesToolCallPresent),
 
 		// Protocol compatibility fields.
 		mk("probe-compat-container", "POST /v1/messages probe container",
@@ -276,6 +308,7 @@ func probeCases(client *Client, prof *profile.Profile) []registry.CompatCase {
 		// Output budget.
 		mk("probe-max-tokens-below", "POST /v1/messages probe max_tokens=-1",
 			capWith(messagesProbePrompt, func(b map[string]any) { b["max_tokens"] = -1 }), nil),
+		mk("probe-stream-invalid", "POST /v1/messages probe invalid stream type", with("stream", "invalid"), nil),
 
 		// Vision.
 		mk("probe-image-png", "POST /v1/messages probe inline PNG image",

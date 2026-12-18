@@ -66,11 +66,7 @@ func probeRangeReject(path string, raw map[string]json.RawMessage) (msg, param s
 		return f, true
 	}
 	if f, ok := num("temperature"); ok {
-		hi := 2.0
-		if strings.HasSuffix(path, "/messages") {
-			hi = 1.0
-		}
-		if f < 0 || f > hi {
+		if f < 0 || f > 2 {
 			return "temperature out of range", "temperature"
 		}
 	}
@@ -292,7 +288,7 @@ func messagesCapabilityReject(raw map[string]json.RawMessage) (msg, param string
 		}
 	}
 	if oc, ok := rawObjectValue(raw, "output_config"); ok {
-		if eff, ok := rawStringValue(oc, "effort"); ok && eff != "low" && eff != "high" && eff != "max" {
+		if eff, ok := rawStringValue(oc, "effort"); ok && !probeReasoningSet[eff] {
 			return "output_config.effort invalid", "output_config"
 		}
 	}
@@ -867,10 +863,10 @@ func apiMockHandler(t *testing.T) http.HandlerFunc {
 	}
 	msgCacheTurns := 0
 	messagesPayload := func(req *messages.Request, raw map[string]json.RawMessage) payload {
-		thinkingOn := false
+		thinkingOn := true
 		if th, ok := rawObjectValue(raw, "thinking"); ok {
-			if typ, _ := rawStringValue(th, "type"); typ == "enabled" {
-				thinkingOn = true
+			if typ, _ := rawStringValue(th, "type"); typ == "disabled" {
+				thinkingOn = false
 			}
 		}
 		toolChoiceType := func() string {
