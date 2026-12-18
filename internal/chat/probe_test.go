@@ -91,6 +91,49 @@ func chatProbeVision(body map[string]any) (int, string) {
 	return images, ""
 }
 
+// chatProbeHistoryMissingReasoning reports whether a thinking-on request with
+// tools continues from a tool result but an assistant tool-call message omits
+// reasoning_content.
+func chatProbeHistoryMissingReasoning(body map[string]any) bool {
+	if tools, ok := body["tools"].([]any); !ok || len(tools) == 0 {
+		return false
+	}
+	explicitOn := false
+	if th, ok := body["thinking"].(map[string]any); ok {
+		if typ, _ := th["type"].(string); typ == "enabled" {
+			explicitOn = true
+		}
+	}
+	if s, ok := body["reasoning_effort"].(string); ok && s != "" && s != "none" {
+		explicitOn = true
+	}
+	if !explicitOn {
+		return false
+	}
+	msgs, _ := body["messages"].([]any)
+	if len(msgs) == 0 {
+		return false
+	}
+	last, _ := msgs[len(msgs)-1].(map[string]any)
+	if last["role"] != "tool" {
+		return false
+	}
+	for _, raw := range msgs {
+		m, _ := raw.(map[string]any)
+		if m["role"] != "assistant" {
+			continue
+		}
+		tcs, _ := m["tool_calls"].([]any)
+		if len(tcs) == 0 {
+			continue
+		}
+		if rc, _ := m["reasoning_content"].(string); rc == "" {
+			return true
+		}
+	}
+	return false
+}
+
 // newChatProbeServer applies chat probe acceptance rules: sampling ranges,
 // capability parameter validation, reasoning_content and tool_calls responses.
 func newChatProbeServer(t *testing.T) *httptest.Server {
@@ -104,6 +147,18 @@ func newChatProbeServer(t *testing.T) *httptest.Server {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusBadRequest)
 			io.WriteString(w, `{"error":{"type":"invalid_request_error","param":"`+param+`"}}`)
+		}
+		if v, ok := body["stream"]; ok {
+			if _, isBool := v.(bool); !isBool {
+				reject("stream")
+				return
+			}
+		}
+		if _, ok := body["stream_options"]; ok {
+			if b, ok := body["stream"].(bool); !ok || !b {
+				reject("stream_options")
+				return
+			}
 		}
 		if v, ok := body["temperature"].(float64); ok && (v < 0 || v > 2) {
 			reject("temperature")
@@ -126,6 +181,10 @@ func newChatProbeServer(t *testing.T) *httptest.Server {
 				reject(key)
 				return
 			}
+		}
+		if v, ok := body["max_tokens"].(float64); ok && v > 393216 {
+			reject("max_tokens")
+			return
 		}
 		if s, ok := body["reasoning_effort"].(string); ok && !chatProbeReasoningEfforts[s] {
 			reject("reasoning_effort")
@@ -150,6 +209,10 @@ func newChatProbeServer(t *testing.T) *httptest.Server {
 				}
 				seen[name] = true
 			}
+		}
+		if chatProbeHistoryMissingReasoning(body) {
+			reject("reasoning_content")
+			return
 		}
 		if rf, ok := body["response_format"].(map[string]any); ok {
 			typ, _ := rf["type"].(string)
@@ -177,13 +240,13 @@ func newChatProbeServer(t *testing.T) *httptest.Server {
 			io.WriteString(w, `{"choices":[{"message":{"content":"pong"},"logprobs":{"content":[{"token":"pong"}]},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}`)
 			return
 		}
-		reasoningOn := false
-		if s, ok := body["reasoning_effort"].(string); ok && s != "" && s != "none" {
-			reasoningOn = true
+		reasoningOn := true
+		if s, ok := body["reasoning_effort"].(string); ok && s == "none" {
+			reasoningOn = false
 		}
 		if th, ok := body["thinking"].(map[string]any); ok {
-			if typ, _ := th["type"].(string); typ == "enabled" {
-				reasoningOn = true
+			if typ, _ := th["type"].(string); typ == "disabled" {
+				reasoningOn = false
 			}
 		}
 		message := map[string]any{"content": "pong"}
@@ -215,26 +278,30 @@ func newChatProbeServer(t *testing.T) *httptest.Server {
 
 func chatProbeProfile() *profile.Profile {
 	rejected := map[string]bool{
-		"chat:probe-temperature-below":           true,
-		"chat:probe-temperature-above":           true,
-		"chat:probe-top_p-above":                 true,
-		"chat:probe-stop-17":                     true,
-		"chat:probe-logprobs-21":                 true,
-		"chat:probe-max-completion-tokens-0":     true,
-		"chat:probe-reasoning-effort-invalid":    true,
-		"chat:probe-tool-name-129":               true,
-		"chat:probe-tool-name-invalid":           true,
-		"chat:probe-tool-name-duplicate":         true,
-		"chat:probe-response-format-json-schema": true,
-		"chat:probe-response-format-invalid":     true,
-		"chat:probe-max-tokens-field-0":          true,
-		"chat:probe-max-tokens-field-below":      true,
-		"chat:probe-user-id-513":                 true,
-		"chat:probe-user-id-invalid":             true,
-		"chat:probe-image-detail-invalid":        true,
-		"chat:probe-image-corrupt":               true,
-		"chat:probe-image-role-system":           true,
-		"chat:probe-image-role-assistant":        true,
+		"chat:probe-temperature-below":               true,
+		"chat:probe-temperature-above":               true,
+		"chat:probe-top_p-above":                     true,
+		"chat:probe-stop-17":                         true,
+		"chat:probe-logprobs-21":                     true,
+		"chat:probe-max-completion-tokens-0":         true,
+		"chat:probe-stream-options-without-stream":   true,
+		"chat:probe-stream-invalid":                  true,
+		"chat:probe-reasoning-effort-invalid":        true,
+		"chat:probe-reasoning-history-tools-missing": true,
+		"chat:probe-tool-name-129":                   true,
+		"chat:probe-tool-name-invalid":               true,
+		"chat:probe-tool-name-duplicate":             true,
+		"chat:probe-response-format-json-schema":     true,
+		"chat:probe-response-format-invalid":         true,
+		"chat:probe-max-tokens-field-0":              true,
+		"chat:probe-max-tokens-field-below":          true,
+		"chat:probe-max-tokens-over":                 true,
+		"chat:probe-user-id-513":                     true,
+		"chat:probe-user-id-invalid":                 true,
+		"chat:probe-image-detail-invalid":            true,
+		"chat:probe-image-corrupt":                   true,
+		"chat:probe-image-role-system":               true,
+		"chat:probe-image-role-assistant":            true,
 	}
 	facts := map[string]map[string]string{
 		"chat:probe-logprobs-0":               {"logprobs_present": "true"},
@@ -244,8 +311,12 @@ func chatProbeProfile() *profile.Profile {
 		"chat:probe-reasoning-effort-high":    {"reasoning_present": "true"},
 		"chat:probe-reasoning-effort-max":     {"reasoning_present": "true"},
 		"chat:probe-reasoning-effort-minimal": {"reasoning_present": "true"},
+		"chat:probe-reasoning-effort-medium":  {"reasoning_present": "true"},
+		"chat:probe-reasoning-effort-xhigh":   {"reasoning_present": "true"},
+		"chat:probe-reasoning-effort-ultra":   {"reasoning_present": "true"},
 		"chat:probe-thinking-disabled":        {"reasoning_present": "false"},
 		"chat:probe-thinking-enabled":         {"reasoning_present": "true"},
+		"chat:probe-thinking-default":         {"reasoning_present": "true"},
 		"chat:probe-tool-choice-none":         {"tool_call_present": "false"},
 		"chat:probe-tool-choice-required":     {"tool_call_present": "true"},
 		"chat:probe-tool-choice-named":        {"tool_call_present": "true"},
@@ -282,8 +353,8 @@ func TestChatProbesMatchProfile(t *testing.T) {
 	defer server.Close()
 	client := New(server.URL, "test-key", nil, false)
 	probes := probeCases(client, chatProbeProfile())
-	if len(probes) != 56 {
-		t.Fatalf("probes = %d, want 56", len(probes))
+	if len(probes) != 69 {
+		t.Fatalf("probes = %d, want 69", len(probes))
 	}
 	for _, c := range probes {
 		if c.Intent() != registry.IntentProbe {
@@ -323,6 +394,7 @@ func TestChatProbeRequestShapes(t *testing.T) {
 		"chat:probe-top_p-0":           func(t *testing.T, b map[string]any) { assertFloat(t, b, "top_p", 0) },
 		"chat:probe-top_p-1":           func(t *testing.T, b map[string]any) { assertFloat(t, b, "top_p", 1) },
 		"chat:probe-top_p-above":       func(t *testing.T, b map[string]any) { assertFloat(t, b, "top_p", 1.1) },
+		"chat:probe-top_p-0.5":         func(t *testing.T, b map[string]any) { assertFloat(t, b, "top_p", 0.5) },
 		"chat:probe-stop-16": func(t *testing.T, b map[string]any) {
 			if s, ok := b["stop"].([]any); !ok || len(s) != 16 {
 				t.Errorf("stop = %#v, want 16 items", b["stop"])
@@ -331,6 +403,25 @@ func TestChatProbeRequestShapes(t *testing.T) {
 		"chat:probe-stop-17": func(t *testing.T, b map[string]any) {
 			if s, ok := b["stop"].([]any); !ok || len(s) != 17 {
 				t.Errorf("stop = %#v, want 17 items", b["stop"])
+			}
+		},
+		"chat:probe-stop-string": func(t *testing.T, b map[string]any) {
+			if b["stop"] != "STOP" {
+				t.Errorf("stop = %#v, want STOP", b["stop"])
+			}
+		},
+		"chat:probe-stream-options-without-stream": func(t *testing.T, b map[string]any) {
+			if _, ok := b["stream"]; ok {
+				t.Errorf("stream present: %v", b["stream"])
+			}
+			so, _ := b["stream_options"].(map[string]any)
+			if so["include_usage"] != true {
+				t.Errorf("stream_options = %#v, want include_usage true", b["stream_options"])
+			}
+		},
+		"chat:probe-stream-invalid": func(t *testing.T, b map[string]any) {
+			if b["stream"] != "invalid" {
+				t.Errorf("stream = %#v, want invalid", b["stream"])
 			}
 		},
 		"chat:probe-logprobs-0": func(t *testing.T, b map[string]any) {
@@ -369,6 +460,50 @@ func TestChatProbeRequestShapes(t *testing.T) {
 		},
 		"chat:probe-max-tokens-field-0":     func(t *testing.T, b map[string]any) { assertFloat(t, b, "max_tokens", 0) },
 		"chat:probe-max-tokens-field-below": func(t *testing.T, b map[string]any) { assertFloat(t, b, "max_tokens", -1) },
+		"chat:probe-max-tokens-upper":       func(t *testing.T, b map[string]any) { assertFloat(t, b, "max_tokens", 393216) },
+		"chat:probe-max-tokens-over":        func(t *testing.T, b map[string]any) { assertFloat(t, b, "max_tokens", 393217) },
+		"chat:probe-reasoning-effort-medium": func(t *testing.T, b map[string]any) {
+			if b["reasoning_effort"] != "medium" {
+				t.Errorf("reasoning_effort = %v, want medium", b["reasoning_effort"])
+			}
+		},
+		"chat:probe-reasoning-effort-xhigh": func(t *testing.T, b map[string]any) {
+			if b["reasoning_effort"] != "xhigh" {
+				t.Errorf("reasoning_effort = %v, want xhigh", b["reasoning_effort"])
+			}
+		},
+		"chat:probe-reasoning-effort-ultra": func(t *testing.T, b map[string]any) {
+			if b["reasoning_effort"] != "ultra" {
+				t.Errorf("reasoning_effort = %v, want ultra", b["reasoning_effort"])
+			}
+		},
+		"chat:probe-thinking-default": func(t *testing.T, b map[string]any) {
+			if _, ok := b["thinking"]; ok {
+				t.Errorf("thinking present: %#v", b["thinking"])
+			}
+			if _, ok := b["reasoning_effort"]; ok {
+				t.Errorf("reasoning_effort present: %v", b["reasoning_effort"])
+			}
+		},
+		"chat:probe-reasoning-history-tools": func(t *testing.T, b map[string]any) {
+			assertChatHistoryTools(t, b, true)
+		},
+		"chat:probe-reasoning-history-tools-missing": func(t *testing.T, b map[string]any) {
+			assertChatHistoryTools(t, b, false)
+		},
+		"chat:probe-reasoning-history-no-tools": func(t *testing.T, b map[string]any) {
+			if _, ok := b["tools"]; ok {
+				t.Errorf("tools present in no-tools probe")
+			}
+			msgs, _ := b["messages"].([]any)
+			if len(msgs) != 3 {
+				t.Fatalf("messages = %d, want 3", len(msgs))
+			}
+			asst, _ := msgs[1].(map[string]any)
+			if asst["role"] != "assistant" || asst["reasoning_content"] != "I will reply OK." {
+				t.Errorf("assistant = %#v, want assistant with reasoning_content", asst)
+			}
+		},
 		"chat:probe-user-id-512": func(t *testing.T, b map[string]any) {
 			if s, _ := b["user_id"].(string); len(s) != 512 {
 				t.Errorf("user_id len = %d, want 512", len(s))
@@ -506,6 +641,44 @@ func assertFloat(t *testing.T, body map[string]any, key string, want float64) {
 	got, ok := body[key].(float64)
 	if !ok || got != want {
 		t.Errorf("%s = %v, want %v", key, body[key], want)
+	}
+}
+
+func assertChatHistoryTools(t *testing.T, b map[string]any, withReasoning bool) {
+	t.Helper()
+	th, _ := b["thinking"].(map[string]any)
+	if th["type"] != "enabled" {
+		t.Errorf("thinking = %#v, want enabled", b["thinking"])
+	}
+	if b["reasoning_effort"] != "high" {
+		t.Errorf("reasoning_effort = %v, want high", b["reasoning_effort"])
+	}
+	if tools, _ := b["tools"].([]any); len(tools) != 1 {
+		t.Errorf("tools = %#v, want 1 tool", b["tools"])
+	}
+	msgs, _ := b["messages"].([]any)
+	if len(msgs) != 3 {
+		t.Fatalf("messages = %d, want 3", len(msgs))
+	}
+	last, _ := msgs[2].(map[string]any)
+	if last["role"] != "tool" {
+		t.Errorf("last role = %v, want tool", last["role"])
+	}
+	asst, _ := msgs[1].(map[string]any)
+	if asst["role"] != "assistant" {
+		t.Errorf("second role = %v, want assistant", asst["role"])
+	}
+	if tcs, _ := asst["tool_calls"].([]any); len(tcs) != 1 {
+		t.Fatalf("tool_calls = %#v, want 1", asst["tool_calls"])
+	}
+	rc, _ := asst["reasoning_content"].(string)
+	if withReasoning && rc == "" {
+		t.Errorf("reasoning_content = %q, want non-empty", rc)
+	}
+	if !withReasoning {
+		if _, ok := asst["reasoning_content"]; ok {
+			t.Errorf("reasoning_content = %#v, want absent", asst["reasoning_content"])
+		}
 	}
 }
 

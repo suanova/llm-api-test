@@ -34,19 +34,26 @@ func TestProfileGenerate(t *testing.T) {
 	if p.Reviewed != "" {
 		t.Errorf("Reviewed = %q, want empty (human sets it)", p.Reviewed)
 	}
-	if len(p.Probes) != 163 {
-		t.Errorf("Probes = %d, want 163", len(p.Probes))
+	if len(p.Probes) != 194 {
+		t.Errorf("Probes = %d, want 194", len(p.Probes))
 	}
 	checks := map[string]struct {
 		outcome string
 		status  int
 	}{
-		"chat:probe-temperature-2":     {profile.OutcomeAccepted, 200},
-		"chat:probe-temperature-above": {profile.OutcomeRejected, 400},
-		"responses:probe-max-tokens-0": {profile.OutcomeRejected, 400},
-		"messages:probe-temperature-1": {profile.OutcomeAccepted, 200},
-		"chat:probe-logprobs-20":       {profile.OutcomeAccepted, 200},
-		"chat:probe-logprobs-21":       {profile.OutcomeRejected, 400},
+		"chat:probe-temperature-2":                   {profile.OutcomeAccepted, 200},
+		"chat:probe-temperature-above":               {profile.OutcomeRejected, 400},
+		"chat:probe-max-tokens-upper":                {profile.OutcomeAccepted, 200},
+		"chat:probe-reasoning-history-tools-missing": {profile.OutcomeRejected, 400},
+		"responses:probe-max-tokens-0":               {profile.OutcomeRejected, 400},
+		"responses:probe-stream-invalid":             {profile.OutcomeRejected, 400},
+		"messages:probe-temperature-2":               {profile.OutcomeAccepted, 200},
+		"messages:probe-temperature-above":           {profile.OutcomeRejected, 400},
+		"messages:probe-thinking-default":            {profile.OutcomeAccepted, 200},
+		"messages:probe-tool-thinking-any":           {profile.OutcomeAccepted, 200},
+		"messages:probe-temperature-1":               {profile.OutcomeAccepted, 200},
+		"chat:probe-logprobs-20":                     {profile.OutcomeAccepted, 200},
+		"chat:probe-logprobs-21":                     {profile.OutcomeRejected, 400},
 	}
 	for id, want := range checks {
 		obs, ok := p.Probes[id]
@@ -64,7 +71,13 @@ func TestProfileGenerate(t *testing.T) {
 	if got := p.Probes["chat:probe-logprobs-20"].Facts["logprobs_present"]; got != "true" {
 		t.Errorf("chat:probe-logprobs-20 logprobs_present = %q, want true", got)
 	}
-	if !strings.Contains(output, "reviewed:") || !strings.Contains(output, "163 probes") {
+	if got := p.Probes["messages:probe-thinking-default"].Facts["reasoning_present"]; got != "true" {
+		t.Errorf("messages:probe-thinking-default reasoning_present = %q, want true", got)
+	}
+	if got := p.Probes["messages:probe-tool-thinking-any"].Facts["tool_call_present"]; got != "true" {
+		t.Errorf("messages:probe-tool-thinking-any tool_call_present = %q, want true", got)
+	}
+	if !strings.Contains(output, "reviewed:") || !strings.Contains(output, "194 probes") {
 		t.Errorf("summary output missing probe count or review hint:\n%s", output)
 	}
 }

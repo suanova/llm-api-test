@@ -1,9 +1,9 @@
 version: 1
 model: deepseek-flash
 source: baseline-snapshot
-generated: '2026-12-18T06:59:04Z'
+generated: '2026-12-18T08:16:49Z'
 reviewed: '2026-12-18'
-review_note: 'reviewed 2026-12-18: 163 probes (31 sampling-boundary + 93 capability
+review_note: 'reviewed 2026-12-18: 194 probes (44 sampling-boundary + 111 capability
   + 39 vision) from DeepSeek official https://api.deepseek.com (chat, responses) and
   https://api.deepseek.com/anthropic (messages)'
 probes:
@@ -101,6 +101,14 @@ probes:
     http_status: 422
     error_type: invalid_request_error
     error_code: invalid_request_error
+  chat:probe-max-tokens-over:
+    outcome: rejected
+    http_status: 400
+    error_type: invalid_request_error
+    error_code: invalid_request_error
+  chat:probe-max-tokens-upper:
+    outcome: accepted
+    http_status: 200
   chat:probe-multi-tool:
     outcome: accepted
     http_status: 200
@@ -129,6 +137,11 @@ probes:
     http_status: 200
     facts:
       reasoning_present: 'true'
+  chat:probe-reasoning-effort-medium:
+    outcome: accepted
+    http_status: 200
+    facts:
+      reasoning_present: 'true'
   chat:probe-reasoning-effort-minimal:
     outcome: accepted
     http_status: 200
@@ -139,6 +152,27 @@ probes:
     http_status: 200
     facts:
       reasoning_present: 'false'
+  chat:probe-reasoning-effort-ultra:
+    outcome: accepted
+    http_status: 200
+    facts:
+      reasoning_present: 'true'
+  chat:probe-reasoning-effort-xhigh:
+    outcome: accepted
+    http_status: 200
+    facts:
+      reasoning_present: 'true'
+  chat:probe-reasoning-history-no-tools:
+    outcome: accepted
+    http_status: 200
+  chat:probe-reasoning-history-tools:
+    outcome: accepted
+    http_status: 200
+  chat:probe-reasoning-history-tools-missing:
+    outcome: rejected
+    http_status: 400
+    error_type: invalid_request_error
+    error_code: invalid_request_error
   chat:probe-response-format-invalid:
     outcome: rejected
     http_status: 422
@@ -154,6 +188,19 @@ probes:
     outcome: accepted
     http_status: 200
   chat:probe-stop-17:
+    outcome: rejected
+    http_status: 400
+    error_type: invalid_request_error
+    error_code: invalid_request_error
+  chat:probe-stop-string:
+    outcome: accepted
+    http_status: 200
+  chat:probe-stream-invalid:
+    outcome: rejected
+    http_status: 422
+    error_type: invalid_request_error
+    error_code: invalid_request_error
+  chat:probe-stream-options-without-stream:
     outcome: rejected
     http_status: 400
     error_type: invalid_request_error
@@ -174,6 +221,11 @@ probes:
     http_status: 400
     error_type: invalid_request_error
     error_code: invalid_request_error
+  chat:probe-thinking-default:
+    outcome: accepted
+    http_status: 200
+    facts:
+      reasoning_present: 'true'
   chat:probe-thinking-disabled:
     outcome: accepted
     http_status: 200
@@ -233,6 +285,9 @@ probes:
     http_status: 400
     error_type: invalid_request_error
     error_code: invalid_request_error
+  chat:probe-top_p-0.5:
+    outcome: accepted
+    http_status: 200
   chat:probe-top_p-1:
     outcome: accepted
     http_status: 200
@@ -341,6 +396,29 @@ probes:
     http_status: 200
     facts:
       reasoning_present: 'true'
+  messages:probe-output-config-effort-medium:
+    outcome: accepted
+    http_status: 200
+    facts:
+      reasoning_present: 'true'
+  messages:probe-output-config-effort-minimal:
+    outcome: accepted
+    http_status: 200
+    facts:
+      reasoning_present: 'true'
+  messages:probe-output-config-effort-ultra:
+    outcome: accepted
+    http_status: 200
+    facts:
+      reasoning_present: 'true'
+  messages:probe-output-config-effort-xhigh:
+    outcome: accepted
+    http_status: 200
+    facts:
+      reasoning_present: 'true'
+  messages:probe-stop-1:
+    outcome: accepted
+    http_status: 200
   messages:probe-stop-16:
     outcome: accepted
     http_status: 200
@@ -348,20 +426,36 @@ probes:
     outcome: rejected
     http_status: 400
     error_type: invalid_request_error
+  messages:probe-stream-invalid:
+    outcome: rejected
+    http_status: 422
+    error_type: invalid_request_error
   messages:probe-temperature-0:
     outcome: accepted
     http_status: 200
   messages:probe-temperature-1:
     outcome: accepted
     http_status: 200
-  messages:probe-temperature-above:
+  messages:probe-temperature-1-1:
     outcome: accepted
     http_status: 200
+  messages:probe-temperature-2:
+    outcome: accepted
+    http_status: 200
+  messages:probe-temperature-above:
+    outcome: rejected
+    http_status: 400
+    error_type: invalid_request_error
   messages:probe-temperature-below:
     outcome: rejected
     http_status: 400
     error_type: invalid_request_error
   messages:probe-thinking-budget-ignored:
+    outcome: accepted
+    http_status: 200
+    facts:
+      reasoning_present: 'true'
+  messages:probe-thinking-default:
     outcome: accepted
     http_status: 200
     facts:
@@ -397,10 +491,18 @@ probes:
   messages:probe-tool-disable-parallel:
     outcome: accepted
     http_status: 200
+  messages:probe-tool-thinking-any:
+    outcome: accepted
+    http_status: 200
+    facts:
+      tool_call_present: 'true'
   messages:probe-top_p-0:
     outcome: rejected
     http_status: 400
     error_type: invalid_request_error
+  messages:probe-top_p-0.5:
+    outcome: accepted
+    http_status: 200
   messages:probe-top_p-1:
     outcome: accepted
     http_status: 200
@@ -579,14 +681,39 @@ probes:
     http_status: 200
     facts:
       reasoning_present: 'true'
+  responses:probe-reasoning-effort-medium:
+    outcome: accepted
+    http_status: 200
+    facts:
+      reasoning_present: 'true'
+  responses:probe-reasoning-effort-minimal:
+    outcome: accepted
+    http_status: 200
+    facts:
+      reasoning_present: 'true'
   responses:probe-reasoning-effort-none:
     outcome: accepted
     http_status: 200
     facts:
       reasoning_present: 'false'
+  responses:probe-reasoning-effort-ultra:
+    outcome: accepted
+    http_status: 200
+    facts:
+      reasoning_present: 'true'
+  responses:probe-reasoning-effort-xhigh:
+    outcome: accepted
+    http_status: 200
+    facts:
+      reasoning_present: 'true'
   responses:probe-reasoning-summary-auto:
     outcome: accepted
     http_status: 200
+  responses:probe-stream-invalid:
+    outcome: rejected
+    http_status: 422
+    error_type: invalid_request_error
+    error_code: invalid_request_error
   responses:probe-temperature-0:
     outcome: accepted
     http_status: 200
@@ -653,6 +780,11 @@ probes:
     http_status: 400
     error_type: invalid_request_error
     error_code: invalid_request_error
+  responses:probe-tool-thinking-required:
+    outcome: accepted
+    http_status: 200
+    facts:
+      tool_call_present: 'true'
   responses:probe-top-logprobs-0:
     outcome: accepted
     http_status: 200
@@ -669,6 +801,9 @@ probes:
     http_status: 400
     error_type: invalid_request_error
     error_code: invalid_request_error
+  responses:probe-top_p-0.5:
+    outcome: accepted
+    http_status: 200
   responses:probe-top_p-1:
     outcome: accepted
     http_status: 200

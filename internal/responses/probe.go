@@ -183,6 +183,8 @@ func probeCases(client *Client, prof *profile.Profile) []registry.CompatCase {
 		mk("probe-top_p-0", "POST /responses probe top_p=0", with("top_p", 0), nil),
 		mk("probe-top_p-1", "POST /responses probe top_p=1", with("top_p", 1), nil),
 		mk("probe-top_p-above", "POST /responses probe top_p=1.1", with("top_p", 1.1), nil),
+		mk("probe-top_p-0.5", "POST /responses probe top_p=0.5", with("top_p", 0.5), nil),
+		mk("probe-stream-invalid", "POST /responses probe invalid stream type", with("stream", "invalid"), nil),
 		mk("probe-max-tokens-0", "POST /responses probe max_output_tokens=0", with("max_output_tokens", 0), nil),
 
 		// Reasoning.
@@ -194,6 +196,14 @@ func probeCases(client *Client, prof *profile.Profile) []registry.CompatCase {
 			capWith(responsesProbePrompt, func(b map[string]any) { b["reasoning"] = map[string]any{"effort": "high"} }), responsesReasoningPresent),
 		mk("probe-reasoning-effort-max", "POST /responses probe reasoning.effort=max",
 			capWith(responsesProbePrompt, func(b map[string]any) { b["reasoning"] = map[string]any{"effort": "max"} }), responsesReasoningPresent),
+		mk("probe-reasoning-effort-minimal", "POST /responses probe reasoning.effort=minimal",
+			capWith(responsesProbePrompt, func(b map[string]any) { b["reasoning"] = map[string]any{"effort": "minimal"} }), responsesReasoningPresent),
+		mk("probe-reasoning-effort-medium", "POST /responses probe reasoning.effort=medium",
+			capWith(responsesProbePrompt, func(b map[string]any) { b["reasoning"] = map[string]any{"effort": "medium"} }), responsesReasoningPresent),
+		mk("probe-reasoning-effort-xhigh", "POST /responses probe reasoning.effort=xhigh",
+			capWith(responsesProbePrompt, func(b map[string]any) { b["reasoning"] = map[string]any{"effort": "xhigh"} }), responsesReasoningPresent),
+		mk("probe-reasoning-effort-ultra", "POST /responses probe reasoning.effort=ultra",
+			capWith(responsesProbePrompt, func(b map[string]any) { b["reasoning"] = map[string]any{"effort": "ultra"} }), responsesReasoningPresent),
 		mk("probe-reasoning-effort-invalid", "POST /responses probe reasoning.effort=invalid_effort",
 			capWith(responsesProbePrompt, func(b map[string]any) { b["reasoning"] = map[string]any{"effort": "invalid_effort"} }), nil),
 		mk("probe-reasoning-summary-auto", "POST /responses probe reasoning.summary=auto",
@@ -248,6 +258,12 @@ func probeCases(client *Client, prof *profile.Profile) []registry.CompatCase {
 			capWith(responsesToolPrompt, func(b map[string]any) {
 				b["tools"] = []any{responsesRecordTool("record")}
 				b["tool_choice"] = map[string]any{"type": "function", "name": "record"}
+			}), responsesToolCallPresent),
+		mk("probe-tool-thinking-required", "POST /responses probe thinking with required tool",
+			capWith(responsesToolPrompt, func(b map[string]any) {
+				b["reasoning"] = map[string]any{"effort": "high"}
+				b["tools"] = []any{responsesRecordTool("record")}
+				b["tool_choice"] = "required"
 			}), responsesToolCallPresent),
 		mk("probe-tool-name-128", "POST /responses probe tool name length 128",
 			capWith(responsesProbePrompt, func(b map[string]any) {

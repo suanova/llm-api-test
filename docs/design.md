@@ -92,8 +92,8 @@ Case results are four-state and carry an intent:
 - Verdicts: `PASS`, `FAIL`, `INCONCLUSIVE` (no capability verdict: no HTTP
   response, or a read error / timeout before the response completed),
   `NOT_RUN` (gated behind a non-`PASS` basic case, or `probe not in profile`).
-- Intents: `positive`, `negative`, `probe` (124 probes: 31 sampling-boundary +
-  93 capability probes).
+- Intents: `positive`, `negative`, `probe` (194 probes: 44 sampling-boundary +
+  111 capability + 39 vision probes).
 - Negative cases pass when the endpoint rejects the request with a 4xx
   (except 408/429) containing a top-level `error` member; 2xx/3xx/5xx or a
   4xx without an error object fail; 408/429 and transport errors are
@@ -112,13 +112,16 @@ Case results are four-state and carry an intent:
   object, timing and raw response.
 - Exit code is 0 only when every case is `PASS`; the JSON report's `support`
   uses the same rule.
-- Probe matrix: 163 fixed probes (chat 56, responses 68, messages 39) —
-  31 sampling-boundary probes over `temperature`, `top_p`,
-  `stop`/`stop_sequences`, `logprobs`/`top_logprobs`, and zero output budgets;
-  93 capability probes: thinking/reasoning effort levels (including
-  invalid/compat values, summary, budget-ignored), tool choice modes, tool
-  name/schema boundaries, `strict`, multi-tool, custom/builtin tools,
-  thinking+tools, structured output (`response_format`/`text.format`/
+- Probe matrix: 194 fixed probes (chat 69, responses 75, messages 50) —
+  44 sampling-boundary probes over `temperature`, `top_p` (including 0.5),
+  `stop`/`stop_sequences` (including single values), `logprobs`/`top_logprobs`,
+  output budgets (including chat `max_tokens` 393216/393217), and
+  `stream`/`stream_options` validation; 111 capability probes:
+  thinking/reasoning effort levels and mapping values
+  (`minimal`/`medium`/`xhigh`/`ultra`), default thinking, chat reasoning
+  history passback with/without tools, tool choice modes, thinking+forced
+  tool, tool name/schema boundaries, `strict`, multi-tool, custom/builtin
+  tools, structured output (`response_format`/`text.format`/
   verbosity/top_logprobs/max-token boundaries), protocol compatibility fields
   (responses `compat_*`, messages `container`/`mcp_servers`/`service_tier`/
   `top_k`/metadata), chat penalties, and `user_id`/`user` bounds; and 39

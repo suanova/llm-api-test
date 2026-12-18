@@ -19,6 +19,11 @@ import (
 
 var messagesProbeUserID = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
 
+var messagesProbeReasoningEfforts = map[string]bool{
+	"low": true, "high": true, "max": true,
+	"minimal": true, "medium": true, "xhigh": true, "ultra": true,
+}
+
 // messagesProbeToolChoiceType returns the tool_choice type string.
 func messagesProbeToolChoiceType(body map[string]any) string {
 	switch v := body["tool_choice"].(type) {
@@ -71,7 +76,13 @@ func newMessagesProbeServer(t *testing.T) *httptest.Server {
 			w.WriteHeader(http.StatusBadRequest)
 			io.WriteString(w, `{"error":{"type":"invalid_request_error","param":"`+param+`"}}`)
 		}
-		if v, ok := body["temperature"].(float64); ok && (v < 0 || v > 1) {
+		if v, ok := body["stream"]; ok {
+			if _, isBool := v.(bool); !isBool {
+				reject("stream")
+				return
+			}
+		}
+		if v, ok := body["temperature"].(float64); ok && (v < 0 || v > 2) {
 			reject("temperature")
 			return
 		}
@@ -96,7 +107,7 @@ func newMessagesProbeServer(t *testing.T) *httptest.Server {
 		}
 		if oc, ok := body["output_config"].(map[string]any); ok {
 			eff, _ := oc["effort"].(string)
-			if eff != "low" && eff != "high" && eff != "max" {
+			if !messagesProbeReasoningEfforts[eff] {
 				reject("output_config")
 				return
 			}
@@ -122,10 +133,10 @@ func newMessagesProbeServer(t *testing.T) *httptest.Server {
 			w.Write(out)
 			return
 		}
-		thinkingOn := false
+		thinkingOn := true
 		if th, ok := body["thinking"].(map[string]any); ok {
-			if typ, _ := th["type"].(string); typ == "enabled" {
-				thinkingOn = true
+			if typ, _ := th["type"].(string); typ == "disabled" {
+				thinkingOn = false
 			}
 		}
 		blocks := []any{}
@@ -165,6 +176,7 @@ func messagesProbeProfile() *profile.Profile {
 		"messages:probe-top_p-above":                     true,
 		"messages:probe-stop-17":                         true,
 		"messages:probe-max-tokens-0":                    true,
+		"messages:probe-stream-invalid":                  true,
 		"messages:probe-output-config-effort-invalid":    true,
 		"messages:probe-compat-metadata-user-id-invalid": true,
 		"messages:probe-max-tokens-below":                true,
@@ -173,21 +185,27 @@ func messagesProbeProfile() *profile.Profile {
 		"messages:probe-image-role-assistant":            true,
 	}
 	facts := map[string]map[string]string{
-		"messages:probe-thinking-disabled":         {"reasoning_present": "false"},
-		"messages:probe-thinking-enabled":          {"reasoning_present": "true"},
-		"messages:probe-thinking-budget-ignored":   {"reasoning_present": "true"},
-		"messages:probe-output-config-effort-low":  {"reasoning_present": "true"},
-		"messages:probe-output-config-effort-high": {"reasoning_present": "true"},
-		"messages:probe-output-config-effort-max":  {"reasoning_present": "true"},
-		"messages:probe-image-png":                 {"image_answer_ok": "true"},
-		"messages:probe-image-jpeg":                {"image_answer_ok": "true"},
-		"messages:probe-image-gif":                 {"image_answer_ok": "true"},
-		"messages:probe-image-webp":                {"image_answer_ok": "true"},
-		"messages:probe-image-mime-mismatch":       {"image_answer_ok": "true"},
-		"messages:probe-two-images":                {"image_answer_ok": "true"},
-		"messages:probe-tool-choice-none":          {"tool_call_present": "false"},
-		"messages:probe-tool-choice-any":           {"tool_call_present": "true"},
-		"messages:probe-tool-choice-named":         {"tool_call_present": "true"},
+		"messages:probe-thinking-disabled":            {"reasoning_present": "false"},
+		"messages:probe-thinking-enabled":             {"reasoning_present": "true"},
+		"messages:probe-thinking-default":             {"reasoning_present": "true"},
+		"messages:probe-thinking-budget-ignored":      {"reasoning_present": "true"},
+		"messages:probe-output-config-effort-low":     {"reasoning_present": "true"},
+		"messages:probe-output-config-effort-high":    {"reasoning_present": "true"},
+		"messages:probe-output-config-effort-max":     {"reasoning_present": "true"},
+		"messages:probe-output-config-effort-minimal": {"reasoning_present": "true"},
+		"messages:probe-output-config-effort-medium":  {"reasoning_present": "true"},
+		"messages:probe-output-config-effort-xhigh":   {"reasoning_present": "true"},
+		"messages:probe-output-config-effort-ultra":   {"reasoning_present": "true"},
+		"messages:probe-image-png":                    {"image_answer_ok": "true"},
+		"messages:probe-image-jpeg":                   {"image_answer_ok": "true"},
+		"messages:probe-image-gif":                    {"image_answer_ok": "true"},
+		"messages:probe-image-webp":                   {"image_answer_ok": "true"},
+		"messages:probe-image-mime-mismatch":          {"image_answer_ok": "true"},
+		"messages:probe-two-images":                   {"image_answer_ok": "true"},
+		"messages:probe-tool-choice-none":             {"tool_call_present": "false"},
+		"messages:probe-tool-choice-any":              {"tool_call_present": "true"},
+		"messages:probe-tool-choice-named":            {"tool_call_present": "true"},
+		"messages:probe-tool-thinking-any":            {"tool_call_present": "true"},
 	}
 	probes := map[string]profile.ProbeObservation{}
 	for _, c := range probeCases(New("http://unused", "k", nil, false), nil) {
@@ -209,8 +227,8 @@ func TestMessagesProbesMatchProfile(t *testing.T) {
 	defer server.Close()
 	serverClient := New(server.URL, "test-key", nil, false)
 	probes := probeCases(serverClient, messagesProbeProfile())
-	if len(probes) != 39 {
-		t.Fatalf("probes = %d, want 39", len(probes))
+	if len(probes) != 50 {
+		t.Fatalf("probes = %d, want 50", len(probes))
 	}
 	for _, c := range probes {
 		if c.Intent() != registry.IntentProbe {
@@ -239,10 +257,13 @@ func TestMessagesProbeRequestShapes(t *testing.T) {
 		"messages:probe-temperature-0":     func(t *testing.T, b map[string]any) { assertMessagesProbeFloat(t, b, "temperature", 0) },
 		"messages:probe-temperature-1":     func(t *testing.T, b map[string]any) { assertMessagesProbeFloat(t, b, "temperature", 1) },
 		"messages:probe-temperature-below": func(t *testing.T, b map[string]any) { assertMessagesProbeFloat(t, b, "temperature", -0.1) },
-		"messages:probe-temperature-above": func(t *testing.T, b map[string]any) { assertMessagesProbeFloat(t, b, "temperature", 1.1) },
+		"messages:probe-temperature-1-1":   func(t *testing.T, b map[string]any) { assertMessagesProbeFloat(t, b, "temperature", 1.1) },
+		"messages:probe-temperature-2":     func(t *testing.T, b map[string]any) { assertMessagesProbeFloat(t, b, "temperature", 2) },
+		"messages:probe-temperature-above": func(t *testing.T, b map[string]any) { assertMessagesProbeFloat(t, b, "temperature", 2.1) },
 		"messages:probe-top_p-0":           func(t *testing.T, b map[string]any) { assertMessagesProbeFloat(t, b, "top_p", 0) },
 		"messages:probe-top_p-1":           func(t *testing.T, b map[string]any) { assertMessagesProbeFloat(t, b, "top_p", 1) },
 		"messages:probe-top_p-above":       func(t *testing.T, b map[string]any) { assertMessagesProbeFloat(t, b, "top_p", 1.1) },
+		"messages:probe-top_p-0.5":         func(t *testing.T, b map[string]any) { assertMessagesProbeFloat(t, b, "top_p", 0.5) },
 		"messages:probe-stop-16": func(t *testing.T, b map[string]any) {
 			if s, ok := b["stop_sequences"].([]any); !ok || len(s) != 16 {
 				t.Errorf("stop_sequences = %#v, want 16 items", b["stop_sequences"])
@@ -253,11 +274,27 @@ func TestMessagesProbeRequestShapes(t *testing.T) {
 				t.Errorf("stop_sequences = %#v, want 17 items", b["stop_sequences"])
 			}
 		},
+		"messages:probe-stop-1": func(t *testing.T, b map[string]any) {
+			s, ok := b["stop_sequences"].([]any)
+			if !ok || len(s) != 1 || s[0] != "STOP" {
+				t.Errorf("stop_sequences = %#v, want [STOP]", b["stop_sequences"])
+			}
+		},
+		"messages:probe-stream-invalid": func(t *testing.T, b map[string]any) {
+			if b["stream"] != "invalid" {
+				t.Errorf("stream = %#v, want invalid", b["stream"])
+			}
+		},
 		"messages:probe-max-tokens-0": func(t *testing.T, b map[string]any) { assertMessagesProbeFloat(t, b, "max_tokens", 0) },
 		"messages:probe-thinking-enabled": func(t *testing.T, b map[string]any) {
 			th, _ := b["thinking"].(map[string]any)
 			if th["type"] != "enabled" {
 				t.Errorf("thinking = %#v, want enabled", b["thinking"])
+			}
+		},
+		"messages:probe-thinking-default": func(t *testing.T, b map[string]any) {
+			if _, ok := b["thinking"]; ok {
+				t.Errorf("thinking present: %#v", b["thinking"])
 			}
 		},
 		"messages:probe-thinking-budget-ignored": func(t *testing.T, b map[string]any) {
@@ -270,6 +307,43 @@ func TestMessagesProbeRequestShapes(t *testing.T) {
 			oc, _ := b["output_config"].(map[string]any)
 			if oc["effort"] != "high" {
 				t.Errorf("output_config = %#v, want effort high", b["output_config"])
+			}
+		},
+		"messages:probe-output-config-effort-minimal": func(t *testing.T, b map[string]any) {
+			oc, _ := b["output_config"].(map[string]any)
+			if oc["effort"] != "minimal" {
+				t.Errorf("output_config = %#v, want effort minimal", b["output_config"])
+			}
+		},
+		"messages:probe-output-config-effort-medium": func(t *testing.T, b map[string]any) {
+			oc, _ := b["output_config"].(map[string]any)
+			if oc["effort"] != "medium" {
+				t.Errorf("output_config = %#v, want effort medium", b["output_config"])
+			}
+		},
+		"messages:probe-output-config-effort-xhigh": func(t *testing.T, b map[string]any) {
+			oc, _ := b["output_config"].(map[string]any)
+			if oc["effort"] != "xhigh" {
+				t.Errorf("output_config = %#v, want effort xhigh", b["output_config"])
+			}
+		},
+		"messages:probe-output-config-effort-ultra": func(t *testing.T, b map[string]any) {
+			oc, _ := b["output_config"].(map[string]any)
+			if oc["effort"] != "ultra" {
+				t.Errorf("output_config = %#v, want effort ultra", b["output_config"])
+			}
+		},
+		"messages:probe-tool-thinking-any": func(t *testing.T, b map[string]any) {
+			th, _ := b["thinking"].(map[string]any)
+			if th["type"] != "enabled" {
+				t.Errorf("thinking = %#v, want enabled", b["thinking"])
+			}
+			tc, _ := b["tool_choice"].(map[string]any)
+			if tc["type"] != "any" {
+				t.Errorf("tool_choice = %#v, want type any", b["tool_choice"])
+			}
+			if tools, _ := b["tools"].([]any); len(tools) != 1 {
+				t.Errorf("tools = %#v, want 1", b["tools"])
 			}
 		},
 		"messages:probe-tool-choice-named": func(t *testing.T, b map[string]any) {
