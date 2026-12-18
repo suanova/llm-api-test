@@ -138,7 +138,20 @@ formats byte-identical across formats/tests and avoids runtime drawing code.
   `[{"type":"text","text":prompt},{"type":"image","source":{"type":"base64","media_type":"image/png","data":"<raw-base64>"}}]`;
   MIME mismatch uses `media_type: "image/jpeg"` with PNG data.
 - Negative role probes place the image block in a `system` or `assistant`
-  message for that format (chat/responses/messages).
+  message for that format (chat/responses/messages), with a minimal user text
+  turn so the probe isolates the role-image rule from conversation-shape
+  validity:
+  - chat role-system: `[{"role":"system","content":[text single prompt, image block]},{"role":"user","content":"Reply with OK."}]`;
+    chat role-assistant: `[{"role":"user","content":"Reply with OK."},{"role":"assistant","content":[text single prompt, image block]}]`.
+  - responses role-system: `[{"role":"system","content":[input_text single prompt, input_image]},{"role":"user","content":[input_text "Reply with OK."]}]`;
+    responses role-assistant: `[{"role":"user","content":[input_text "Reply with OK."]},{"role":"assistant","content":[input_text single prompt, input_image]}]`.
+  - messages role-system: message-level role `system` (`{"role":"system","content":[text single prompt, image block]}`)
+    followed by `{"role":"user","content":"Reply with OK."}` — this matches
+    the reference package and chat/responses naming, not the top-level
+    `system` field; messages role-assistant: `{"role":"user","content":"Reply with OK."}`
+    followed by `{"role":"assistant","content":[text single prompt, image block]}`.
+  - These are outcome-only probes: the profile records whatever the official
+    endpoint returns (accepted or rejected); no expected outcome is asserted.
 
 ## Probe inventory
 
@@ -228,6 +241,25 @@ from 124 to **163** (chat 56 / responses 68 / messages 39).
   stamp date; rerun `compatibility --profile` self-checks for the three
   `baselines/deepseek-flash/compat-*-profile.json`; record observed vision
   outcomes/facts.
+
+## Baseline validation policy
+
+- Positive vision probes (PNG/JPEG/GIF/WebP, valid detail values, MIME
+  mismatch, chat file_data, responses developer role, two images) are
+  documented-supported and expected accepted on the official DeepSeek
+  baseline. During baseline regeneration, a 4xx with an error object on one of
+  these probes is treated as a probable request-shape bug: inspect the error,
+  the frozen official docs and the reference-package request shape, fix the
+  probe shape before reviewing/stamping the profile, and re-run. Do not bake an
+  unreviewed malformed positive probe into the baseline.
+- Outcome-only probes (invalid detail, corrupt image, role negatives,
+  responses missing/two sources) record whatever accepted/rejected outcome the
+  official endpoint returns; no shape iteration unless the response is a 4xx
+  without an error object or an unexpected 5xx (`OutcomeUnexpected`), which
+  aborts profile generation.
+- Record the official outcomes for outcome-only probes in the baseline README /
+  `official-contract.md` §10 (e.g. the spike already showed chat system-role
+  image accepted 200; the probe records accepted).
 
 ## Risks / notes for the builder
 
