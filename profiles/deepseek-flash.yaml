@@ -1,12 +1,15 @@
 version: 1
 model: deepseek-flash
 source: baseline-snapshot
-generated: '2026-12-18T04:24:16Z'
+generated: '2026-12-18T05:56:45Z'
 reviewed: '2026-12-18'
-review_note: 'reviewed 2026-12-18: chat + responses probes from DeepSeek official
-  https://api.deepseek.com (openai-style config); messages probes from https://api.deepseek.com/anthropic
-  (anthropic-style config); 31/31 probes; messages temperature 1.1 accepted (observed)'
+review_note: 'reviewed 2026-12-18: 124 probes (31 sampling-boundary + 93 capability)
+  from DeepSeek official https://api.deepseek.com (chat, responses) and https://api.deepseek.com/anthropic
+  (messages)'
 probes:
+  chat:probe-frequency-penalty:
+    outcome: accepted
+    http_status: 200
   chat:probe-logprobs-0:
     outcome: accepted
     http_status: 200
@@ -22,7 +25,66 @@ probes:
     http_status: 400
     error_type: invalid_request_error
     error_code: invalid_request_error
-  chat:probe-max-tokens-0:
+  chat:probe-max-completion-tokens-0:
+    outcome: accepted
+    http_status: 200
+  chat:probe-max-tokens-field-0:
+    outcome: rejected
+    http_status: 400
+    error_type: invalid_request_error
+    error_code: invalid_request_error
+  chat:probe-max-tokens-field-below:
+    outcome: rejected
+    http_status: 422
+    error_type: invalid_request_error
+    error_code: invalid_request_error
+  chat:probe-multi-tool:
+    outcome: accepted
+    http_status: 200
+    facts:
+      tool_call_present: 'true'
+  chat:probe-presence-penalty:
+    outcome: accepted
+    http_status: 200
+  chat:probe-reasoning-effort-high:
+    outcome: accepted
+    http_status: 200
+    facts:
+      reasoning_present: 'true'
+  chat:probe-reasoning-effort-invalid:
+    outcome: rejected
+    http_status: 422
+    error_type: invalid_request_error
+    error_code: invalid_request_error
+  chat:probe-reasoning-effort-low:
+    outcome: accepted
+    http_status: 200
+    facts:
+      reasoning_present: 'true'
+  chat:probe-reasoning-effort-max:
+    outcome: accepted
+    http_status: 200
+    facts:
+      reasoning_present: 'true'
+  chat:probe-reasoning-effort-minimal:
+    outcome: accepted
+    http_status: 200
+    facts:
+      reasoning_present: 'true'
+  chat:probe-reasoning-effort-none:
+    outcome: accepted
+    http_status: 200
+    facts:
+      reasoning_present: 'false'
+  chat:probe-response-format-invalid:
+    outcome: rejected
+    http_status: 422
+    error_type: invalid_request_error
+    error_code: invalid_request_error
+  chat:probe-response-format-json-object:
+    outcome: accepted
+    http_status: 200
+  chat:probe-response-format-json-schema:
     outcome: accepted
     http_status: 200
   chat:probe-stop-16:
@@ -49,6 +111,60 @@ probes:
     http_status: 400
     error_type: invalid_request_error
     error_code: invalid_request_error
+  chat:probe-thinking-disabled:
+    outcome: accepted
+    http_status: 200
+    facts:
+      reasoning_present: 'false'
+  chat:probe-thinking-enabled:
+    outcome: accepted
+    http_status: 200
+    facts:
+      reasoning_present: 'true'
+  chat:probe-tool-choice-named:
+    outcome: accepted
+    http_status: 200
+    facts:
+      tool_call_present: 'true'
+  chat:probe-tool-choice-none:
+    outcome: accepted
+    http_status: 200
+    facts:
+      tool_call_present: 'false'
+  chat:probe-tool-choice-required:
+    outcome: accepted
+    http_status: 200
+    facts:
+      tool_call_present: 'true'
+  chat:probe-tool-name-128:
+    outcome: accepted
+    http_status: 200
+  chat:probe-tool-name-129:
+    outcome: rejected
+    http_status: 400
+    error_type: invalid_request_error
+    error_code: invalid_request_error
+  chat:probe-tool-name-duplicate:
+    outcome: rejected
+    http_status: 400
+    error_type: invalid_request_error
+    error_code: invalid_request_error
+  chat:probe-tool-name-invalid:
+    outcome: rejected
+    http_status: 400
+    error_type: invalid_request_error
+    error_code: invalid_request_error
+  chat:probe-tool-schema-empty:
+    outcome: accepted
+    http_status: 200
+  chat:probe-tool-strict:
+    outcome: accepted
+    http_status: 200
+  chat:probe-tool-thinking:
+    outcome: accepted
+    http_status: 200
+    facts:
+      tool_call_present: 'true'
   chat:probe-top_p-0:
     outcome: rejected
     http_status: 400
@@ -62,10 +178,65 @@ probes:
     http_status: 400
     error_type: invalid_request_error
     error_code: invalid_request_error
+  chat:probe-user-id-512:
+    outcome: accepted
+    http_status: 200
+  chat:probe-user-id-513:
+    outcome: rejected
+    http_status: 400
+    error_type: invalid_request_error
+    error_code: invalid_request_error
+  chat:probe-user-id-invalid:
+    outcome: accepted
+    http_status: 200
+  messages:probe-compat-container:
+    outcome: accepted
+    http_status: 200
+  messages:probe-compat-mcp-servers:
+    outcome: accepted
+    http_status: 200
+  messages:probe-compat-metadata-other:
+    outcome: accepted
+    http_status: 200
+  messages:probe-compat-metadata-user-id:
+    outcome: accepted
+    http_status: 200
+  messages:probe-compat-metadata-user-id-invalid:
+    outcome: accepted
+    http_status: 200
+  messages:probe-compat-service-tier:
+    outcome: accepted
+    http_status: 200
+  messages:probe-compat-top-k:
+    outcome: accepted
+    http_status: 200
   messages:probe-max-tokens-0:
     outcome: rejected
     http_status: 400
     error_type: invalid_request_error
+  messages:probe-max-tokens-below:
+    outcome: rejected
+    http_status: 422
+    error_type: invalid_request_error
+  messages:probe-output-config-effort-high:
+    outcome: accepted
+    http_status: 200
+    facts:
+      reasoning_present: 'true'
+  messages:probe-output-config-effort-invalid:
+    outcome: rejected
+    http_status: 422
+    error_type: invalid_request_error
+  messages:probe-output-config-effort-low:
+    outcome: accepted
+    http_status: 200
+    facts:
+      reasoning_present: 'true'
+  messages:probe-output-config-effort-max:
+    outcome: accepted
+    http_status: 200
+    facts:
+      reasoning_present: 'true'
   messages:probe-stop-16:
     outcome: accepted
     http_status: 200
@@ -86,6 +257,42 @@ probes:
     outcome: rejected
     http_status: 400
     error_type: invalid_request_error
+  messages:probe-thinking-budget-ignored:
+    outcome: accepted
+    http_status: 200
+    facts:
+      reasoning_present: 'true'
+  messages:probe-thinking-disabled:
+    outcome: accepted
+    http_status: 200
+    facts:
+      reasoning_present: 'false'
+  messages:probe-thinking-enabled:
+    outcome: accepted
+    http_status: 200
+    facts:
+      reasoning_present: 'true'
+  messages:probe-tool-cache-control:
+    outcome: accepted
+    http_status: 200
+  messages:probe-tool-choice-any:
+    outcome: accepted
+    http_status: 200
+    facts:
+      tool_call_present: 'true'
+  messages:probe-tool-choice-named:
+    outcome: accepted
+    http_status: 200
+    facts:
+      tool_call_present: 'true'
+  messages:probe-tool-choice-none:
+    outcome: accepted
+    http_status: 200
+    facts:
+      tool_call_present: 'false'
+  messages:probe-tool-disable-parallel:
+    outcome: accepted
+    http_status: 200
   messages:probe-top_p-0:
     outcome: rejected
     http_status: 400
@@ -97,11 +304,107 @@ probes:
     outcome: rejected
     http_status: 400
     error_type: invalid_request_error
+  responses:probe-builtin-web-search:
+    outcome: accepted
+    http_status: 200
+  responses:probe-compat-context-management:
+    outcome: accepted
+    http_status: 200
+  responses:probe-compat-conversation:
+    outcome: accepted
+    http_status: 200
+  responses:probe-compat-include:
+    outcome: accepted
+    http_status: 200
+  responses:probe-compat-max-tool-calls:
+    outcome: accepted
+    http_status: 200
+  responses:probe-compat-metadata:
+    outcome: accepted
+    http_status: 200
+  responses:probe-compat-parallel-tool-calls:
+    outcome: accepted
+    http_status: 200
+  responses:probe-compat-previous-response-id:
+    outcome: accepted
+    http_status: 200
+  responses:probe-compat-prompt:
+    outcome: accepted
+    http_status: 200
+  responses:probe-compat-prompt-cache-key:
+    outcome: accepted
+    http_status: 200
+  responses:probe-compat-prompt-cache-retention:
+    outcome: accepted
+    http_status: 200
+  responses:probe-compat-safety-identifier:
+    outcome: accepted
+    http_status: 200
+  responses:probe-compat-service-tier:
+    outcome: accepted
+    http_status: 200
+  responses:probe-compat-stream-options:
+    outcome: accepted
+    http_status: 200
+  responses:probe-compat-truncation:
+    outcome: accepted
+    http_status: 200
+  responses:probe-custom-apply-patch:
+    outcome: accepted
+    http_status: 200
+  responses:probe-custom-unknown:
+    outcome: rejected
+    http_status: 400
+    error_type: invalid_request_error
+    error_code: invalid_request_error
   responses:probe-max-tokens-0:
     outcome: rejected
     http_status: 400
     error_type: invalid_request_error
     error_code: invalid_request_error
+  responses:probe-max-tokens-below:
+    outcome: rejected
+    http_status: 422
+    error_type: invalid_request_error
+    error_code: invalid_request_error
+  responses:probe-multi-tool:
+    outcome: accepted
+    http_status: 200
+    facts:
+      tool_call_present: 'true'
+  responses:probe-reasoning-default:
+    outcome: accepted
+    http_status: 200
+    facts:
+      reasoning_present: 'true'
+  responses:probe-reasoning-effort-high:
+    outcome: accepted
+    http_status: 200
+    facts:
+      reasoning_present: 'true'
+  responses:probe-reasoning-effort-invalid:
+    outcome: rejected
+    http_status: 422
+    error_type: invalid_request_error
+    error_code: invalid_request_error
+  responses:probe-reasoning-effort-low:
+    outcome: accepted
+    http_status: 200
+    facts:
+      reasoning_present: 'true'
+  responses:probe-reasoning-effort-max:
+    outcome: accepted
+    http_status: 200
+    facts:
+      reasoning_present: 'true'
+  responses:probe-reasoning-effort-none:
+    outcome: accepted
+    http_status: 200
+    facts:
+      reasoning_present: 'false'
+  responses:probe-reasoning-summary-auto:
+    outcome: accepted
+    http_status: 200
   responses:probe-temperature-0:
     outcome: accepted
     http_status: 200
@@ -114,6 +417,67 @@ probes:
     error_type: invalid_request_error
     error_code: invalid_request_error
   responses:probe-temperature-below:
+    outcome: rejected
+    http_status: 400
+    error_type: invalid_request_error
+    error_code: invalid_request_error
+  responses:probe-text-format-invalid:
+    outcome: rejected
+    http_status: 422
+    error_type: invalid_request_error
+    error_code: invalid_request_error
+  responses:probe-text-format-json-object:
+    outcome: accepted
+    http_status: 200
+  responses:probe-text-format-json-schema:
+    outcome: accepted
+    http_status: 200
+  responses:probe-text-format-text:
+    outcome: accepted
+    http_status: 200
+  responses:probe-text-verbosity-low:
+    outcome: accepted
+    http_status: 200
+  responses:probe-tool-choice-named:
+    outcome: accepted
+    http_status: 200
+    facts:
+      tool_call_present: 'true'
+  responses:probe-tool-choice-none:
+    outcome: accepted
+    http_status: 200
+    facts:
+      tool_call_present: 'false'
+  responses:probe-tool-choice-required:
+    outcome: accepted
+    http_status: 200
+    facts:
+      tool_call_present: 'true'
+  responses:probe-tool-name-128:
+    outcome: accepted
+    http_status: 200
+  responses:probe-tool-name-129:
+    outcome: rejected
+    http_status: 400
+    error_type: invalid_request_error
+    error_code: invalid_request_error
+  responses:probe-tool-name-duplicate:
+    outcome: rejected
+    http_status: 400
+    error_type: invalid_request_error
+    error_code: invalid_request_error
+  responses:probe-tool-name-invalid:
+    outcome: rejected
+    http_status: 400
+    error_type: invalid_request_error
+    error_code: invalid_request_error
+  responses:probe-top-logprobs-0:
+    outcome: accepted
+    http_status: 200
+  responses:probe-top-logprobs-20:
+    outcome: accepted
+    http_status: 200
+  responses:probe-top-logprobs-21:
     outcome: rejected
     http_status: 400
     error_type: invalid_request_error
@@ -131,3 +495,14 @@ probes:
     http_status: 400
     error_type: invalid_request_error
     error_code: invalid_request_error
+  responses:probe-user-512:
+    outcome: accepted
+    http_status: 200
+  responses:probe-user-513:
+    outcome: rejected
+    http_status: 400
+    error_type: invalid_request_error
+    error_code: invalid_request_error
+  responses:probe-user-invalid:
+    outcome: accepted
+    http_status: 200
