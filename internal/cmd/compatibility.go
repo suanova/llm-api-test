@@ -100,6 +100,9 @@ func runCompatibility(cmd *cobra.Command, tests []string, apiFormat, profilePath
 			fmt.Fprintf(out, "base_url: %s  model: %s\n", cfg.BaseURL, m)
 			if prof != nil {
 				fmt.Fprintf(out, "profile: %s (reviewed %s)\n", prof.Model, prof.Reviewed)
+				if prof.Model != m {
+					fmt.Fprintf(out, "warning: profile model %s does not match configured model %s\n", prof.Model, m)
+				}
 			}
 			fmt.Fprintf(out, "%s Compatibility\n\n", f.Desc)
 

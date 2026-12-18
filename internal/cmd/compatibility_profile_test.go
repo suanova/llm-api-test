@@ -52,6 +52,9 @@ func TestCompatibilityProfileMatch(t *testing.T) {
 	if !strings.Contains(out, "profile: m1 (reviewed 2026-12-17)") {
 		t.Errorf("output missing profile header line:\n%s", out)
 	}
+	if strings.Contains(out, "warning: profile model") {
+		t.Errorf("matching profile run printed mismatch warning:\n%s", out)
+	}
 	data, err := os.ReadFile(reportPath)
 	if err != nil {
 		t.Fatal(err)
@@ -81,6 +84,26 @@ func TestCompatibilityProfileMatch(t *testing.T) {
 	}
 	if probeCases != 124 {
 		t.Errorf("probe cases = %d, want 124", probeCases)
+	}
+}
+
+func TestCompatibilityProfileModelWarning(t *testing.T) {
+	server := httptest.NewServer(apiMockHandler(t))
+	defer server.Close()
+	cfg := writeConfig(t, t.TempDir(), server.URL)
+	profPath := generateProfile(t, cfg)
+	reviewProfile(t, profPath)
+	supplierCfg := writeModelsConfig(t, t.TempDir(), server.URL, "supplier-deploy")
+
+	code, out := runRoot(t, "--config", supplierCfg, "compatibility", "--profile", profPath)
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0\noutput:\n%s", code, out)
+	}
+	if !strings.Contains(out, "warning: profile model m1 does not match configured model supplier-deploy") {
+		t.Errorf("output missing model mismatch warning:\n%s", out)
+	}
+	if !lineHas(out, "chat:probe-temperature-2", "PASS") {
+		t.Errorf("probe cases did not run/pass with warning:\n%s", out)
 	}
 }
 
