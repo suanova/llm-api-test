@@ -1,0 +1,133 @@
+version: 1
+model: deepseek-flash
+source: baseline-snapshot
+generated: '2026-12-18T04:24:16Z'
+reviewed: '2026-12-18'
+review_note: 'reviewed 2026-12-18: chat + responses probes from DeepSeek official
+  https://api.deepseek.com (openai-style config); messages probes from https://api.deepseek.com/anthropic
+  (anthropic-style config); 31/31 probes; messages temperature 1.1 accepted (observed)'
+probes:
+  chat:probe-logprobs-0:
+    outcome: accepted
+    http_status: 200
+    facts:
+      logprobs_present: 'true'
+  chat:probe-logprobs-20:
+    outcome: accepted
+    http_status: 200
+    facts:
+      logprobs_present: 'true'
+  chat:probe-logprobs-21:
+    outcome: rejected
+    http_status: 400
+    error_type: invalid_request_error
+    error_code: invalid_request_error
+  chat:probe-max-tokens-0:
+    outcome: accepted
+    http_status: 200
+  chat:probe-stop-16:
+    outcome: accepted
+    http_status: 200
+  chat:probe-stop-17:
+    outcome: rejected
+    http_status: 400
+    error_type: invalid_request_error
+    error_code: invalid_request_error
+  chat:probe-temperature-0:
+    outcome: accepted
+    http_status: 200
+  chat:probe-temperature-2:
+    outcome: accepted
+    http_status: 200
+  chat:probe-temperature-above:
+    outcome: rejected
+    http_status: 400
+    error_type: invalid_request_error
+    error_code: invalid_request_error
+  chat:probe-temperature-below:
+    outcome: rejected
+    http_status: 400
+    error_type: invalid_request_error
+    error_code: invalid_request_error
+  chat:probe-top_p-0:
+    outcome: rejected
+    http_status: 400
+    error_type: invalid_request_error
+    error_code: invalid_request_error
+  chat:probe-top_p-1:
+    outcome: accepted
+    http_status: 200
+  chat:probe-top_p-above:
+    outcome: rejected
+    http_status: 400
+    error_type: invalid_request_error
+    error_code: invalid_request_error
+  messages:probe-max-tokens-0:
+    outcome: rejected
+    http_status: 400
+    error_type: invalid_request_error
+  messages:probe-stop-16:
+    outcome: accepted
+    http_status: 200
+  messages:probe-stop-17:
+    outcome: rejected
+    http_status: 400
+    error_type: invalid_request_error
+  messages:probe-temperature-0:
+    outcome: accepted
+    http_status: 200
+  messages:probe-temperature-1:
+    outcome: accepted
+    http_status: 200
+  messages:probe-temperature-above:
+    outcome: accepted
+    http_status: 200
+  messages:probe-temperature-below:
+    outcome: rejected
+    http_status: 400
+    error_type: invalid_request_error
+  messages:probe-top_p-0:
+    outcome: rejected
+    http_status: 400
+    error_type: invalid_request_error
+  messages:probe-top_p-1:
+    outcome: accepted
+    http_status: 200
+  messages:probe-top_p-above:
+    outcome: rejected
+    http_status: 400
+    error_type: invalid_request_error
+  responses:probe-max-tokens-0:
+    outcome: rejected
+    http_status: 400
+    error_type: invalid_request_error
+    error_code: invalid_request_error
+  responses:probe-temperature-0:
+    outcome: accepted
+    http_status: 200
+  responses:probe-temperature-2:
+    outcome: accepted
+    http_status: 200
+  responses:probe-temperature-above:
+    outcome: rejected
+    http_status: 400
+    error_type: invalid_request_error
+    error_code: invalid_request_error
+  responses:probe-temperature-below:
+    outcome: rejected
+    http_status: 400
+    error_type: invalid_request_error
+    error_code: invalid_request_error
+  responses:probe-top_p-0:
+    outcome: rejected
+    http_status: 400
+    error_type: invalid_request_error
+    error_code: invalid_request_error
+  responses:probe-top_p-1:
+    outcome: accepted
+    http_status: 200
+  responses:probe-top_p-above:
+    outcome: rejected
+    http_status: 400
+    error_type: invalid_request_error
+    error_code: invalid_request_error

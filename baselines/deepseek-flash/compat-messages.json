@@ -1,0 +1,521 @@
+[
+  {
+    "model": "deepseek-flash",
+    "base_url": "https://api.deepseek.com/anthropic/v1",
+    "api_format": "messages",
+    "stream": true,
+    "support": true,
+    "cases": [
+      {
+        "id": "messages:basic",
+        "name": "basic",
+        "intent": "positive",
+        "verdict": "PASS",
+        "support": true,
+        "evidence": [
+          {
+            "request": {
+              "model": "deepseek-flash",
+              "max_tokens": 1024,
+              "messages": [
+                {
+                  "role": "user",
+                  "content": "Reply with exactly the word: pong"
+                }
+              ],
+              "stream": true
+            },
+            "http_status": 200,
+            "finish": "end_turn",
+            "terminal": "message_stop",
+            "usage": {
+              "cache_creation_input_tokens": 0,
+              "cache_read_input_tokens": 0,
+              "input_tokens": 38,
+              "output_tokens": 10,
+              "output_tokens_details": {
+                "thinking_tokens": 7
+              },
+              "service_tier": "standard"
+            },
+            "timing_ms": {
+              "ttfb_ms": 289,
+              "ttft_ms": 419,
+              "total_ms": 419
+            },
+            "raw": "{\"type\":\"message_start\",\"message\":{\"id\":\"05d72f6d-e68e-45d5-8be2-e5448e4cf897\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"deepseek-flash\",\"content\":[],\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"input_tokens\":38,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":0,\"service_tier\":\"standard\"}}}\n{\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"\"}}\n{\"type\":\"ping\"}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"We\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" need\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" answer\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" exactly\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" p\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"ong\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\".\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"signature_delta\",\"signature\":\"05d72f6d-e68e-45d5-8be2-e5448e4cf897\"}}\n{\"type\":\"content_block_stop\",\"index\":0}\n{\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n{\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"p\"}}\n{\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"ong\"}}\n{\"type\":\"content_block_stop\",\"index\":1}\n{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null},\"usage\":{\"input_tokens\":38,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":10,\"service_tier\":\"standard\",\"output_tokens_details\":{\"thinking_tokens\":7}}}\n{\"type\":\"message_stop\"}\n"
+          }
+        ]
+      },
+      {
+        "id": "messages:system",
+        "name": "system",
+        "intent": "positive",
+        "verdict": "PASS",
+        "support": true,
+        "evidence": [
+          {
+            "request": {
+              "model": "deepseek-flash",
+              "max_tokens": 1024,
+              "system": [
+                {
+                  "type": "text",
+                  "text": "Reply with exactly: hello"
+                }
+              ],
+              "messages": [
+                {
+                  "role": "user",
+                  "content": "Say: hello"
+                }
+              ],
+              "stream": true,
+              "temperature": 0
+            },
+            "http_status": 200,
+            "finish": "end_turn",
+            "terminal": "message_stop",
+            "usage": {
+              "cache_creation_input_tokens": 0,
+              "cache_read_input_tokens": 0,
+              "input_tokens": 38,
+              "output_tokens": 11,
+              "output_tokens_details": {
+                "thinking_tokens": 9
+              },
+              "service_tier": "standard"
+            },
+            "timing_ms": {
+              "ttfb_ms": 114,
+              "ttft_ms": 258,
+              "total_ms": 268
+            },
+            "raw": "{\"type\":\"message_start\",\"message\":{\"id\":\"39966548-52cb-4086-9129-03eefc9bdf48\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"deepseek-flash\",\"content\":[],\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"input_tokens\":38,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":0,\"service_tier\":\"standard\"}}}\n{\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"\"}}\n{\"type\":\"ping\"}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"We\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" need\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" answer\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" exactly\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" hello\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\".\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" Need\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" comply\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\".\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"signature_delta\",\"signature\":\"39966548-52cb-4086-9129-03eefc9bdf48\"}}\n{\"type\":\"content_block_stop\",\"index\":0}\n{\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n{\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"hello\"}}\n{\"type\":\"content_block_stop\",\"index\":1}\n{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null},\"usage\":{\"input_tokens\":38,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":11,\"service_tier\":\"standard\",\"output_tokens_details\":{\"thinking_tokens\":9}}}\n{\"type\":\"message_stop\"}\n"
+          }
+        ]
+      },
+      {
+        "id": "messages:thinking",
+        "name": "thinking",
+        "intent": "positive",
+        "verdict": "PASS",
+        "support": true,
+        "evidence": [
+          {
+            "request": {
+              "model": "deepseek-flash",
+              "max_tokens": 4096,
+              "messages": [
+                {
+                  "role": "user",
+                  "content": "Reply with exactly the word: pong"
+                }
+              ],
+              "stream": true,
+              "thinking": {
+                "type": "enabled",
+                "budget_tokens": 1024
+              }
+            },
+            "http_status": 200,
+            "finish": "end_turn",
+            "terminal": "message_stop",
+            "usage": {
+              "cache_creation_input_tokens": 0,
+              "cache_read_input_tokens": 0,
+              "input_tokens": 38,
+              "output_tokens": 14,
+              "output_tokens_details": {
+                "thinking_tokens": 11
+              },
+              "service_tier": "standard"
+            },
+            "timing_ms": {
+              "ttfb_ms": 133,
+              "ttft_ms": 294,
+              "total_ms": 296
+            },
+            "raw": "{\"type\":\"message_start\",\"message\":{\"id\":\"e1b3a4e0-fee6-490a-a929-9eb7a1893f35\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"deepseek-flash\",\"content\":[],\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"input_tokens\":38,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":0,\"service_tier\":\"standard\"}}}\n{\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"\"}}\n{\"type\":\"ping\"}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"We\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" need\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" answer\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" exactly\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" word\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" p\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"ong\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\".\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" Need\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" comply\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\".\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"signature_delta\",\"signature\":\"e1b3a4e0-fee6-490a-a929-9eb7a1893f35\"}}\n{\"type\":\"content_block_stop\",\"index\":0}\n{\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n{\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"p\"}}\n{\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"ong\"}}\n{\"type\":\"content_block_stop\",\"index\":1}\n{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null},\"usage\":{\"input_tokens\":38,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":14,\"service_tier\":\"standard\",\"output_tokens_details\":{\"thinking_tokens\":11}}}\n{\"type\":\"message_stop\"}\n"
+          }
+        ]
+      },
+      {
+        "id": "messages:cache_control",
+        "name": "cache_control",
+        "intent": "positive",
+        "verdict": "PASS",
+        "support": true,
+        "evidence": [
+          {
+            "request": {
+              "model": "deepseek-flash",
+              "max_tokens": 1024,
+              "system": [
+                {
+                  "type": "text",
+                  "text": "You are a helpful assistant.",
+                  "cache_control": {
+                    "type": "ephemeral"
+                  }
+                }
+              ],
+              "messages": [
+                {
+                  "role": "user",
+                  "content": "Reply with exactly the word: pong"
+                }
+              ],
+              "stream": true
+            },
+            "http_status": 200,
+            "finish": "end_turn",
+            "terminal": "message_stop",
+            "usage": {
+              "cache_creation_input_tokens": 0,
+              "cache_read_input_tokens": 0,
+              "input_tokens": 44,
+              "output_tokens": 13,
+              "output_tokens_details": {
+                "thinking_tokens": 10
+              },
+              "service_tier": "standard"
+            },
+            "timing_ms": {
+              "ttfb_ms": 78,
+              "ttft_ms": 376,
+              "total_ms": 440
+            },
+            "raw": "{\"type\":\"message_start\",\"message\":{\"id\":\"fdbe849f-bd3b-40f7-a581-1fccfc1c99cc\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"deepseek-flash\",\"content\":[],\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"input_tokens\":44,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":0,\"service_tier\":\"standard\"}}}\n{\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"\"}}\n{\"type\":\"ping\"}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"The\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" user\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" wants\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" exactly\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" the\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" word\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" \\\"\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"p\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"ong\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"\\\".\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"signature_delta\",\"signature\":\"fdbe849f-bd3b-40f7-a581-1fccfc1c99cc\"}}\n{\"type\":\"content_block_stop\",\"index\":0}\n{\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n{\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"p\"}}\n{\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"ong\"}}\n{\"type\":\"content_block_stop\",\"index\":1}\n{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null},\"usage\":{\"input_tokens\":44,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":13,\"service_tier\":\"standard\",\"output_tokens_details\":{\"thinking_tokens\":10}}}\n{\"type\":\"message_stop\"}\n"
+          }
+        ]
+      },
+      {
+        "id": "messages:tool-use",
+        "name": "tool-use",
+        "intent": "positive",
+        "verdict": "PASS",
+        "support": true,
+        "evidence": [
+          {
+            "request": {
+              "model": "deepseek-flash",
+              "max_tokens": 1024,
+              "messages": [
+                {
+                  "role": "user",
+                  "content": "Call get_weather exactly once with location \"Shanghai\". After the tool result arrives, reply with exactly the receipt text."
+                }
+              ],
+              "stream": true,
+              "tools": [
+                {
+                  "name": "get_weather",
+                  "description": "Get the weather for a location",
+                  "input_schema": {
+                    "properties": {
+                      "location": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "location"
+                    ],
+                    "type": "object"
+                  }
+                }
+              ]
+            },
+            "http_status": 200,
+            "finish": "tool_use",
+            "terminal": "message_stop",
+            "usage": {
+              "cache_creation_input_tokens": 0,
+              "cache_read_input_tokens": 128,
+              "input_tokens": 186,
+              "output_tokens": 70,
+              "output_tokens_details": {
+                "thinking_tokens": 30
+              },
+              "service_tier": "standard"
+            },
+            "timing_ms": {
+              "ttfb_ms": 134,
+              "total_ms": 404
+            },
+            "raw": "{\"type\":\"message_start\",\"message\":{\"id\":\"18d22a90-2e47-48ea-bc83-6aa1601b593d\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"deepseek-flash\",\"content\":[],\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"input_tokens\":186,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":128,\"output_tokens\":0,\"service_tier\":\"standard\"}}}\n{\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"\"}}\n{\"type\":\"ping\"}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"The\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" user\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" wants\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" me\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" to\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" call\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" get\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"_\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"weather\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" with\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" location\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" \\\"\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"Shang\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"hai\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"\\\"\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" once\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\",\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" then\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" reply\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" with\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" exactly\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" the\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" receipt\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" text\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" (\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"the\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" tool\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" result\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" presumably\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\").\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"signature_delta\",\"signature\":\"18d22a90-2e47-48ea-bc83-6aa1601b593d\"}}\n{\"type\":\"content_block_stop\",\"index\":0}\n{\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"tool_use\",\"id\":\"call_00_4Mg7JbHV3ouUVf82VDBX2681\",\"name\":\"get_weather\",\"input\":{}}}\n{\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"\"}}\n{\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"location\"}}\n{\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"\\\"\"}}\n{\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\": \\\"\"}}\n{\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"Shang\"}}\n{\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"hai\"}}\n{\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"\\\"\"}}\n{\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"}\"}}\n{\"type\":\"content_block_stop\",\"index\":1}\n{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"tool_use\",\"stop_sequence\":null},\"usage\":{\"input_tokens\":186,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":128,\"output_tokens\":70,\"service_tier\":\"standard\",\"output_tokens_details\":{\"thinking_tokens\":30}}}\n{\"type\":\"message_stop\"}\n"
+          },
+          {
+            "request": {
+              "model": "deepseek-flash",
+              "max_tokens": 1024,
+              "messages": [
+                {
+                  "role": "user",
+                  "content": "Call get_weather exactly once with location \"Shanghai\". After the tool result arrives, reply with exactly the receipt text."
+                },
+                {
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "signature": "18d22a90-2e47-48ea-bc83-6aa1601b593d",
+                      "thinking": "The user wants me to call get_weather with location \"Shanghai\" once, then reply with exactly the receipt text (the tool result presumably).",
+                      "type": "thinking"
+                    },
+                    {
+                      "id": "call_00_4Mg7JbHV3ouUVf82VDBX2681",
+                      "input": {
+                        "location": "Shanghai"
+                      },
+                      "name": "get_weather",
+                      "type": "tool_use"
+                    }
+                  ]
+                },
+                {
+                  "role": "user",
+                  "content": [
+                    {
+                      "content": "RCPT_91",
+                      "tool_use_id": "call_00_4Mg7JbHV3ouUVf82VDBX2681",
+                      "type": "tool_result"
+                    }
+                  ]
+                }
+              ],
+              "stream": true,
+              "tools": [
+                {
+                  "name": "get_weather",
+                  "description": "Get the weather for a location",
+                  "input_schema": {
+                    "properties": {
+                      "location": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "location"
+                    ],
+                    "type": "object"
+                  }
+                }
+              ],
+              "tool_choice": {
+                "type": "none"
+              }
+            },
+            "http_status": 200,
+            "finish": "end_turn",
+            "terminal": "message_stop",
+            "usage": {
+              "cache_creation_input_tokens": 0,
+              "cache_read_input_tokens": 0,
+              "input_tokens": 142,
+              "output_tokens": 28,
+              "output_tokens_details": {
+                "thinking_tokens": 22
+              },
+              "service_tier": "standard"
+            },
+            "timing_ms": {
+              "ttfb_ms": 74,
+              "ttft_ms": 298,
+              "total_ms": 298
+            },
+            "raw": "{\"type\":\"message_start\",\"message\":{\"id\":\"c22e20c7-b492-48ce-ac0c-4323b05bc1b1\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"deepseek-flash\",\"content\":[],\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"input_tokens\":142,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":0,\"service_tier\":\"standard\"}}}\n{\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"\"}}\n{\"type\":\"ping\"}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"The\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" tool\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" result\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" is\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" \\\"\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"R\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"CP\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"T\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"_\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"91\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"\\\".\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" The\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" user\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" said\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" to\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" reply\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" with\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" exactly\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" the\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" receipt\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" text\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\".\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"signature_delta\",\"signature\":\"c22e20c7-b492-48ce-ac0c-4323b05bc1b1\"}}\n{\"type\":\"content_block_stop\",\"index\":0}\n{\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n{\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"R\"}}\n{\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"CP\"}}\n{\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"T\"}}\n{\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"_\"}}\n{\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"91\"}}\n{\"type\":\"content_block_stop\",\"index\":1}\n{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null},\"usage\":{\"input_tokens\":142,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":28,\"service_tier\":\"standard\",\"output_tokens_details\":{\"thinking_tokens\":22}}}\n{\"type\":\"message_stop\"}\n"
+          }
+        ]
+      },
+      {
+        "id": "messages:stream-usage",
+        "name": "stream-usage",
+        "intent": "positive",
+        "verdict": "PASS",
+        "support": true,
+        "evidence": [
+          {
+            "request": {
+              "model": "deepseek-flash",
+              "max_tokens": 1024,
+              "messages": [
+                {
+                  "role": "user",
+                  "content": "Reply with exactly the word: pong"
+                }
+              ],
+              "stream": true
+            },
+            "http_status": 200,
+            "finish": "end_turn",
+            "terminal": "message_stop",
+            "usage": {
+              "cache_creation_input_tokens": 0,
+              "cache_read_input_tokens": 0,
+              "input_tokens": 38,
+              "output_tokens": 15,
+              "output_tokens_details": {
+                "thinking_tokens": 12
+              },
+              "service_tier": "standard"
+            },
+            "timing_ms": {
+              "ttfb_ms": 153,
+              "ttft_ms": 1125,
+              "total_ms": 1126
+            },
+            "raw": "{\"type\":\"message_start\",\"message\":{\"id\":\"a9e5aaad-1593-42a3-b978-53b363243a95\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"deepseek-flash\",\"content\":[],\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"input_tokens\":38,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":0,\"service_tier\":\"standard\"}}}\n{\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"\"}}\n{\"type\":\"ping\"}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"We\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" need\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" answer\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" exactly\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" p\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"ong\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\".\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" Need\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" ensure\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" no\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\" punctuation\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\".\"}}\n{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"signature_delta\",\"signature\":\"a9e5aaad-1593-42a3-b978-53b363243a95\"}}\n{\"type\":\"content_block_stop\",\"index\":0}\n{\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n{\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"p\"}}\n{\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"ong\"}}\n{\"type\":\"content_block_stop\",\"index\":1}\n{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null},\"usage\":{\"input_tokens\":38,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":15,\"service_tier\":\"standard\",\"output_tokens_details\":{\"thinking_tokens\":12}}}\n{\"type\":\"message_stop\"}\n"
+          }
+        ]
+      },
+      {
+        "id": "messages:auth-invalid",
+        "name": "auth-invalid",
+        "intent": "negative",
+        "verdict": "PASS",
+        "support": true,
+        "evidence": [
+          {
+            "request": {
+              "max_tokens": 16,
+              "messages": [
+                {
+                  "content": "Reply with exactly the word: pong",
+                  "role": "user"
+                }
+              ],
+              "model": "deepseek-flash"
+            },
+            "http_status": 401,
+            "error": {
+              "type": "authentication_error",
+              "message": "Authentication Fails, Your api key: ****tial is invalid (request_id: 5da5f60e-3302-4a40-8984-8cfbd42baa39)"
+            },
+            "err": "HTTP 401: {\"type\":\"error\",\"error\":{\"type\":\"authentication_error\",\"message\":\"Authentication Fails, Your api key: ****tial is invalid (request_id: 5da5f60e-3302-4a40-8984-8cfbd42baa39)\"}}",
+            "timing_ms": {
+              "total_ms": 161
+            },
+            "raw": "{\"type\":\"error\",\"error\":{\"type\":\"authentication_error\",\"message\":\"Authentication Fails, Your api key: ****tial is invalid (request_id: 5da5f60e-3302-4a40-8984-8cfbd42baa39)\"}}"
+          }
+        ]
+      },
+      {
+        "id": "messages:auth-missing",
+        "name": "auth-missing",
+        "intent": "negative",
+        "verdict": "PASS",
+        "support": true,
+        "evidence": [
+          {
+            "request": {
+              "max_tokens": 16,
+              "messages": [
+                {
+                  "content": "Reply with exactly the word: pong",
+                  "role": "user"
+                }
+              ],
+              "model": "deepseek-flash"
+            },
+            "http_status": 401,
+            "error": {
+              "type": "authentication_error",
+              "message": "Authentication Fails (governor) (request_id: 72b74d44-9ffd-45ca-997e-9ad78522c073)"
+            },
+            "err": "HTTP 401: {\"type\":\"error\",\"error\":{\"type\":\"authentication_error\",\"message\":\"Authentication Fails (governor) (request_id: 72b74d44-9ffd-45ca-997e-9ad78522c073)\"}}",
+            "timing_ms": {
+              "total_ms": 94
+            },
+            "raw": "{\"type\":\"error\",\"error\":{\"type\":\"authentication_error\",\"message\":\"Authentication Fails (governor) (request_id: 72b74d44-9ffd-45ca-997e-9ad78522c073)\"}}"
+          }
+        ]
+      },
+      {
+        "id": "messages:missing-model",
+        "name": "missing-model",
+        "intent": "negative",
+        "verdict": "PASS",
+        "support": true,
+        "evidence": [
+          {
+            "request": {
+              "max_tokens": 16,
+              "messages": [
+                {
+                  "content": "Reply with exactly the word: pong",
+                  "role": "user"
+                }
+              ]
+            },
+            "http_status": 422,
+            "error": {
+              "type": "invalid_request_error",
+              "message": "Failed to deserialize the JSON body into the target type: missing field `model` at line 1 column 92 (request_id: cf73541d-318c-4320-8f36-3902b1343f34)"
+            },
+            "err": "HTTP 422: {\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"Failed to deserialize the JSON body into the target type: missing field `model` at line 1 column 92 (request_id: cf73541d-318c-4320-8f36-3902b1343f34)\"}}",
+            "timing_ms": {
+              "total_ms": 165
+            },
+            "raw": "{\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"Failed to deserialize the JSON body into the target type: missing field `model` at line 1 column 92 (request_id: cf73541d-318c-4320-8f36-3902b1343f34)\"}}"
+          }
+        ]
+      },
+      {
+        "id": "messages:missing-required",
+        "name": "missing-required",
+        "intent": "negative",
+        "verdict": "PASS",
+        "support": true,
+        "evidence": [
+          {
+            "request": {
+              "max_tokens": 16,
+              "model": "deepseek-flash"
+            },
+            "http_status": 422,
+            "error": {
+              "type": "invalid_request_error",
+              "message": "Failed to deserialize the JSON body into the target type: missing field `messages` at line 1 column 42 (request_id: d19fb946-e802-4622-a030-ea8ce3f7ed74)"
+            },
+            "err": "HTTP 422: {\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"Failed to deserialize the JSON body into the target type: missing field `messages` at line 1 column 42 (request_id: d19fb946-e802-4622-a030-ea8ce3f7ed74)\"}}",
+            "timing_ms": {
+              "total_ms": 209
+            },
+            "raw": "{\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"Failed to deserialize the JSON body into the target type: missing field `messages` at line 1 column 42 (request_id: d19fb946-e802-4622-a030-ea8ce3f7ed74)\"}}"
+          }
+        ]
+      },
+      {
+        "id": "messages:invalid-param",
+        "name": "invalid-param",
+        "intent": "negative",
+        "verdict": "PASS",
+        "support": true,
+        "evidence": [
+          {
+            "request": {
+              "max_tokens": -1,
+              "messages": [
+                {
+                  "content": "Reply with exactly the word: pong",
+                  "role": "user"
+                }
+              ],
+              "model": "deepseek-flash"
+            },
+            "http_status": 422,
+            "error": {
+              "type": "invalid_request_error",
+              "message": "Failed to deserialize the JSON body into the target type: max_tokens: invalid value: integer `-1`, expected u32 at line 1 column 16 (request_id: 6902b735-95f8-4b2a-b9c2-ab45d8113a74)"
+            },
+            "err": "HTTP 422: {\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"Failed to deserialize the JSON body into the target type: max_tokens: invalid value: integer `-1`, expected u32 at line 1 column 16 (request_id: 6902b735-95f8-4b2a-b9c2-ab45d8113a74)\"}}",
+            "timing_ms": {
+              "total_ms": 123
+            },
+            "raw": "{\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"Failed to deserialize the JSON body into the target type: max_tokens: invalid value: integer `-1`, expected u32 at line 1 column 16 (request_id: 6902b735-95f8-4b2a-b9c2-ab45d8113a74)\"}}"
+          }
+        ]
+      }
+    ]
+  }
+]

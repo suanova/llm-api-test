@@ -1,0 +1,560 @@
+[
+  {
+    "model": "deepseek-flash",
+    "base_url": "https://api.deepseek.com/v1",
+    "api_format": "responses",
+    "stream": true,
+    "support": true,
+    "cases": [
+      {
+        "id": "responses:basic",
+        "name": "basic",
+        "intent": "positive",
+        "verdict": "PASS",
+        "support": true,
+        "evidence": [
+          {
+            "request": {
+              "model": "deepseek-flash",
+              "input": "Reply with exactly the word: pong",
+              "stream": true
+            },
+            "http_status": 200,
+            "finish": "completed",
+            "terminal": "response.completed",
+            "usage": {
+              "input_tokens": 38,
+              "input_tokens_details": {
+                "cached_tokens": 0
+              },
+              "output_tokens": 11,
+              "output_tokens_details": {
+                "reasoning_tokens": 8
+              },
+              "total_tokens": 49
+            },
+            "timing_ms": {
+              "ttfb_ms": 265,
+              "ttft_ms": 465,
+              "total_ms": 467
+            },
+            "raw": "{\"type\":\"response.created\",\"response\":{\"id\":\"ae9fc7ad-bdee-4412-9fbd-8826ace45312\",\"object\":\"response\",\"created_at\":1797567152,\"status\":\"in_progress\",\"background\":false,\"completed_at\":null,\"content_filters\":null,\"error\":null,\"frequency_penalty\":0.0,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":null,\"max_tool_calls\":null,\"model\":\"deepseek-flash\",\"moderation\":null,\"output\":[],\"parallel_tool_calls\":true,\"presence_penalty\":0.0,\"previous_response_id\":null,\"prompt_cache_key\":null,\"prompt_cache_retention\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"safety_identifier\":null,\"service_tier\":\"default\",\"store\":false,\"temperature\":1.0,\"text\":{\"format\":{\"type\":\"text\"},\"verbosity\":null},\"tool_choice\":\"auto\",\"tools\":[],\"top_logprobs\":0,\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":null,\"user\":null,\"metadata\":{}},\"sequence_number\":0}\n{\"type\":\"response.in_progress\",\"response\":{\"id\":\"ae9fc7ad-bdee-4412-9fbd-8826ace45312\",\"object\":\"response\",\"created_at\":1797567152,\"status\":\"in_progress\",\"background\":false,\"completed_at\":null,\"content_filters\":null,\"error\":null,\"frequency_penalty\":0.0,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":null,\"max_tool_calls\":null,\"model\":\"deepseek-flash\",\"moderation\":null,\"output\":[],\"parallel_tool_calls\":true,\"presence_penalty\":0.0,\"previous_response_id\":null,\"prompt_cache_key\":null,\"prompt_cache_retention\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"safety_identifier\":null,\"service_tier\":\"default\",\"store\":false,\"temperature\":1.0,\"text\":{\"format\":{\"type\":\"text\"},\"verbosity\":null},\"tool_choice\":\"auto\",\"tools\":[],\"top_logprobs\":0,\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":null,\"user\":null,\"metadata\":{}},\"sequence_number\":1}\n{\"type\":\"response.output_item.added\",\"item\":{\"type\":\"reasoning\",\"id\":\"8ae2a46b-6dd4-4d4c-8770-828139ea3211\",\"status\":\"in_progress\",\"content\":[],\"summary\":[],\"encrypted_content\":\"ae9fc7ad-bdee-4412-9fbd-8826ace45312-0\"},\"output_index\":0,\"sequence_number\":2}\n{\"type\":\"response.content_part.added\",\"content_index\":0,\"item_id\":\"8ae2a46b-6dd4-4d4c-8770-828139ea3211\",\"output_index\":0,\"part\":{\"type\":\"reasoning_text\",\"text\":\"\"},\"sequence_number\":3}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\"We\",\"item_id\":\"8ae2a46b-6dd4-4d4c-8770-828139ea3211\",\"output_index\":0,\"sequence_number\":4}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" need\",\"item_id\":\"8ae2a46b-6dd4-4d4c-8770-828139ea3211\",\"output_index\":0,\"sequence_number\":5}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" answer\",\"item_id\":\"8ae2a46b-6dd4-4d4c-8770-828139ea3211\",\"output_index\":0,\"sequence_number\":6}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" exactly\",\"item_id\":\"8ae2a46b-6dd4-4d4c-8770-828139ea3211\",\"output_index\":0,\"sequence_number\":7}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" word\",\"item_id\":\"8ae2a46b-6dd4-4d4c-8770-828139ea3211\",\"output_index\":0,\"sequence_number\":8}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" p\",\"item_id\":\"8ae2a46b-6dd4-4d4c-8770-828139ea3211\",\"output_index\":0,\"sequence_number\":9}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\"ong\",\"item_id\":\"8ae2a46b-6dd4-4d4c-8770-828139ea3211\",\"output_index\":0,\"sequence_number\":10}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\".\",\"item_id\":\"8ae2a46b-6dd4-4d4c-8770-828139ea3211\",\"output_index\":0,\"sequence_number\":11}\n{\"type\":\"response.reasoning_text.done\",\"content_index\":0,\"item_id\":\"8ae2a46b-6dd4-4d4c-8770-828139ea3211\",\"output_index\":0,\"sequence_number\":12,\"text\":\"We need answer exactly word pong.\"}\n{\"type\":\"response.content_part.done\",\"content_index\":0,\"item_id\":\"8ae2a46b-6dd4-4d4c-8770-828139ea3211\",\"output_index\":0,\"part\":{\"type\":\"reasoning_text\",\"text\":\"We need answer exactly word pong.\"},\"sequence_number\":13}\n{\"type\":\"response.output_item.done\",\"item\":{\"type\":\"reasoning\",\"id\":\"8ae2a46b-6dd4-4d4c-8770-828139ea3211\",\"status\":\"completed\",\"content\":[{\"type\":\"reasoning_text\",\"text\":\"We need answer exactly word pong.\"}],\"summary\":[],\"encrypted_content\":\"ae9fc7ad-bdee-4412-9fbd-8826ace45312-0\"},\"output_index\":0,\"sequence_number\":14}\n{\"type\":\"response.output_item.added\",\"item\":{\"type\":\"message\",\"id\":\"01072b59-b37a-4dde-8220-59a770c369e0\",\"status\":\"in_progress\",\"content\":[],\"phase\":\"final_answer\",\"role\":\"assistant\"},\"output_index\":1,\"sequence_number\":15}\n{\"type\":\"response.content_part.added\",\"content_index\":0,\"item_id\":\"01072b59-b37a-4dde-8220-59a770c369e0\",\"output_index\":1,\"part\":{\"type\":\"output_text\",\"annotations\":[],\"logprobs\":[],\"text\":\"\"},\"sequence_number\":16}\n{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"p\",\"item_id\":\"01072b59-b37a-4dde-8220-59a770c369e0\",\"logprobs\":[],\"output_index\":1,\"sequence_number\":17}\n{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"ong\",\"item_id\":\"01072b59-b37a-4dde-8220-59a770c369e0\",\"logprobs\":[],\"output_index\":1,\"sequence_number\":18}\n{\"type\":\"response.output_text.done\",\"content_index\":0,\"item_id\":\"01072b59-b37a-4dde-8220-59a770c369e0\",\"logprobs\":[],\"output_index\":1,\"sequence_number\":19,\"text\":\"pong\"}\n{\"type\":\"response.content_part.done\",\"content_index\":0,\"item_id\":\"01072b59-b37a-4dde-8220-59a770c369e0\",\"output_index\":1,\"part\":{\"type\":\"output_text\",\"annotations\":[],\"logprobs\":[],\"text\":\"pong\"},\"sequence_number\":20}\n{\"type\":\"response.output_item.done\",\"item\":{\"type\":\"message\",\"id\":\"01072b59-b37a-4dde-8220-59a770c369e0\",\"status\":\"completed\",\"content\":[{\"type\":\"output_text\",\"annotations\":[],\"logprobs\":[],\"text\":\"pong\"}],\"phase\":\"final_answer\",\"role\":\"assistant\"},\"output_index\":1,\"sequence_number\":21}\n{\"type\":\"response.completed\",\"response\":{\"id\":\"ae9fc7ad-bdee-4412-9fbd-8826ace45312\",\"object\":\"response\",\"created_at\":1797567152,\"status\":\"completed\",\"background\":false,\"completed_at\":1797567153,\"content_filters\":null,\"error\":null,\"frequency_penalty\":0.0,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":null,\"max_tool_calls\":null,\"model\":\"deepseek-flash\",\"moderation\":null,\"output\":[{\"type\":\"reasoning\",\"id\":\"8ae2a46b-6dd4-4d4c-8770-828139ea3211\",\"status\":\"completed\",\"content\":[{\"type\":\"reasoning_text\",\"text\":\"We need answer exactly word pong.\"}],\"summary\":[],\"encrypted_content\":\"ae9fc7ad-bdee-4412-9fbd-8826ace45312-0\"},{\"type\":\"message\",\"id\":\"01072b59-b37a-4dde-8220-59a770c369e0\",\"status\":\"completed\",\"content\":[{\"type\":\"output_text\",\"annotations\":[],\"logprobs\":[],\"text\":\"pong\"}],\"phase\":\"final_answer\",\"role\":\"assistant\"}],\"parallel_tool_calls\":true,\"presence_penalty\":0.0,\"previous_response_id\":null,\"prompt_cache_key\":null,\"prompt_cache_retention\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"safety_identifier\":null,\"service_tier\":\"default\",\"store\":false,\"temperature\":1.0,\"text\":{\"format\":{\"type\":\"text\"},\"verbosity\":null},\"tool_choice\":\"auto\",\"tools\":[],\"top_logprobs\":0,\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":{\"input_tokens\":38,\"input_tokens_details\":{\"cached_tokens\":0},\"output_tokens\":11,\"output_tokens_details\":{\"reasoning_tokens\":8},\"total_tokens\":49},\"user\":null,\"metadata\":{}},\"sequence_number\":22}\n"
+          }
+        ]
+      },
+      {
+        "id": "responses:instructions",
+        "name": "instructions",
+        "intent": "positive",
+        "verdict": "PASS",
+        "support": true,
+        "evidence": [
+          {
+            "request": {
+              "model": "deepseek-flash",
+              "input": "Say: hello",
+              "instructions": "Reply with exactly: hello",
+              "stream": true,
+              "temperature": 0
+            },
+            "http_status": 200,
+            "finish": "completed",
+            "terminal": "response.completed",
+            "usage": {
+              "input_tokens": 38,
+              "input_tokens_details": {
+                "cached_tokens": 0
+              },
+              "output_tokens": 26,
+              "output_tokens_details": {
+                "reasoning_tokens": 24
+              },
+              "total_tokens": 64
+            },
+            "timing_ms": {
+              "ttfb_ms": 85,
+              "ttft_ms": 359,
+              "total_ms": 374
+            },
+            "raw": "{\"type\":\"response.created\",\"response\":{\"id\":\"169a8dfc-e29b-436b-97e2-24d000307a2d\",\"object\":\"response\",\"created_at\":1797567153,\"status\":\"in_progress\",\"background\":false,\"completed_at\":null,\"content_filters\":null,\"error\":null,\"frequency_penalty\":0.0,\"incomplete_details\":null,\"instructions\":\"Reply with exactly: hello\",\"max_output_tokens\":null,\"max_tool_calls\":null,\"model\":\"deepseek-flash\",\"moderation\":null,\"output\":[],\"parallel_tool_calls\":true,\"presence_penalty\":0.0,\"previous_response_id\":null,\"prompt_cache_key\":null,\"prompt_cache_retention\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"safety_identifier\":null,\"service_tier\":\"default\",\"store\":false,\"temperature\":0.0,\"text\":{\"format\":{\"type\":\"text\"},\"verbosity\":null},\"tool_choice\":\"auto\",\"tools\":[],\"top_logprobs\":0,\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":null,\"user\":null,\"metadata\":{}},\"sequence_number\":0}\n{\"type\":\"response.in_progress\",\"response\":{\"id\":\"169a8dfc-e29b-436b-97e2-24d000307a2d\",\"object\":\"response\",\"created_at\":1797567153,\"status\":\"in_progress\",\"background\":false,\"completed_at\":null,\"content_filters\":null,\"error\":null,\"frequency_penalty\":0.0,\"incomplete_details\":null,\"instructions\":\"Reply with exactly: hello\",\"max_output_tokens\":null,\"max_tool_calls\":null,\"model\":\"deepseek-flash\",\"moderation\":null,\"output\":[],\"parallel_tool_calls\":true,\"presence_penalty\":0.0,\"previous_response_id\":null,\"prompt_cache_key\":null,\"prompt_cache_retention\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"safety_identifier\":null,\"service_tier\":\"default\",\"store\":false,\"temperature\":0.0,\"text\":{\"format\":{\"type\":\"text\"},\"verbosity\":null},\"tool_choice\":\"auto\",\"tools\":[],\"top_logprobs\":0,\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":null,\"user\":null,\"metadata\":{}},\"sequence_number\":1}\n{\"type\":\"response.output_item.added\",\"item\":{\"type\":\"reasoning\",\"id\":\"429b7d06-1f5b-4a72-a8ac-5f9c602cb525\",\"status\":\"in_progress\",\"content\":[],\"summary\":[],\"encrypted_content\":\"169a8dfc-e29b-436b-97e2-24d000307a2d-0\"},\"output_index\":0,\"sequence_number\":2}\n{\"type\":\"response.content_part.added\",\"content_index\":0,\"item_id\":\"429b7d06-1f5b-4a72-a8ac-5f9c602cb525\",\"output_index\":0,\"part\":{\"type\":\"reasoning_text\",\"text\":\"\"},\"sequence_number\":3}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\"We\",\"item_id\":\"429b7d06-1f5b-4a72-a8ac-5f9c602cb525\",\"output_index\":0,\"sequence_number\":4}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" need\",\"item_id\":\"429b7d06-1f5b-4a72-a8ac-5f9c602cb525\",\"output_index\":0,\"sequence_number\":5}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" answer\",\"item_id\":\"429b7d06-1f5b-4a72-a8ac-5f9c602cb525\",\"output_index\":0,\"sequence_number\":6}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" exactly\",\"item_id\":\"429b7d06-1f5b-4a72-a8ac-5f9c602cb525\",\"output_index\":0,\"sequence_number\":7}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" \\\"\",\"item_id\":\"429b7d06-1f5b-4a72-a8ac-5f9c602cb525\",\"output_index\":0,\"sequence_number\":8}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\"hello\",\"item_id\":\"429b7d06-1f5b-4a72-a8ac-5f9c602cb525\",\"output_index\":0,\"sequence_number\":9}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\"\\\".\",\"item_id\":\"429b7d06-1f5b-4a72-a8ac-5f9c602cb525\",\"output_index\":0,\"sequence_number\":10}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" User\",\"item_id\":\"429b7d06-1f5b-4a72-a8ac-5f9c602cb525\",\"output_index\":0,\"sequence_number\":11}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" says\",\"item_id\":\"429b7d06-1f5b-4a72-a8ac-5f9c602cb525\",\"output_index\":0,\"sequence_number\":12}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" Reply\",\"item_id\":\"429b7d06-1f5b-4a72-a8ac-5f9c602cb525\",\"output_index\":0,\"sequence_number\":13}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" with\",\"item_id\":\"429b7d06-1f5b-4a72-a8ac-5f9c602cb525\",\"output_index\":0,\"sequence_number\":14}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" exactly\",\"item_id\":\"429b7d06-1f5b-4a72-a8ac-5f9c602cb525\",\"output_index\":0,\"sequence_number\":15}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\":\",\"item_id\":\"429b7d06-1f5b-4a72-a8ac-5f9c602cb525\",\"output_index\":0,\"sequence_number\":16}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" hello\",\"item_id\":\"429b7d06-1f5b-4a72-a8ac-5f9c602cb525\",\"output_index\":0,\"sequence_number\":17}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\",\",\"item_id\":\"429b7d06-1f5b-4a72-a8ac-5f9c602cb525\",\"output_index\":0,\"sequence_number\":18}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" then\",\"item_id\":\"429b7d06-1f5b-4a72-a8ac-5f9c602cb525\",\"output_index\":0,\"sequence_number\":19}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" Say\",\"item_id\":\"429b7d06-1f5b-4a72-a8ac-5f9c602cb525\",\"output_index\":0,\"sequence_number\":20}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\":\",\"item_id\":\"429b7d06-1f5b-4a72-a8ac-5f9c602cb525\",\"output_index\":0,\"sequence_number\":21}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" hello\",\"item_id\":\"429b7d06-1f5b-4a72-a8ac-5f9c602cb525\",\"output_index\":0,\"sequence_number\":22}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\".\",\"item_id\":\"429b7d06-1f5b-4a72-a8ac-5f9c602cb525\",\"output_index\":0,\"sequence_number\":23}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" So\",\"item_id\":\"429b7d06-1f5b-4a72-a8ac-5f9c602cb525\",\"output_index\":0,\"sequence_number\":24}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" just\",\"item_id\":\"429b7d06-1f5b-4a72-a8ac-5f9c602cb525\",\"output_index\":0,\"sequence_number\":25}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" hello\",\"item_id\":\"429b7d06-1f5b-4a72-a8ac-5f9c602cb525\",\"output_index\":0,\"sequence_number\":26}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\".\",\"item_id\":\"429b7d06-1f5b-4a72-a8ac-5f9c602cb525\",\"output_index\":0,\"sequence_number\":27}\n{\"type\":\"response.reasoning_text.done\",\"content_index\":0,\"item_id\":\"429b7d06-1f5b-4a72-a8ac-5f9c602cb525\",\"output_index\":0,\"sequence_number\":28,\"text\":\"We need answer exactly \\\"hello\\\". User says Reply with exactly: hello, then Say: hello. So just hello.\"}\n{\"type\":\"response.content_part.done\",\"content_index\":0,\"item_id\":\"429b7d06-1f5b-4a72-a8ac-5f9c602cb525\",\"output_index\":0,\"part\":{\"type\":\"reasoning_text\",\"text\":\"We need answer exactly \\\"hello\\\". User says Reply with exactly: hello, then Say: hello. So just hello.\"},\"sequence_number\":29}\n{\"type\":\"response.output_item.done\",\"item\":{\"type\":\"reasoning\",\"id\":\"429b7d06-1f5b-4a72-a8ac-5f9c602cb525\",\"status\":\"completed\",\"content\":[{\"type\":\"reasoning_text\",\"text\":\"We need answer exactly \\\"hello\\\". User says Reply with exactly: hello, then Say: hello. So just hello.\"}],\"summary\":[],\"encrypted_content\":\"169a8dfc-e29b-436b-97e2-24d000307a2d-0\"},\"output_index\":0,\"sequence_number\":30}\n{\"type\":\"response.output_item.added\",\"item\":{\"type\":\"message\",\"id\":\"f7ddb502-e890-4642-9b1f-73d4bd05c6e7\",\"status\":\"in_progress\",\"content\":[],\"phase\":\"final_answer\",\"role\":\"assistant\"},\"output_index\":1,\"sequence_number\":31}\n{\"type\":\"response.content_part.added\",\"content_index\":0,\"item_id\":\"f7ddb502-e890-4642-9b1f-73d4bd05c6e7\",\"output_index\":1,\"part\":{\"type\":\"output_text\",\"annotations\":[],\"logprobs\":[],\"text\":\"\"},\"sequence_number\":32}\n{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"hello\",\"item_id\":\"f7ddb502-e890-4642-9b1f-73d4bd05c6e7\",\"logprobs\":[],\"output_index\":1,\"sequence_number\":33}\n{\"type\":\"response.output_text.done\",\"content_index\":0,\"item_id\":\"f7ddb502-e890-4642-9b1f-73d4bd05c6e7\",\"logprobs\":[],\"output_index\":1,\"sequence_number\":34,\"text\":\"hello\"}\n{\"type\":\"response.content_part.done\",\"content_index\":0,\"item_id\":\"f7ddb502-e890-4642-9b1f-73d4bd05c6e7\",\"output_index\":1,\"part\":{\"type\":\"output_text\",\"annotations\":[],\"logprobs\":[],\"text\":\"hello\"},\"sequence_number\":35}\n{\"type\":\"response.output_item.done\",\"item\":{\"type\":\"message\",\"id\":\"f7ddb502-e890-4642-9b1f-73d4bd05c6e7\",\"status\":\"completed\",\"content\":[{\"type\":\"output_text\",\"annotations\":[],\"logprobs\":[],\"text\":\"hello\"}],\"phase\":\"final_answer\",\"role\":\"assistant\"},\"output_index\":1,\"sequence_number\":36}\n{\"type\":\"response.completed\",\"response\":{\"id\":\"169a8dfc-e29b-436b-97e2-24d000307a2d\",\"object\":\"response\",\"created_at\":1797567153,\"status\":\"completed\",\"background\":false,\"completed_at\":1797567153,\"content_filters\":null,\"error\":null,\"frequency_penalty\":0.0,\"incomplete_details\":null,\"instructions\":\"Reply with exactly: hello\",\"max_output_tokens\":null,\"max_tool_calls\":null,\"model\":\"deepseek-flash\",\"moderation\":null,\"output\":[{\"type\":\"reasoning\",\"id\":\"429b7d06-1f5b-4a72-a8ac-5f9c602cb525\",\"status\":\"completed\",\"content\":[{\"type\":\"reasoning_text\",\"text\":\"We need answer exactly \\\"hello\\\". User says Reply with exactly: hello, then Say: hello. So just hello.\"}],\"summary\":[],\"encrypted_content\":\"169a8dfc-e29b-436b-97e2-24d000307a2d-0\"},{\"type\":\"message\",\"id\":\"f7ddb502-e890-4642-9b1f-73d4bd05c6e7\",\"status\":\"completed\",\"content\":[{\"type\":\"output_text\",\"annotations\":[],\"logprobs\":[],\"text\":\"hello\"}],\"phase\":\"final_answer\",\"role\":\"assistant\"}],\"parallel_tool_calls\":true,\"presence_penalty\":0.0,\"previous_response_id\":null,\"prompt_cache_key\":null,\"prompt_cache_retention\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"safety_identifier\":null,\"service_tier\":\"default\",\"store\":false,\"temperature\":0.0,\"text\":{\"format\":{\"type\":\"text\"},\"verbosity\":null},\"tool_choice\":\"auto\",\"tools\":[],\"top_logprobs\":0,\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":{\"input_tokens\":38,\"input_tokens_details\":{\"cached_tokens\":0},\"output_tokens\":26,\"output_tokens_details\":{\"reasoning_tokens\":24},\"total_tokens\":64},\"user\":null,\"metadata\":{}},\"sequence_number\":37}\n"
+          }
+        ]
+      },
+      {
+        "id": "responses:reasoning",
+        "name": "reasoning",
+        "intent": "positive",
+        "verdict": "PASS",
+        "support": true,
+        "evidence": [
+          {
+            "request": {
+              "model": "deepseek-flash",
+              "input": "Reply with exactly the word: pong",
+              "stream": true,
+              "reasoning": {
+                "effort": "high",
+                "summary": "concise"
+              }
+            },
+            "http_status": 200,
+            "finish": "completed",
+            "terminal": "response.completed",
+            "usage": {
+              "input_tokens": 38,
+              "input_tokens_details": {
+                "cached_tokens": 0
+              },
+              "output_tokens": 21,
+              "output_tokens_details": {
+                "reasoning_tokens": 18
+              },
+              "total_tokens": 59
+            },
+            "timing_ms": {
+              "ttfb_ms": 71,
+              "ttft_ms": 410,
+              "total_ms": 410
+            },
+            "raw": "{\"type\":\"response.created\",\"response\":{\"id\":\"fe4bab7f-e3cd-421e-800d-aa641544021f\",\"object\":\"response\",\"created_at\":1797567153,\"status\":\"in_progress\",\"background\":false,\"completed_at\":null,\"content_filters\":null,\"error\":null,\"frequency_penalty\":0.0,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":null,\"max_tool_calls\":null,\"model\":\"deepseek-flash\",\"moderation\":null,\"output\":[],\"parallel_tool_calls\":true,\"presence_penalty\":0.0,\"previous_response_id\":null,\"prompt_cache_key\":null,\"prompt_cache_retention\":null,\"reasoning\":{\"effort\":\"high\",\"summary\":\"concise\"},\"safety_identifier\":null,\"service_tier\":\"default\",\"store\":false,\"temperature\":1.0,\"text\":{\"format\":{\"type\":\"text\"},\"verbosity\":null},\"tool_choice\":\"auto\",\"tools\":[],\"top_logprobs\":0,\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":null,\"user\":null,\"metadata\":{}},\"sequence_number\":0}\n{\"type\":\"response.in_progress\",\"response\":{\"id\":\"fe4bab7f-e3cd-421e-800d-aa641544021f\",\"object\":\"response\",\"created_at\":1797567153,\"status\":\"in_progress\",\"background\":false,\"completed_at\":null,\"content_filters\":null,\"error\":null,\"frequency_penalty\":0.0,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":null,\"max_tool_calls\":null,\"model\":\"deepseek-flash\",\"moderation\":null,\"output\":[],\"parallel_tool_calls\":true,\"presence_penalty\":0.0,\"previous_response_id\":null,\"prompt_cache_key\":null,\"prompt_cache_retention\":null,\"reasoning\":{\"effort\":\"high\",\"summary\":\"concise\"},\"safety_identifier\":null,\"service_tier\":\"default\",\"store\":false,\"temperature\":1.0,\"text\":{\"format\":{\"type\":\"text\"},\"verbosity\":null},\"tool_choice\":\"auto\",\"tools\":[],\"top_logprobs\":0,\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":null,\"user\":null,\"metadata\":{}},\"sequence_number\":1}\n{\"type\":\"response.output_item.added\",\"item\":{\"type\":\"reasoning\",\"id\":\"3fb1cae3-9657-45ce-92d8-629ee194101b\",\"status\":\"in_progress\",\"content\":[],\"summary\":[],\"encrypted_content\":\"fe4bab7f-e3cd-421e-800d-aa641544021f-0\"},\"output_index\":0,\"sequence_number\":2}\n{\"type\":\"response.content_part.added\",\"content_index\":0,\"item_id\":\"3fb1cae3-9657-45ce-92d8-629ee194101b\",\"output_index\":0,\"part\":{\"type\":\"reasoning_text\",\"text\":\"\"},\"sequence_number\":3}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\"We\",\"item_id\":\"3fb1cae3-9657-45ce-92d8-629ee194101b\",\"output_index\":0,\"sequence_number\":4}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" need\",\"item_id\":\"3fb1cae3-9657-45ce-92d8-629ee194101b\",\"output_index\":0,\"sequence_number\":5}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" answer\",\"item_id\":\"3fb1cae3-9657-45ce-92d8-629ee194101b\",\"output_index\":0,\"sequence_number\":6}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" exactly\",\"item_id\":\"3fb1cae3-9657-45ce-92d8-629ee194101b\",\"output_index\":0,\"sequence_number\":7}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" word\",\"item_id\":\"3fb1cae3-9657-45ce-92d8-629ee194101b\",\"output_index\":0,\"sequence_number\":8}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" p\",\"item_id\":\"3fb1cae3-9657-45ce-92d8-629ee194101b\",\"output_index\":0,\"sequence_number\":9}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\"ong\",\"item_id\":\"3fb1cae3-9657-45ce-92d8-629ee194101b\",\"output_index\":0,\"sequence_number\":10}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\".\",\"item_id\":\"3fb1cae3-9657-45ce-92d8-629ee194101b\",\"output_index\":0,\"sequence_number\":11}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" Need\",\"item_id\":\"3fb1cae3-9657-45ce-92d8-629ee194101b\",\"output_index\":0,\"sequence_number\":12}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" not\",\"item_id\":\"3fb1cae3-9657-45ce-92d8-629ee194101b\",\"output_index\":0,\"sequence_number\":13}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" think\",\"item_id\":\"3fb1cae3-9657-45ce-92d8-629ee194101b\",\"output_index\":0,\"sequence_number\":14}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\"?\",\"item_id\":\"3fb1cae3-9657-45ce-92d8-629ee194101b\",\"output_index\":0,\"sequence_number\":15}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" Just\",\"item_id\":\"3fb1cae3-9657-45ce-92d8-629ee194101b\",\"output_index\":0,\"sequence_number\":16}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" final\",\"item_id\":\"3fb1cae3-9657-45ce-92d8-629ee194101b\",\"output_index\":0,\"sequence_number\":17}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" \\\"\",\"item_id\":\"3fb1cae3-9657-45ce-92d8-629ee194101b\",\"output_index\":0,\"sequence_number\":18}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\"p\",\"item_id\":\"3fb1cae3-9657-45ce-92d8-629ee194101b\",\"output_index\":0,\"sequence_number\":19}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\"ong\",\"item_id\":\"3fb1cae3-9657-45ce-92d8-629ee194101b\",\"output_index\":0,\"sequence_number\":20}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\"\\\".\",\"item_id\":\"3fb1cae3-9657-45ce-92d8-629ee194101b\",\"output_index\":0,\"sequence_number\":21}\n{\"type\":\"response.reasoning_text.done\",\"content_index\":0,\"item_id\":\"3fb1cae3-9657-45ce-92d8-629ee194101b\",\"output_index\":0,\"sequence_number\":22,\"text\":\"We need answer exactly word pong. Need not think? Just final \\\"pong\\\".\"}\n{\"type\":\"response.content_part.done\",\"content_index\":0,\"item_id\":\"3fb1cae3-9657-45ce-92d8-629ee194101b\",\"output_index\":0,\"part\":{\"type\":\"reasoning_text\",\"text\":\"We need answer exactly word pong. Need not think? Just final \\\"pong\\\".\"},\"sequence_number\":23}\n{\"type\":\"response.output_item.done\",\"item\":{\"type\":\"reasoning\",\"id\":\"3fb1cae3-9657-45ce-92d8-629ee194101b\",\"status\":\"completed\",\"content\":[{\"type\":\"reasoning_text\",\"text\":\"We need answer exactly word pong. Need not think? Just final \\\"pong\\\".\"}],\"summary\":[],\"encrypted_content\":\"fe4bab7f-e3cd-421e-800d-aa641544021f-0\"},\"output_index\":0,\"sequence_number\":24}\n{\"type\":\"response.output_item.added\",\"item\":{\"type\":\"message\",\"id\":\"b02fa594-93b4-4808-8488-f4336871c3bc\",\"status\":\"in_progress\",\"content\":[],\"phase\":\"final_answer\",\"role\":\"assistant\"},\"output_index\":1,\"sequence_number\":25}\n{\"type\":\"response.content_part.added\",\"content_index\":0,\"item_id\":\"b02fa594-93b4-4808-8488-f4336871c3bc\",\"output_index\":1,\"part\":{\"type\":\"output_text\",\"annotations\":[],\"logprobs\":[],\"text\":\"\"},\"sequence_number\":26}\n{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"p\",\"item_id\":\"b02fa594-93b4-4808-8488-f4336871c3bc\",\"logprobs\":[],\"output_index\":1,\"sequence_number\":27}\n{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"ong\",\"item_id\":\"b02fa594-93b4-4808-8488-f4336871c3bc\",\"logprobs\":[],\"output_index\":1,\"sequence_number\":28}\n{\"type\":\"response.output_text.done\",\"content_index\":0,\"item_id\":\"b02fa594-93b4-4808-8488-f4336871c3bc\",\"logprobs\":[],\"output_index\":1,\"sequence_number\":29,\"text\":\"pong\"}\n{\"type\":\"response.content_part.done\",\"content_index\":0,\"item_id\":\"b02fa594-93b4-4808-8488-f4336871c3bc\",\"output_index\":1,\"part\":{\"type\":\"output_text\",\"annotations\":[],\"logprobs\":[],\"text\":\"pong\"},\"sequence_number\":30}\n{\"type\":\"response.output_item.done\",\"item\":{\"type\":\"message\",\"id\":\"b02fa594-93b4-4808-8488-f4336871c3bc\",\"status\":\"completed\",\"content\":[{\"type\":\"output_text\",\"annotations\":[],\"logprobs\":[],\"text\":\"pong\"}],\"phase\":\"final_answer\",\"role\":\"assistant\"},\"output_index\":1,\"sequence_number\":31}\n{\"type\":\"response.completed\",\"response\":{\"id\":\"fe4bab7f-e3cd-421e-800d-aa641544021f\",\"object\":\"response\",\"created_at\":1797567153,\"status\":\"completed\",\"background\":false,\"completed_at\":1797567153,\"content_filters\":null,\"error\":null,\"frequency_penalty\":0.0,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":null,\"max_tool_calls\":null,\"model\":\"deepseek-flash\",\"moderation\":null,\"output\":[{\"type\":\"reasoning\",\"id\":\"3fb1cae3-9657-45ce-92d8-629ee194101b\",\"status\":\"completed\",\"content\":[{\"type\":\"reasoning_text\",\"text\":\"We need answer exactly word pong. Need not think? Just final \\\"pong\\\".\"}],\"summary\":[],\"encrypted_content\":\"fe4bab7f-e3cd-421e-800d-aa641544021f-0\"},{\"type\":\"message\",\"id\":\"b02fa594-93b4-4808-8488-f4336871c3bc\",\"status\":\"completed\",\"content\":[{\"type\":\"output_text\",\"annotations\":[],\"logprobs\":[],\"text\":\"pong\"}],\"phase\":\"final_answer\",\"role\":\"assistant\"}],\"parallel_tool_calls\":true,\"presence_penalty\":0.0,\"previous_response_id\":null,\"prompt_cache_key\":null,\"prompt_cache_retention\":null,\"reasoning\":{\"effort\":\"high\",\"summary\":\"concise\"},\"safety_identifier\":null,\"service_tier\":\"default\",\"store\":false,\"temperature\":1.0,\"text\":{\"format\":{\"type\":\"text\"},\"verbosity\":null},\"tool_choice\":\"auto\",\"tools\":[],\"top_logprobs\":0,\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":{\"input_tokens\":38,\"input_tokens_details\":{\"cached_tokens\":0},\"output_tokens\":21,\"output_tokens_details\":{\"reasoning_tokens\":18},\"total_tokens\":59},\"user\":null,\"metadata\":{}},\"sequence_number\":32}\n"
+          }
+        ]
+      },
+      {
+        "id": "responses:text.format",
+        "name": "text.format",
+        "intent": "positive",
+        "verdict": "PASS",
+        "support": true,
+        "evidence": [
+          {
+            "request": {
+              "model": "deepseek-flash",
+              "input": "Who are you? Reply in JSON format with a \"name\" field, e.g. {\"name\": \"...\"}",
+              "stream": true,
+              "text": {
+                "format": {
+                  "name": "person",
+                  "schema": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "name": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "name"
+                    ],
+                    "type": "object"
+                  },
+                  "strict": true,
+                  "type": "json_schema"
+                }
+              }
+            },
+            "http_status": 200,
+            "finish": "completed",
+            "terminal": "response.completed",
+            "usage": {
+              "input_tokens": 100,
+              "input_tokens_details": {
+                "cached_tokens": 0
+              },
+              "output_tokens": 33,
+              "output_tokens_details": {
+                "reasoning_tokens": 25
+              },
+              "total_tokens": 133
+            },
+            "timing_ms": {
+              "ttfb_ms": 71,
+              "ttft_ms": 262,
+              "total_ms": 274
+            },
+            "raw": "{\"type\":\"response.created\",\"response\":{\"id\":\"611b37bf-a1b0-4de6-9f0a-bc0e25f0b5e3\",\"object\":\"response\",\"created_at\":1797567153,\"status\":\"in_progress\",\"background\":false,\"completed_at\":null,\"content_filters\":null,\"error\":null,\"frequency_penalty\":0.0,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":null,\"max_tool_calls\":null,\"model\":\"deepseek-flash\",\"moderation\":null,\"output\":[],\"parallel_tool_calls\":true,\"presence_penalty\":0.0,\"previous_response_id\":null,\"prompt_cache_key\":null,\"prompt_cache_retention\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"safety_identifier\":null,\"service_tier\":\"default\",\"store\":false,\"temperature\":1.0,\"text\":{\"format\":{\"type\":\"json_schema\",\"name\":\"person\",\"schema\":{\"additionalProperties\":false,\"properties\":{\"name\":{\"type\":\"string\"}},\"required\":[\"name\"],\"type\":\"object\"},\"description\":null,\"strict\":true},\"verbosity\":null},\"tool_choice\":\"auto\",\"tools\":[],\"top_logprobs\":0,\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":null,\"user\":null,\"metadata\":{}},\"sequence_number\":0}\n{\"type\":\"response.in_progress\",\"response\":{\"id\":\"611b37bf-a1b0-4de6-9f0a-bc0e25f0b5e3\",\"object\":\"response\",\"created_at\":1797567153,\"status\":\"in_progress\",\"background\":false,\"completed_at\":null,\"content_filters\":null,\"error\":null,\"frequency_penalty\":0.0,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":null,\"max_tool_calls\":null,\"model\":\"deepseek-flash\",\"moderation\":null,\"output\":[],\"parallel_tool_calls\":true,\"presence_penalty\":0.0,\"previous_response_id\":null,\"prompt_cache_key\":null,\"prompt_cache_retention\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"safety_identifier\":null,\"service_tier\":\"default\",\"store\":false,\"temperature\":1.0,\"text\":{\"format\":{\"type\":\"json_schema\",\"name\":\"person\",\"schema\":{\"additionalProperties\":false,\"properties\":{\"name\":{\"type\":\"string\"}},\"required\":[\"name\"],\"type\":\"object\"},\"description\":null,\"strict\":true},\"verbosity\":null},\"tool_choice\":\"auto\",\"tools\":[],\"top_logprobs\":0,\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":null,\"user\":null,\"metadata\":{}},\"sequence_number\":1}\n{\"type\":\"response.output_item.added\",\"item\":{\"type\":\"reasoning\",\"id\":\"7cb15f7c-75c9-4c6a-b085-e99ccaa20ec7\",\"status\":\"in_progress\",\"content\":[],\"summary\":[],\"encrypted_content\":\"611b37bf-a1b0-4de6-9f0a-bc0e25f0b5e3-0\"},\"output_index\":0,\"sequence_number\":2}\n{\"type\":\"response.content_part.added\",\"content_index\":0,\"item_id\":\"7cb15f7c-75c9-4c6a-b085-e99ccaa20ec7\",\"output_index\":0,\"part\":{\"type\":\"reasoning_text\",\"text\":\"\"},\"sequence_number\":3}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\"The\",\"item_id\":\"7cb15f7c-75c9-4c6a-b085-e99ccaa20ec7\",\"output_index\":0,\"sequence_number\":4}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" user\",\"item_id\":\"7cb15f7c-75c9-4c6a-b085-e99ccaa20ec7\",\"output_index\":0,\"sequence_number\":5}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" asks\",\"item_id\":\"7cb15f7c-75c9-4c6a-b085-e99ccaa20ec7\",\"output_index\":0,\"sequence_number\":6}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" \\\"\",\"item_id\":\"7cb15f7c-75c9-4c6a-b085-e99ccaa20ec7\",\"output_index\":0,\"sequence_number\":7}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\"Who\",\"item_id\":\"7cb15f7c-75c9-4c6a-b085-e99ccaa20ec7\",\"output_index\":0,\"sequence_number\":8}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" are\",\"item_id\":\"7cb15f7c-75c9-4c6a-b085-e99ccaa20ec7\",\"output_index\":0,\"sequence_number\":9}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" you\",\"item_id\":\"7cb15f7c-75c9-4c6a-b085-e99ccaa20ec7\",\"output_index\":0,\"sequence_number\":10}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\"?\\\"\",\"item_id\":\"7cb15f7c-75c9-4c6a-b085-e99ccaa20ec7\",\"output_index\":0,\"sequence_number\":11}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" and\",\"item_id\":\"7cb15f7c-75c9-4c6a-b085-e99ccaa20ec7\",\"output_index\":0,\"sequence_number\":12}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" wants\",\"item_id\":\"7cb15f7c-75c9-4c6a-b085-e99ccaa20ec7\",\"output_index\":0,\"sequence_number\":13}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" JSON\",\"item_id\":\"7cb15f7c-75c9-4c6a-b085-e99ccaa20ec7\",\"output_index\":0,\"sequence_number\":14}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" with\",\"item_id\":\"7cb15f7c-75c9-4c6a-b085-e99ccaa20ec7\",\"output_index\":0,\"sequence_number\":15}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" a\",\"item_id\":\"7cb15f7c-75c9-4c6a-b085-e99ccaa20ec7\",\"output_index\":0,\"sequence_number\":16}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" name\",\"item_id\":\"7cb15f7c-75c9-4c6a-b085-e99ccaa20ec7\",\"output_index\":0,\"sequence_number\":17}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" field\",\"item_id\":\"7cb15f7c-75c9-4c6a-b085-e99ccaa20ec7\",\"output_index\":0,\"sequence_number\":18}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\".\",\"item_id\":\"7cb15f7c-75c9-4c6a-b085-e99ccaa20ec7\",\"output_index\":0,\"sequence_number\":19}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" I\",\"item_id\":\"7cb15f7c-75c9-4c6a-b085-e99ccaa20ec7\",\"output_index\":0,\"sequence_number\":20}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\"'m\",\"item_id\":\"7cb15f7c-75c9-4c6a-b085-e99ccaa20ec7\",\"output_index\":0,\"sequence_number\":21}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" Claude\",\"item_id\":\"7cb15f7c-75c9-4c6a-b085-e99ccaa20ec7\",\"output_index\":0,\"sequence_number\":22}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\",\",\"item_id\":\"7cb15f7c-75c9-4c6a-b085-e99ccaa20ec7\",\"output_index\":0,\"sequence_number\":23}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" made\",\"item_id\":\"7cb15f7c-75c9-4c6a-b085-e99ccaa20ec7\",\"output_index\":0,\"sequence_number\":24}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" by\",\"item_id\":\"7cb15f7c-75c9-4c6a-b085-e99ccaa20ec7\",\"output_index\":0,\"sequence_number\":25}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" Anthrop\",\"item_id\":\"7cb15f7c-75c9-4c6a-b085-e99ccaa20ec7\",\"output_index\":0,\"sequence_number\":26}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\"ic\",\"item_id\":\"7cb15f7c-75c9-4c6a-b085-e99ccaa20ec7\",\"output_index\":0,\"sequence_number\":27}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\".\",\"item_id\":\"7cb15f7c-75c9-4c6a-b085-e99ccaa20ec7\",\"output_index\":0,\"sequence_number\":28}\n{\"type\":\"response.reasoning_text.done\",\"content_index\":0,\"item_id\":\"7cb15f7c-75c9-4c6a-b085-e99ccaa20ec7\",\"output_index\":0,\"sequence_number\":29,\"text\":\"The user asks \\\"Who are you?\\\" and wants JSON with a name field. I'm Claude, made by Anthropic.\"}\n{\"type\":\"response.content_part.done\",\"content_index\":0,\"item_id\":\"7cb15f7c-75c9-4c6a-b085-e99ccaa20ec7\",\"output_index\":0,\"part\":{\"type\":\"reasoning_text\",\"text\":\"The user asks \\\"Who are you?\\\" and wants JSON with a name field. I'm Claude, made by Anthropic.\"},\"sequence_number\":30}\n{\"type\":\"response.output_item.done\",\"item\":{\"type\":\"reasoning\",\"id\":\"7cb15f7c-75c9-4c6a-b085-e99ccaa20ec7\",\"status\":\"completed\",\"content\":[{\"type\":\"reasoning_text\",\"text\":\"The user asks \\\"Who are you?\\\" and wants JSON with a name field. I'm Claude, made by Anthropic.\"}],\"summary\":[],\"encrypted_content\":\"611b37bf-a1b0-4de6-9f0a-bc0e25f0b5e3-0\"},\"output_index\":0,\"sequence_number\":31}\n{\"type\":\"response.output_item.added\",\"item\":{\"type\":\"message\",\"id\":\"bc4aca61-4456-4e94-8e39-041033980f9b\",\"status\":\"in_progress\",\"content\":[],\"phase\":\"final_answer\",\"role\":\"assistant\"},\"output_index\":1,\"sequence_number\":32}\n{\"type\":\"response.content_part.added\",\"content_index\":0,\"item_id\":\"bc4aca61-4456-4e94-8e39-041033980f9b\",\"output_index\":1,\"part\":{\"type\":\"output_text\",\"annotations\":[],\"logprobs\":[],\"text\":\"\"},\"sequence_number\":33}\n{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"{\\\"\",\"item_id\":\"bc4aca61-4456-4e94-8e39-041033980f9b\",\"logprobs\":[],\"output_index\":1,\"sequence_number\":34}\n{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"name\",\"item_id\":\"bc4aca61-4456-4e94-8e39-041033980f9b\",\"logprobs\":[],\"output_index\":1,\"sequence_number\":35}\n{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"\\\":\",\"item_id\":\"bc4aca61-4456-4e94-8e39-041033980f9b\",\"logprobs\":[],\"output_index\":1,\"sequence_number\":36}\n{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\" \\\"\",\"item_id\":\"bc4aca61-4456-4e94-8e39-041033980f9b\",\"logprobs\":[],\"output_index\":1,\"sequence_number\":37}\n{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"Cl\",\"item_id\":\"bc4aca61-4456-4e94-8e39-041033980f9b\",\"logprobs\":[],\"output_index\":1,\"sequence_number\":38}\n{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"aude\",\"item_id\":\"bc4aca61-4456-4e94-8e39-041033980f9b\",\"logprobs\":[],\"output_index\":1,\"sequence_number\":39}\n{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"\\\"}\",\"item_id\":\"bc4aca61-4456-4e94-8e39-041033980f9b\",\"logprobs\":[],\"output_index\":1,\"sequence_number\":40}\n{\"type\":\"response.output_text.done\",\"content_index\":0,\"item_id\":\"bc4aca61-4456-4e94-8e39-041033980f9b\",\"logprobs\":[],\"output_index\":1,\"sequence_number\":41,\"text\":\"{\\\"name\\\": \\\"Claude\\\"}\"}\n{\"type\":\"response.content_part.done\",\"content_index\":0,\"item_id\":\"bc4aca61-4456-4e94-8e39-041033980f9b\",\"output_index\":1,\"part\":{\"type\":\"output_text\",\"annotations\":[],\"logprobs\":[],\"text\":\"{\\\"name\\\": \\\"Claude\\\"}\"},\"sequence_number\":42}\n{\"type\":\"response.output_item.done\",\"item\":{\"type\":\"message\",\"id\":\"bc4aca61-4456-4e94-8e39-041033980f9b\",\"status\":\"completed\",\"content\":[{\"type\":\"output_text\",\"annotations\":[],\"logprobs\":[],\"text\":\"{\\\"name\\\": \\\"Claude\\\"}\"}],\"phase\":\"final_answer\",\"role\":\"assistant\"},\"output_index\":1,\"sequence_number\":43}\n{\"type\":\"response.completed\",\"response\":{\"id\":\"611b37bf-a1b0-4de6-9f0a-bc0e25f0b5e3\",\"object\":\"response\",\"created_at\":1797567153,\"status\":\"completed\",\"background\":false,\"completed_at\":1797567154,\"content_filters\":null,\"error\":null,\"frequency_penalty\":0.0,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":null,\"max_tool_calls\":null,\"model\":\"deepseek-flash\",\"moderation\":null,\"output\":[{\"type\":\"reasoning\",\"id\":\"7cb15f7c-75c9-4c6a-b085-e99ccaa20ec7\",\"status\":\"completed\",\"content\":[{\"type\":\"reasoning_text\",\"text\":\"The user asks \\\"Who are you?\\\" and wants JSON with a name field. I'm Claude, made by Anthropic.\"}],\"summary\":[],\"encrypted_content\":\"611b37bf-a1b0-4de6-9f0a-bc0e25f0b5e3-0\"},{\"type\":\"message\",\"id\":\"bc4aca61-4456-4e94-8e39-041033980f9b\",\"status\":\"completed\",\"content\":[{\"type\":\"output_text\",\"annotations\":[],\"logprobs\":[],\"text\":\"{\\\"name\\\": \\\"Claude\\\"}\"}],\"phase\":\"final_answer\",\"role\":\"assistant\"}],\"parallel_tool_calls\":true,\"presence_penalty\":0.0,\"previous_response_id\":null,\"prompt_cache_key\":null,\"prompt_cache_retention\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"safety_identifier\":null,\"service_tier\":\"default\",\"store\":false,\"temperature\":1.0,\"text\":{\"format\":{\"type\":\"json_schema\",\"name\":\"person\",\"schema\":{\"additionalProperties\":false,\"properties\":{\"name\":{\"type\":\"string\"}},\"required\":[\"name\"],\"type\":\"object\"},\"description\":null,\"strict\":true},\"verbosity\":null},\"tool_choice\":\"auto\",\"tools\":[],\"top_logprobs\":0,\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":{\"input_tokens\":100,\"input_tokens_details\":{\"cached_tokens\":0},\"output_tokens\":33,\"output_tokens_details\":{\"reasoning_tokens\":25},\"total_tokens\":133},\"user\":null,\"metadata\":{}},\"sequence_number\":44}\n"
+          }
+        ]
+      },
+      {
+        "id": "responses:text.verbosity",
+        "name": "text.verbosity",
+        "intent": "positive",
+        "verdict": "PASS",
+        "support": true,
+        "evidence": [
+          {
+            "request": {
+              "model": "deepseek-flash",
+              "input": "Reply with exactly the word: pong",
+              "stream": true,
+              "text": {
+                "verbosity": "low"
+              }
+            },
+            "http_status": 200,
+            "finish": "completed",
+            "terminal": "response.completed",
+            "usage": {
+              "input_tokens": 38,
+              "input_tokens_details": {
+                "cached_tokens": 0
+              },
+              "output_tokens": 13,
+              "output_tokens_details": {
+                "reasoning_tokens": 10
+              },
+              "total_tokens": 51
+            },
+            "timing_ms": {
+              "ttfb_ms": 136,
+              "ttft_ms": 333,
+              "total_ms": 333
+            },
+            "raw": "{\"type\":\"response.created\",\"response\":{\"id\":\"51a9f3fe-0226-4890-81aa-c1eaa2323bfa\",\"object\":\"response\",\"created_at\":1797567154,\"status\":\"in_progress\",\"background\":false,\"completed_at\":null,\"content_filters\":null,\"error\":null,\"frequency_penalty\":0.0,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":null,\"max_tool_calls\":null,\"model\":\"deepseek-flash\",\"moderation\":null,\"output\":[],\"parallel_tool_calls\":true,\"presence_penalty\":0.0,\"previous_response_id\":null,\"prompt_cache_key\":null,\"prompt_cache_retention\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"safety_identifier\":null,\"service_tier\":\"default\",\"store\":false,\"temperature\":1.0,\"text\":{\"format\":{\"type\":\"text\"},\"verbosity\":\"low\"},\"tool_choice\":\"auto\",\"tools\":[],\"top_logprobs\":0,\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":null,\"user\":null,\"metadata\":{}},\"sequence_number\":0}\n{\"type\":\"response.in_progress\",\"response\":{\"id\":\"51a9f3fe-0226-4890-81aa-c1eaa2323bfa\",\"object\":\"response\",\"created_at\":1797567154,\"status\":\"in_progress\",\"background\":false,\"completed_at\":null,\"content_filters\":null,\"error\":null,\"frequency_penalty\":0.0,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":null,\"max_tool_calls\":null,\"model\":\"deepseek-flash\",\"moderation\":null,\"output\":[],\"parallel_tool_calls\":true,\"presence_penalty\":0.0,\"previous_response_id\":null,\"prompt_cache_key\":null,\"prompt_cache_retention\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"safety_identifier\":null,\"service_tier\":\"default\",\"store\":false,\"temperature\":1.0,\"text\":{\"format\":{\"type\":\"text\"},\"verbosity\":\"low\"},\"tool_choice\":\"auto\",\"tools\":[],\"top_logprobs\":0,\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":null,\"user\":null,\"metadata\":{}},\"sequence_number\":1}\n{\"type\":\"response.output_item.added\",\"item\":{\"type\":\"reasoning\",\"id\":\"522f65ba-77fc-4024-a767-18167f44fbfa\",\"status\":\"in_progress\",\"content\":[],\"summary\":[],\"encrypted_content\":\"51a9f3fe-0226-4890-81aa-c1eaa2323bfa-0\"},\"output_index\":0,\"sequence_number\":2}\n{\"type\":\"response.content_part.added\",\"content_index\":0,\"item_id\":\"522f65ba-77fc-4024-a767-18167f44fbfa\",\"output_index\":0,\"part\":{\"type\":\"reasoning_text\",\"text\":\"\"},\"sequence_number\":3}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\"The\",\"item_id\":\"522f65ba-77fc-4024-a767-18167f44fbfa\",\"output_index\":0,\"sequence_number\":4}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" user\",\"item_id\":\"522f65ba-77fc-4024-a767-18167f44fbfa\",\"output_index\":0,\"sequence_number\":5}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" wants\",\"item_id\":\"522f65ba-77fc-4024-a767-18167f44fbfa\",\"output_index\":0,\"sequence_number\":6}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" exactly\",\"item_id\":\"522f65ba-77fc-4024-a767-18167f44fbfa\",\"output_index\":0,\"sequence_number\":7}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" the\",\"item_id\":\"522f65ba-77fc-4024-a767-18167f44fbfa\",\"output_index\":0,\"sequence_number\":8}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" word\",\"item_id\":\"522f65ba-77fc-4024-a767-18167f44fbfa\",\"output_index\":0,\"sequence_number\":9}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" \\\"\",\"item_id\":\"522f65ba-77fc-4024-a767-18167f44fbfa\",\"output_index\":0,\"sequence_number\":10}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\"p\",\"item_id\":\"522f65ba-77fc-4024-a767-18167f44fbfa\",\"output_index\":0,\"sequence_number\":11}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\"ong\",\"item_id\":\"522f65ba-77fc-4024-a767-18167f44fbfa\",\"output_index\":0,\"sequence_number\":12}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\"\\\".\",\"item_id\":\"522f65ba-77fc-4024-a767-18167f44fbfa\",\"output_index\":0,\"sequence_number\":13}\n{\"type\":\"response.reasoning_text.done\",\"content_index\":0,\"item_id\":\"522f65ba-77fc-4024-a767-18167f44fbfa\",\"output_index\":0,\"sequence_number\":14,\"text\":\"The user wants exactly the word \\\"pong\\\".\"}\n{\"type\":\"response.content_part.done\",\"content_index\":0,\"item_id\":\"522f65ba-77fc-4024-a767-18167f44fbfa\",\"output_index\":0,\"part\":{\"type\":\"reasoning_text\",\"text\":\"The user wants exactly the word \\\"pong\\\".\"},\"sequence_number\":15}\n{\"type\":\"response.output_item.done\",\"item\":{\"type\":\"reasoning\",\"id\":\"522f65ba-77fc-4024-a767-18167f44fbfa\",\"status\":\"completed\",\"content\":[{\"type\":\"reasoning_text\",\"text\":\"The user wants exactly the word \\\"pong\\\".\"}],\"summary\":[],\"encrypted_content\":\"51a9f3fe-0226-4890-81aa-c1eaa2323bfa-0\"},\"output_index\":0,\"sequence_number\":16}\n{\"type\":\"response.output_item.added\",\"item\":{\"type\":\"message\",\"id\":\"66846238-294e-4477-8a23-392478605797\",\"status\":\"in_progress\",\"content\":[],\"phase\":\"final_answer\",\"role\":\"assistant\"},\"output_index\":1,\"sequence_number\":17}\n{\"type\":\"response.content_part.added\",\"content_index\":0,\"item_id\":\"66846238-294e-4477-8a23-392478605797\",\"output_index\":1,\"part\":{\"type\":\"output_text\",\"annotations\":[],\"logprobs\":[],\"text\":\"\"},\"sequence_number\":18}\n{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"p\",\"item_id\":\"66846238-294e-4477-8a23-392478605797\",\"logprobs\":[],\"output_index\":1,\"sequence_number\":19}\n{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"ong\",\"item_id\":\"66846238-294e-4477-8a23-392478605797\",\"logprobs\":[],\"output_index\":1,\"sequence_number\":20}\n{\"type\":\"response.output_text.done\",\"content_index\":0,\"item_id\":\"66846238-294e-4477-8a23-392478605797\",\"logprobs\":[],\"output_index\":1,\"sequence_number\":21,\"text\":\"pong\"}\n{\"type\":\"response.content_part.done\",\"content_index\":0,\"item_id\":\"66846238-294e-4477-8a23-392478605797\",\"output_index\":1,\"part\":{\"type\":\"output_text\",\"annotations\":[],\"logprobs\":[],\"text\":\"pong\"},\"sequence_number\":22}\n{\"type\":\"response.output_item.done\",\"item\":{\"type\":\"message\",\"id\":\"66846238-294e-4477-8a23-392478605797\",\"status\":\"completed\",\"content\":[{\"type\":\"output_text\",\"annotations\":[],\"logprobs\":[],\"text\":\"pong\"}],\"phase\":\"final_answer\",\"role\":\"assistant\"},\"output_index\":1,\"sequence_number\":23}\n{\"type\":\"response.completed\",\"response\":{\"id\":\"51a9f3fe-0226-4890-81aa-c1eaa2323bfa\",\"object\":\"response\",\"created_at\":1797567154,\"status\":\"completed\",\"background\":false,\"completed_at\":1797567154,\"content_filters\":null,\"error\":null,\"frequency_penalty\":0.0,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":null,\"max_tool_calls\":null,\"model\":\"deepseek-flash\",\"moderation\":null,\"output\":[{\"type\":\"reasoning\",\"id\":\"522f65ba-77fc-4024-a767-18167f44fbfa\",\"status\":\"completed\",\"content\":[{\"type\":\"reasoning_text\",\"text\":\"The user wants exactly the word \\\"pong\\\".\"}],\"summary\":[],\"encrypted_content\":\"51a9f3fe-0226-4890-81aa-c1eaa2323bfa-0\"},{\"type\":\"message\",\"id\":\"66846238-294e-4477-8a23-392478605797\",\"status\":\"completed\",\"content\":[{\"type\":\"output_text\",\"annotations\":[],\"logprobs\":[],\"text\":\"pong\"}],\"phase\":\"final_answer\",\"role\":\"assistant\"}],\"parallel_tool_calls\":true,\"presence_penalty\":0.0,\"previous_response_id\":null,\"prompt_cache_key\":null,\"prompt_cache_retention\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"safety_identifier\":null,\"service_tier\":\"default\",\"store\":false,\"temperature\":1.0,\"text\":{\"format\":{\"type\":\"text\"},\"verbosity\":\"low\"},\"tool_choice\":\"auto\",\"tools\":[],\"top_logprobs\":0,\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":{\"input_tokens\":38,\"input_tokens_details\":{\"cached_tokens\":0},\"output_tokens\":13,\"output_tokens_details\":{\"reasoning_tokens\":10},\"total_tokens\":51},\"user\":null,\"metadata\":{}},\"sequence_number\":24}\n"
+          }
+        ]
+      },
+      {
+        "id": "responses:prompt_cache_key",
+        "name": "prompt_cache_key",
+        "intent": "positive",
+        "verdict": "PASS",
+        "support": true,
+        "evidence": [
+          {
+            "request": {
+              "model": "deepseek-flash",
+              "input": "Reply with exactly the word: pong",
+              "stream": true,
+              "prompt_cache_key": "test-cache-key"
+            },
+            "http_status": 200,
+            "finish": "completed",
+            "terminal": "response.completed",
+            "usage": {
+              "input_tokens": 38,
+              "input_tokens_details": {
+                "cached_tokens": 0
+              },
+              "output_tokens": 11,
+              "output_tokens_details": {
+                "reasoning_tokens": 8
+              },
+              "total_tokens": 49
+            },
+            "timing_ms": {
+              "ttfb_ms": 74,
+              "ttft_ms": 210,
+              "total_ms": 210
+            },
+            "raw": "{\"type\":\"response.created\",\"response\":{\"id\":\"85a6785c-bb1e-4685-87c7-de5401a92fc6\",\"object\":\"response\",\"created_at\":1797567154,\"status\":\"in_progress\",\"background\":false,\"completed_at\":null,\"content_filters\":null,\"error\":null,\"frequency_penalty\":0.0,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":null,\"max_tool_calls\":null,\"model\":\"deepseek-flash\",\"moderation\":null,\"output\":[],\"parallel_tool_calls\":true,\"presence_penalty\":0.0,\"previous_response_id\":null,\"prompt_cache_key\":null,\"prompt_cache_retention\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"safety_identifier\":null,\"service_tier\":\"default\",\"store\":false,\"temperature\":1.0,\"text\":{\"format\":{\"type\":\"text\"},\"verbosity\":null},\"tool_choice\":\"auto\",\"tools\":[],\"top_logprobs\":0,\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":null,\"user\":null,\"metadata\":{}},\"sequence_number\":0}\n{\"type\":\"response.in_progress\",\"response\":{\"id\":\"85a6785c-bb1e-4685-87c7-de5401a92fc6\",\"object\":\"response\",\"created_at\":1797567154,\"status\":\"in_progress\",\"background\":false,\"completed_at\":null,\"content_filters\":null,\"error\":null,\"frequency_penalty\":0.0,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":null,\"max_tool_calls\":null,\"model\":\"deepseek-flash\",\"moderation\":null,\"output\":[],\"parallel_tool_calls\":true,\"presence_penalty\":0.0,\"previous_response_id\":null,\"prompt_cache_key\":null,\"prompt_cache_retention\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"safety_identifier\":null,\"service_tier\":\"default\",\"store\":false,\"temperature\":1.0,\"text\":{\"format\":{\"type\":\"text\"},\"verbosity\":null},\"tool_choice\":\"auto\",\"tools\":[],\"top_logprobs\":0,\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":null,\"user\":null,\"metadata\":{}},\"sequence_number\":1}\n{\"type\":\"response.output_item.added\",\"item\":{\"type\":\"reasoning\",\"id\":\"68659ceb-970b-4abc-95b3-55c715ae27ba\",\"status\":\"in_progress\",\"content\":[],\"summary\":[],\"encrypted_content\":\"85a6785c-bb1e-4685-87c7-de5401a92fc6-0\"},\"output_index\":0,\"sequence_number\":2}\n{\"type\":\"response.content_part.added\",\"content_index\":0,\"item_id\":\"68659ceb-970b-4abc-95b3-55c715ae27ba\",\"output_index\":0,\"part\":{\"type\":\"reasoning_text\",\"text\":\"\"},\"sequence_number\":3}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\"We\",\"item_id\":\"68659ceb-970b-4abc-95b3-55c715ae27ba\",\"output_index\":0,\"sequence_number\":4}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" need\",\"item_id\":\"68659ceb-970b-4abc-95b3-55c715ae27ba\",\"output_index\":0,\"sequence_number\":5}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" answer\",\"item_id\":\"68659ceb-970b-4abc-95b3-55c715ae27ba\",\"output_index\":0,\"sequence_number\":6}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" exactly\",\"item_id\":\"68659ceb-970b-4abc-95b3-55c715ae27ba\",\"output_index\":0,\"sequence_number\":7}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" word\",\"item_id\":\"68659ceb-970b-4abc-95b3-55c715ae27ba\",\"output_index\":0,\"sequence_number\":8}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" p\",\"item_id\":\"68659ceb-970b-4abc-95b3-55c715ae27ba\",\"output_index\":0,\"sequence_number\":9}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\"ong\",\"item_id\":\"68659ceb-970b-4abc-95b3-55c715ae27ba\",\"output_index\":0,\"sequence_number\":10}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\".\",\"item_id\":\"68659ceb-970b-4abc-95b3-55c715ae27ba\",\"output_index\":0,\"sequence_number\":11}\n{\"type\":\"response.reasoning_text.done\",\"content_index\":0,\"item_id\":\"68659ceb-970b-4abc-95b3-55c715ae27ba\",\"output_index\":0,\"sequence_number\":12,\"text\":\"We need answer exactly word pong.\"}\n{\"type\":\"response.content_part.done\",\"content_index\":0,\"item_id\":\"68659ceb-970b-4abc-95b3-55c715ae27ba\",\"output_index\":0,\"part\":{\"type\":\"reasoning_text\",\"text\":\"We need answer exactly word pong.\"},\"sequence_number\":13}\n{\"type\":\"response.output_item.done\",\"item\":{\"type\":\"reasoning\",\"id\":\"68659ceb-970b-4abc-95b3-55c715ae27ba\",\"status\":\"completed\",\"content\":[{\"type\":\"reasoning_text\",\"text\":\"We need answer exactly word pong.\"}],\"summary\":[],\"encrypted_content\":\"85a6785c-bb1e-4685-87c7-de5401a92fc6-0\"},\"output_index\":0,\"sequence_number\":14}\n{\"type\":\"response.output_item.added\",\"item\":{\"type\":\"message\",\"id\":\"32ebf9a0-f1fc-4466-ad2f-957dbcd7a047\",\"status\":\"in_progress\",\"content\":[],\"phase\":\"final_answer\",\"role\":\"assistant\"},\"output_index\":1,\"sequence_number\":15}\n{\"type\":\"response.content_part.added\",\"content_index\":0,\"item_id\":\"32ebf9a0-f1fc-4466-ad2f-957dbcd7a047\",\"output_index\":1,\"part\":{\"type\":\"output_text\",\"annotations\":[],\"logprobs\":[],\"text\":\"\"},\"sequence_number\":16}\n{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"p\",\"item_id\":\"32ebf9a0-f1fc-4466-ad2f-957dbcd7a047\",\"logprobs\":[],\"output_index\":1,\"sequence_number\":17}\n{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"ong\",\"item_id\":\"32ebf9a0-f1fc-4466-ad2f-957dbcd7a047\",\"logprobs\":[],\"output_index\":1,\"sequence_number\":18}\n{\"type\":\"response.output_text.done\",\"content_index\":0,\"item_id\":\"32ebf9a0-f1fc-4466-ad2f-957dbcd7a047\",\"logprobs\":[],\"output_index\":1,\"sequence_number\":19,\"text\":\"pong\"}\n{\"type\":\"response.content_part.done\",\"content_index\":0,\"item_id\":\"32ebf9a0-f1fc-4466-ad2f-957dbcd7a047\",\"output_index\":1,\"part\":{\"type\":\"output_text\",\"annotations\":[],\"logprobs\":[],\"text\":\"pong\"},\"sequence_number\":20}\n{\"type\":\"response.output_item.done\",\"item\":{\"type\":\"message\",\"id\":\"32ebf9a0-f1fc-4466-ad2f-957dbcd7a047\",\"status\":\"completed\",\"content\":[{\"type\":\"output_text\",\"annotations\":[],\"logprobs\":[],\"text\":\"pong\"}],\"phase\":\"final_answer\",\"role\":\"assistant\"},\"output_index\":1,\"sequence_number\":21}\n{\"type\":\"response.completed\",\"response\":{\"id\":\"85a6785c-bb1e-4685-87c7-de5401a92fc6\",\"object\":\"response\",\"created_at\":1797567154,\"status\":\"completed\",\"background\":false,\"completed_at\":1797567154,\"content_filters\":null,\"error\":null,\"frequency_penalty\":0.0,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":null,\"max_tool_calls\":null,\"model\":\"deepseek-flash\",\"moderation\":null,\"output\":[{\"type\":\"reasoning\",\"id\":\"68659ceb-970b-4abc-95b3-55c715ae27ba\",\"status\":\"completed\",\"content\":[{\"type\":\"reasoning_text\",\"text\":\"We need answer exactly word pong.\"}],\"summary\":[],\"encrypted_content\":\"85a6785c-bb1e-4685-87c7-de5401a92fc6-0\"},{\"type\":\"message\",\"id\":\"32ebf9a0-f1fc-4466-ad2f-957dbcd7a047\",\"status\":\"completed\",\"content\":[{\"type\":\"output_text\",\"annotations\":[],\"logprobs\":[],\"text\":\"pong\"}],\"phase\":\"final_answer\",\"role\":\"assistant\"}],\"parallel_tool_calls\":true,\"presence_penalty\":0.0,\"previous_response_id\":null,\"prompt_cache_key\":null,\"prompt_cache_retention\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"safety_identifier\":null,\"service_tier\":\"default\",\"store\":false,\"temperature\":1.0,\"text\":{\"format\":{\"type\":\"text\"},\"verbosity\":null},\"tool_choice\":\"auto\",\"tools\":[],\"top_logprobs\":0,\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":{\"input_tokens\":38,\"input_tokens_details\":{\"cached_tokens\":0},\"output_tokens\":11,\"output_tokens_details\":{\"reasoning_tokens\":8},\"total_tokens\":49},\"user\":null,\"metadata\":{}},\"sequence_number\":22}\n"
+          }
+        ]
+      },
+      {
+        "id": "responses:tool-call",
+        "name": "tool-call",
+        "intent": "positive",
+        "verdict": "PASS",
+        "support": true,
+        "evidence": [
+          {
+            "request": {
+              "model": "deepseek-flash",
+              "input": "Call get_weather exactly once with location \"Shanghai\". After the tool result arrives, reply with exactly the receipt text.",
+              "stream": true,
+              "tools": [
+                {
+                  "type": "function",
+                  "name": "get_weather",
+                  "description": "Get the weather for a location",
+                  "parameters": {
+                    "properties": {
+                      "location": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "location"
+                    ],
+                    "type": "object"
+                  }
+                }
+              ]
+            },
+            "http_status": 200,
+            "finish": "completed",
+            "terminal": "response.completed",
+            "usage": {
+              "input_tokens": 314,
+              "input_tokens_details": {
+                "cached_tokens": 128
+              },
+              "output_tokens": 69,
+              "output_tokens_details": {
+                "reasoning_tokens": 29
+              },
+              "total_tokens": 383
+            },
+            "timing_ms": {
+              "ttfb_ms": 69,
+              "total_ms": 712
+            },
+            "raw": "{\"type\":\"response.created\",\"response\":{\"id\":\"85255dca-a612-4fba-b43f-fac3d25d067d\",\"object\":\"response\",\"created_at\":1797567154,\"status\":\"in_progress\",\"background\":false,\"completed_at\":null,\"content_filters\":null,\"error\":null,\"frequency_penalty\":0.0,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":null,\"max_tool_calls\":null,\"model\":\"deepseek-flash\",\"moderation\":null,\"output\":[],\"parallel_tool_calls\":true,\"presence_penalty\":0.0,\"previous_response_id\":null,\"prompt_cache_key\":null,\"prompt_cache_retention\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"safety_identifier\":null,\"service_tier\":\"default\",\"store\":false,\"temperature\":1.0,\"text\":{\"format\":{\"type\":\"text\"},\"verbosity\":null},\"tool_choice\":\"auto\",\"tools\":[{\"type\":\"function\",\"name\":\"get_weather\",\"description\":\"Get the weather for a location\",\"parameters\":{\"properties\":{\"location\":{\"type\":\"string\"}},\"required\":[\"location\"],\"type\":\"object\"},\"strict\":null}],\"top_logprobs\":0,\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":null,\"user\":null,\"metadata\":{}},\"sequence_number\":0}\n{\"type\":\"response.in_progress\",\"response\":{\"id\":\"85255dca-a612-4fba-b43f-fac3d25d067d\",\"object\":\"response\",\"created_at\":1797567154,\"status\":\"in_progress\",\"background\":false,\"completed_at\":null,\"content_filters\":null,\"error\":null,\"frequency_penalty\":0.0,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":null,\"max_tool_calls\":null,\"model\":\"deepseek-flash\",\"moderation\":null,\"output\":[],\"parallel_tool_calls\":true,\"presence_penalty\":0.0,\"previous_response_id\":null,\"prompt_cache_key\":null,\"prompt_cache_retention\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"safety_identifier\":null,\"service_tier\":\"default\",\"store\":false,\"temperature\":1.0,\"text\":{\"format\":{\"type\":\"text\"},\"verbosity\":null},\"tool_choice\":\"auto\",\"tools\":[{\"type\":\"function\",\"name\":\"get_weather\",\"description\":\"Get the weather for a location\",\"parameters\":{\"properties\":{\"location\":{\"type\":\"string\"}},\"required\":[\"location\"],\"type\":\"object\"},\"strict\":null}],\"top_logprobs\":0,\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":null,\"user\":null,\"metadata\":{}},\"sequence_number\":1}\n{\"type\":\"response.output_item.added\",\"item\":{\"type\":\"reasoning\",\"id\":\"aaecfd06-8508-4655-a0aa-8ab0bad25b08\",\"status\":\"in_progress\",\"content\":[],\"summary\":[],\"encrypted_content\":\"85255dca-a612-4fba-b43f-fac3d25d067d-0\"},\"output_index\":0,\"sequence_number\":2}\n{\"type\":\"response.content_part.added\",\"content_index\":0,\"item_id\":\"aaecfd06-8508-4655-a0aa-8ab0bad25b08\",\"output_index\":0,\"part\":{\"type\":\"reasoning_text\",\"text\":\"\"},\"sequence_number\":3}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\"The\",\"item_id\":\"aaecfd06-8508-4655-a0aa-8ab0bad25b08\",\"output_index\":0,\"sequence_number\":4}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" user\",\"item_id\":\"aaecfd06-8508-4655-a0aa-8ab0bad25b08\",\"output_index\":0,\"sequence_number\":5}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" wants\",\"item_id\":\"aaecfd06-8508-4655-a0aa-8ab0bad25b08\",\"output_index\":0,\"sequence_number\":6}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" me\",\"item_id\":\"aaecfd06-8508-4655-a0aa-8ab0bad25b08\",\"output_index\":0,\"sequence_number\":7}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" to\",\"item_id\":\"aaecfd06-8508-4655-a0aa-8ab0bad25b08\",\"output_index\":0,\"sequence_number\":8}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" call\",\"item_id\":\"aaecfd06-8508-4655-a0aa-8ab0bad25b08\",\"output_index\":0,\"sequence_number\":9}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" get\",\"item_id\":\"aaecfd06-8508-4655-a0aa-8ab0bad25b08\",\"output_index\":0,\"sequence_number\":10}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\"_\",\"item_id\":\"aaecfd06-8508-4655-a0aa-8ab0bad25b08\",\"output_index\":0,\"sequence_number\":11}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\"weather\",\"item_id\":\"aaecfd06-8508-4655-a0aa-8ab0bad25b08\",\"output_index\":0,\"sequence_number\":12}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" with\",\"item_id\":\"aaecfd06-8508-4655-a0aa-8ab0bad25b08\",\"output_index\":0,\"sequence_number\":13}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" location\",\"item_id\":\"aaecfd06-8508-4655-a0aa-8ab0bad25b08\",\"output_index\":0,\"sequence_number\":14}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" \\\"\",\"item_id\":\"aaecfd06-8508-4655-a0aa-8ab0bad25b08\",\"output_index\":0,\"sequence_number\":15}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\"Shang\",\"item_id\":\"aaecfd06-8508-4655-a0aa-8ab0bad25b08\",\"output_index\":0,\"sequence_number\":16}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\"hai\",\"item_id\":\"aaecfd06-8508-4655-a0aa-8ab0bad25b08\",\"output_index\":0,\"sequence_number\":17}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\"\\\",\",\"item_id\":\"aaecfd06-8508-4655-a0aa-8ab0bad25b08\",\"output_index\":0,\"sequence_number\":18}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" then\",\"item_id\":\"aaecfd06-8508-4655-a0aa-8ab0bad25b08\",\"output_index\":0,\"sequence_number\":19}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" reply\",\"item_id\":\"aaecfd06-8508-4655-a0aa-8ab0bad25b08\",\"output_index\":0,\"sequence_number\":20}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" with\",\"item_id\":\"aaecfd06-8508-4655-a0aa-8ab0bad25b08\",\"output_index\":0,\"sequence_number\":21}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" exactly\",\"item_id\":\"aaecfd06-8508-4655-a0aa-8ab0bad25b08\",\"output_index\":0,\"sequence_number\":22}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" the\",\"item_id\":\"aaecfd06-8508-4655-a0aa-8ab0bad25b08\",\"output_index\":0,\"sequence_number\":23}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" receipt\",\"item_id\":\"aaecfd06-8508-4655-a0aa-8ab0bad25b08\",\"output_index\":0,\"sequence_number\":24}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" text\",\"item_id\":\"aaecfd06-8508-4655-a0aa-8ab0bad25b08\",\"output_index\":0,\"sequence_number\":25}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\".\",\"item_id\":\"aaecfd06-8508-4655-a0aa-8ab0bad25b08\",\"output_index\":0,\"sequence_number\":26}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" Let\",\"item_id\":\"aaecfd06-8508-4655-a0aa-8ab0bad25b08\",\"output_index\":0,\"sequence_number\":27}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" me\",\"item_id\":\"aaecfd06-8508-4655-a0aa-8ab0bad25b08\",\"output_index\":0,\"sequence_number\":28}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" make\",\"item_id\":\"aaecfd06-8508-4655-a0aa-8ab0bad25b08\",\"output_index\":0,\"sequence_number\":29}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" the\",\"item_id\":\"aaecfd06-8508-4655-a0aa-8ab0bad25b08\",\"output_index\":0,\"sequence_number\":30}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" call\",\"item_id\":\"aaecfd06-8508-4655-a0aa-8ab0bad25b08\",\"output_index\":0,\"sequence_number\":31}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\".\",\"item_id\":\"aaecfd06-8508-4655-a0aa-8ab0bad25b08\",\"output_index\":0,\"sequence_number\":32}\n{\"type\":\"response.reasoning_text.done\",\"content_index\":0,\"item_id\":\"aaecfd06-8508-4655-a0aa-8ab0bad25b08\",\"output_index\":0,\"sequence_number\":33,\"text\":\"The user wants me to call get_weather with location \\\"Shanghai\\\", then reply with exactly the receipt text. Let me make the call.\"}\n{\"type\":\"response.content_part.done\",\"content_index\":0,\"item_id\":\"aaecfd06-8508-4655-a0aa-8ab0bad25b08\",\"output_index\":0,\"part\":{\"type\":\"reasoning_text\",\"text\":\"The user wants me to call get_weather with location \\\"Shanghai\\\", then reply with exactly the receipt text. Let me make the call.\"},\"sequence_number\":34}\n{\"type\":\"response.output_item.done\",\"item\":{\"type\":\"reasoning\",\"id\":\"aaecfd06-8508-4655-a0aa-8ab0bad25b08\",\"status\":\"completed\",\"content\":[{\"type\":\"reasoning_text\",\"text\":\"The user wants me to call get_weather with location \\\"Shanghai\\\", then reply with exactly the receipt text. Let me make the call.\"}],\"summary\":[],\"encrypted_content\":\"85255dca-a612-4fba-b43f-fac3d25d067d-0\"},\"output_index\":0,\"sequence_number\":35}\n{\"type\":\"response.output_item.added\",\"item\":{\"type\":\"function_call\",\"id\":\"55b49d70-3b7a-4037-abe5-0831659ce07b\",\"status\":\"in_progress\",\"arguments\":\"\",\"call_id\":\"call_00_MbWaLynMcKgxPFOnbLiu3596\",\"name\":\"get_weather\"},\"output_index\":1,\"sequence_number\":36}\n{\"type\":\"response.function_call_arguments.delta\",\"delta\":\"{\\\"\",\"item_id\":\"55b49d70-3b7a-4037-abe5-0831659ce07b\",\"output_index\":1,\"sequence_number\":37}\n{\"type\":\"response.function_call_arguments.delta\",\"delta\":\"location\",\"item_id\":\"55b49d70-3b7a-4037-abe5-0831659ce07b\",\"output_index\":1,\"sequence_number\":38}\n{\"type\":\"response.function_call_arguments.delta\",\"delta\":\"\\\"\",\"item_id\":\"55b49d70-3b7a-4037-abe5-0831659ce07b\",\"output_index\":1,\"sequence_number\":39}\n{\"type\":\"response.function_call_arguments.delta\",\"delta\":\": \\\"\",\"item_id\":\"55b49d70-3b7a-4037-abe5-0831659ce07b\",\"output_index\":1,\"sequence_number\":40}\n{\"type\":\"response.function_call_arguments.delta\",\"delta\":\"Shang\",\"item_id\":\"55b49d70-3b7a-4037-abe5-0831659ce07b\",\"output_index\":1,\"sequence_number\":41}\n{\"type\":\"response.function_call_arguments.delta\",\"delta\":\"hai\",\"item_id\":\"55b49d70-3b7a-4037-abe5-0831659ce07b\",\"output_index\":1,\"sequence_number\":42}\n{\"type\":\"response.function_call_arguments.delta\",\"delta\":\"\\\"\",\"item_id\":\"55b49d70-3b7a-4037-abe5-0831659ce07b\",\"output_index\":1,\"sequence_number\":43}\n{\"type\":\"response.function_call_arguments.delta\",\"delta\":\"}\",\"item_id\":\"55b49d70-3b7a-4037-abe5-0831659ce07b\",\"output_index\":1,\"sequence_number\":44}\n{\"type\":\"response.function_call_arguments.done\",\"arguments\":\"{\\\"location\\\": \\\"Shanghai\\\"}\",\"item_id\":\"55b49d70-3b7a-4037-abe5-0831659ce07b\",\"output_index\":1,\"sequence_number\":45}\n{\"type\":\"response.output_item.done\",\"item\":{\"type\":\"function_call\",\"id\":\"55b49d70-3b7a-4037-abe5-0831659ce07b\",\"status\":\"completed\",\"arguments\":\"{\\\"location\\\": \\\"Shanghai\\\"}\",\"call_id\":\"call_00_MbWaLynMcKgxPFOnbLiu3596\",\"name\":\"get_weather\"},\"output_index\":1,\"sequence_number\":46}\n{\"type\":\"response.completed\",\"response\":{\"id\":\"85255dca-a612-4fba-b43f-fac3d25d067d\",\"object\":\"response\",\"created_at\":1797567154,\"status\":\"completed\",\"background\":false,\"completed_at\":1797567155,\"content_filters\":null,\"error\":null,\"frequency_penalty\":0.0,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":null,\"max_tool_calls\":null,\"model\":\"deepseek-flash\",\"moderation\":null,\"output\":[{\"type\":\"reasoning\",\"id\":\"aaecfd06-8508-4655-a0aa-8ab0bad25b08\",\"status\":\"completed\",\"content\":[{\"type\":\"reasoning_text\",\"text\":\"The user wants me to call get_weather with location \\\"Shanghai\\\", then reply with exactly the receipt text. Let me make the call.\"}],\"summary\":[],\"encrypted_content\":\"85255dca-a612-4fba-b43f-fac3d25d067d-0\"},{\"type\":\"function_call\",\"id\":\"55b49d70-3b7a-4037-abe5-0831659ce07b\",\"status\":\"completed\",\"arguments\":\"{\\\"location\\\": \\\"Shanghai\\\"}\",\"call_id\":\"call_00_MbWaLynMcKgxPFOnbLiu3596\",\"name\":\"get_weather\"}],\"parallel_tool_calls\":true,\"presence_penalty\":0.0,\"previous_response_id\":null,\"prompt_cache_key\":null,\"prompt_cache_retention\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"safety_identifier\":null,\"service_tier\":\"default\",\"store\":false,\"temperature\":1.0,\"text\":{\"format\":{\"type\":\"text\"},\"verbosity\":null},\"tool_choice\":\"auto\",\"tools\":[{\"type\":\"function\",\"name\":\"get_weather\",\"description\":\"Get the weather for a location\",\"parameters\":{\"properties\":{\"location\":{\"type\":\"string\"}},\"required\":[\"location\"],\"type\":\"object\"},\"strict\":null}],\"top_logprobs\":0,\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":{\"input_tokens\":314,\"input_tokens_details\":{\"cached_tokens\":128},\"output_tokens\":69,\"output_tokens_details\":{\"reasoning_tokens\":29},\"total_tokens\":383},\"user\":null,\"metadata\":{}},\"sequence_number\":47}\n"
+          },
+          {
+            "request": {
+              "model": "deepseek-flash",
+              "input": [
+                {
+                  "content": "Call get_weather exactly once with location \"Shanghai\". After the tool result arrives, reply with exactly the receipt text.",
+                  "role": "user"
+                },
+                {
+                  "type": "reasoning",
+                  "id": "aaecfd06-8508-4655-a0aa-8ab0bad25b08",
+                  "status": "completed",
+                  "content": [
+                    {
+                      "type": "reasoning_text",
+                      "text": "The user wants me to call get_weather with location \"Shanghai\", then reply with exactly the receipt text. Let me make the call."
+                    }
+                  ],
+                  "summary": [],
+                  "encrypted_content": "85255dca-a612-4fba-b43f-fac3d25d067d-0"
+                },
+                {
+                  "type": "function_call",
+                  "id": "55b49d70-3b7a-4037-abe5-0831659ce07b",
+                  "status": "completed",
+                  "arguments": "{\"location\": \"Shanghai\"}",
+                  "call_id": "call_00_MbWaLynMcKgxPFOnbLiu3596",
+                  "name": "get_weather"
+                },
+                {
+                  "call_id": "call_00_MbWaLynMcKgxPFOnbLiu3596",
+                  "output": "RCPT_91",
+                  "type": "function_call_output"
+                }
+              ],
+              "stream": true,
+              "tools": [
+                {
+                  "type": "function",
+                  "name": "get_weather",
+                  "description": "Get the weather for a location",
+                  "parameters": {
+                    "properties": {
+                      "location": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "location"
+                    ],
+                    "type": "object"
+                  }
+                }
+              ],
+              "tool_choice": "none"
+            },
+            "http_status": 200,
+            "finish": "completed",
+            "terminal": "response.completed",
+            "usage": {
+              "input_tokens": 141,
+              "input_tokens_details": {
+                "cached_tokens": 0
+              },
+              "output_tokens": 24,
+              "output_tokens_details": {
+                "reasoning_tokens": 18
+              },
+              "total_tokens": 165
+            },
+            "timing_ms": {
+              "ttfb_ms": 78,
+              "ttft_ms": 400,
+              "total_ms": 412
+            },
+            "raw": "{\"type\":\"response.created\",\"response\":{\"id\":\"f1f2fb70-0a68-4f70-b52b-dba3a0002dbe\",\"object\":\"response\",\"created_at\":1797567155,\"status\":\"in_progress\",\"background\":false,\"completed_at\":null,\"content_filters\":null,\"error\":null,\"frequency_penalty\":0.0,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":null,\"max_tool_calls\":null,\"model\":\"deepseek-flash\",\"moderation\":null,\"output\":[],\"parallel_tool_calls\":true,\"presence_penalty\":0.0,\"previous_response_id\":null,\"prompt_cache_key\":null,\"prompt_cache_retention\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"safety_identifier\":null,\"service_tier\":\"default\",\"store\":false,\"temperature\":1.0,\"text\":{\"format\":{\"type\":\"text\"},\"verbosity\":null},\"tool_choice\":\"none\",\"tools\":[{\"type\":\"function\",\"name\":\"get_weather\",\"description\":\"Get the weather for a location\",\"parameters\":{\"properties\":{\"location\":{\"type\":\"string\"}},\"required\":[\"location\"],\"type\":\"object\"},\"strict\":null}],\"top_logprobs\":0,\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":null,\"user\":null,\"metadata\":{}},\"sequence_number\":0}\n{\"type\":\"response.in_progress\",\"response\":{\"id\":\"f1f2fb70-0a68-4f70-b52b-dba3a0002dbe\",\"object\":\"response\",\"created_at\":1797567155,\"status\":\"in_progress\",\"background\":false,\"completed_at\":null,\"content_filters\":null,\"error\":null,\"frequency_penalty\":0.0,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":null,\"max_tool_calls\":null,\"model\":\"deepseek-flash\",\"moderation\":null,\"output\":[],\"parallel_tool_calls\":true,\"presence_penalty\":0.0,\"previous_response_id\":null,\"prompt_cache_key\":null,\"prompt_cache_retention\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"safety_identifier\":null,\"service_tier\":\"default\",\"store\":false,\"temperature\":1.0,\"text\":{\"format\":{\"type\":\"text\"},\"verbosity\":null},\"tool_choice\":\"none\",\"tools\":[{\"type\":\"function\",\"name\":\"get_weather\",\"description\":\"Get the weather for a location\",\"parameters\":{\"properties\":{\"location\":{\"type\":\"string\"}},\"required\":[\"location\"],\"type\":\"object\"},\"strict\":null}],\"top_logprobs\":0,\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":null,\"user\":null,\"metadata\":{}},\"sequence_number\":1}\n{\"type\":\"response.output_item.added\",\"item\":{\"type\":\"reasoning\",\"id\":\"918380a3-f26b-4286-99a2-0653ff876701\",\"status\":\"in_progress\",\"content\":[],\"summary\":[],\"encrypted_content\":\"f1f2fb70-0a68-4f70-b52b-dba3a0002dbe-0\"},\"output_index\":0,\"sequence_number\":2}\n{\"type\":\"response.content_part.added\",\"content_index\":0,\"item_id\":\"918380a3-f26b-4286-99a2-0653ff876701\",\"output_index\":0,\"part\":{\"type\":\"reasoning_text\",\"text\":\"\"},\"sequence_number\":3}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\"The\",\"item_id\":\"918380a3-f26b-4286-99a2-0653ff876701\",\"output_index\":0,\"sequence_number\":4}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" tool\",\"item_id\":\"918380a3-f26b-4286-99a2-0653ff876701\",\"output_index\":0,\"sequence_number\":5}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" result\",\"item_id\":\"918380a3-f26b-4286-99a2-0653ff876701\",\"output_index\":0,\"sequence_number\":6}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" arrived\",\"item_id\":\"918380a3-f26b-4286-99a2-0653ff876701\",\"output_index\":0,\"sequence_number\":7}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\":\",\"item_id\":\"918380a3-f26b-4286-99a2-0653ff876701\",\"output_index\":0,\"sequence_number\":8}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" R\",\"item_id\":\"918380a3-f26b-4286-99a2-0653ff876701\",\"output_index\":0,\"sequence_number\":9}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\"CP\",\"item_id\":\"918380a3-f26b-4286-99a2-0653ff876701\",\"output_index\":0,\"sequence_number\":10}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\"T\",\"item_id\":\"918380a3-f26b-4286-99a2-0653ff876701\",\"output_index\":0,\"sequence_number\":11}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\"_\",\"item_id\":\"918380a3-f26b-4286-99a2-0653ff876701\",\"output_index\":0,\"sequence_number\":12}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\"91\",\"item_id\":\"918380a3-f26b-4286-99a2-0653ff876701\",\"output_index\":0,\"sequence_number\":13}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\".\",\"item_id\":\"918380a3-f26b-4286-99a2-0653ff876701\",\"output_index\":0,\"sequence_number\":14}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" Reply\",\"item_id\":\"918380a3-f26b-4286-99a2-0653ff876701\",\"output_index\":0,\"sequence_number\":15}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" with\",\"item_id\":\"918380a3-f26b-4286-99a2-0653ff876701\",\"output_index\":0,\"sequence_number\":16}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" exactly\",\"item_id\":\"918380a3-f26b-4286-99a2-0653ff876701\",\"output_index\":0,\"sequence_number\":17}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" the\",\"item_id\":\"918380a3-f26b-4286-99a2-0653ff876701\",\"output_index\":0,\"sequence_number\":18}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" receipt\",\"item_id\":\"918380a3-f26b-4286-99a2-0653ff876701\",\"output_index\":0,\"sequence_number\":19}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" text\",\"item_id\":\"918380a3-f26b-4286-99a2-0653ff876701\",\"output_index\":0,\"sequence_number\":20}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\".\",\"item_id\":\"918380a3-f26b-4286-99a2-0653ff876701\",\"output_index\":0,\"sequence_number\":21}\n{\"type\":\"response.reasoning_text.done\",\"content_index\":0,\"item_id\":\"918380a3-f26b-4286-99a2-0653ff876701\",\"output_index\":0,\"sequence_number\":22,\"text\":\"The tool result arrived: RCPT_91. Reply with exactly the receipt text.\"}\n{\"type\":\"response.content_part.done\",\"content_index\":0,\"item_id\":\"918380a3-f26b-4286-99a2-0653ff876701\",\"output_index\":0,\"part\":{\"type\":\"reasoning_text\",\"text\":\"The tool result arrived: RCPT_91. Reply with exactly the receipt text.\"},\"sequence_number\":23}\n{\"type\":\"response.output_item.done\",\"item\":{\"type\":\"reasoning\",\"id\":\"918380a3-f26b-4286-99a2-0653ff876701\",\"status\":\"completed\",\"content\":[{\"type\":\"reasoning_text\",\"text\":\"The tool result arrived: RCPT_91. Reply with exactly the receipt text.\"}],\"summary\":[],\"encrypted_content\":\"f1f2fb70-0a68-4f70-b52b-dba3a0002dbe-0\"},\"output_index\":0,\"sequence_number\":24}\n{\"type\":\"response.output_item.added\",\"item\":{\"type\":\"message\",\"id\":\"de27ddcc-d0c6-440e-b939-e9f972b2bfed\",\"status\":\"in_progress\",\"content\":[],\"phase\":\"final_answer\",\"role\":\"assistant\"},\"output_index\":1,\"sequence_number\":25}\n{\"type\":\"response.content_part.added\",\"content_index\":0,\"item_id\":\"de27ddcc-d0c6-440e-b939-e9f972b2bfed\",\"output_index\":1,\"part\":{\"type\":\"output_text\",\"annotations\":[],\"logprobs\":[],\"text\":\"\"},\"sequence_number\":26}\n{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"R\",\"item_id\":\"de27ddcc-d0c6-440e-b939-e9f972b2bfed\",\"logprobs\":[],\"output_index\":1,\"sequence_number\":27}\n{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"CP\",\"item_id\":\"de27ddcc-d0c6-440e-b939-e9f972b2bfed\",\"logprobs\":[],\"output_index\":1,\"sequence_number\":28}\n{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"T\",\"item_id\":\"de27ddcc-d0c6-440e-b939-e9f972b2bfed\",\"logprobs\":[],\"output_index\":1,\"sequence_number\":29}\n{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"_\",\"item_id\":\"de27ddcc-d0c6-440e-b939-e9f972b2bfed\",\"logprobs\":[],\"output_index\":1,\"sequence_number\":30}\n{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"91\",\"item_id\":\"de27ddcc-d0c6-440e-b939-e9f972b2bfed\",\"logprobs\":[],\"output_index\":1,\"sequence_number\":31}\n{\"type\":\"response.output_text.done\",\"content_index\":0,\"item_id\":\"de27ddcc-d0c6-440e-b939-e9f972b2bfed\",\"logprobs\":[],\"output_index\":1,\"sequence_number\":32,\"text\":\"RCPT_91\"}\n{\"type\":\"response.content_part.done\",\"content_index\":0,\"item_id\":\"de27ddcc-d0c6-440e-b939-e9f972b2bfed\",\"output_index\":1,\"part\":{\"type\":\"output_text\",\"annotations\":[],\"logprobs\":[],\"text\":\"RCPT_91\"},\"sequence_number\":33}\n{\"type\":\"response.output_item.done\",\"item\":{\"type\":\"message\",\"id\":\"de27ddcc-d0c6-440e-b939-e9f972b2bfed\",\"status\":\"completed\",\"content\":[{\"type\":\"output_text\",\"annotations\":[],\"logprobs\":[],\"text\":\"RCPT_91\"}],\"phase\":\"final_answer\",\"role\":\"assistant\"},\"output_index\":1,\"sequence_number\":34}\n{\"type\":\"response.completed\",\"response\":{\"id\":\"f1f2fb70-0a68-4f70-b52b-dba3a0002dbe\",\"object\":\"response\",\"created_at\":1797567155,\"status\":\"completed\",\"background\":false,\"completed_at\":1797567155,\"content_filters\":null,\"error\":null,\"frequency_penalty\":0.0,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":null,\"max_tool_calls\":null,\"model\":\"deepseek-flash\",\"moderation\":null,\"output\":[{\"type\":\"reasoning\",\"id\":\"918380a3-f26b-4286-99a2-0653ff876701\",\"status\":\"completed\",\"content\":[{\"type\":\"reasoning_text\",\"text\":\"The tool result arrived: RCPT_91. Reply with exactly the receipt text.\"}],\"summary\":[],\"encrypted_content\":\"f1f2fb70-0a68-4f70-b52b-dba3a0002dbe-0\"},{\"type\":\"message\",\"id\":\"de27ddcc-d0c6-440e-b939-e9f972b2bfed\",\"status\":\"completed\",\"content\":[{\"type\":\"output_text\",\"annotations\":[],\"logprobs\":[],\"text\":\"RCPT_91\"}],\"phase\":\"final_answer\",\"role\":\"assistant\"}],\"parallel_tool_calls\":true,\"presence_penalty\":0.0,\"previous_response_id\":null,\"prompt_cache_key\":null,\"prompt_cache_retention\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"safety_identifier\":null,\"service_tier\":\"default\",\"store\":false,\"temperature\":1.0,\"text\":{\"format\":{\"type\":\"text\"},\"verbosity\":null},\"tool_choice\":\"none\",\"tools\":[{\"type\":\"function\",\"name\":\"get_weather\",\"description\":\"Get the weather for a location\",\"parameters\":{\"properties\":{\"location\":{\"type\":\"string\"}},\"required\":[\"location\"],\"type\":\"object\"},\"strict\":null}],\"top_logprobs\":0,\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":{\"input_tokens\":141,\"input_tokens_details\":{\"cached_tokens\":0},\"output_tokens\":24,\"output_tokens_details\":{\"reasoning_tokens\":18},\"total_tokens\":165},\"user\":null,\"metadata\":{}},\"sequence_number\":35}\n"
+          }
+        ]
+      },
+      {
+        "id": "responses:stream-usage",
+        "name": "stream-usage",
+        "intent": "positive",
+        "verdict": "PASS",
+        "support": true,
+        "evidence": [
+          {
+            "request": {
+              "model": "deepseek-flash",
+              "input": "Reply with exactly the word: pong",
+              "stream": true
+            },
+            "http_status": 200,
+            "finish": "completed",
+            "terminal": "response.completed",
+            "usage": {
+              "input_tokens": 38,
+              "input_tokens_details": {
+                "cached_tokens": 0
+              },
+              "output_tokens": 11,
+              "output_tokens_details": {
+                "reasoning_tokens": 8
+              },
+              "total_tokens": 49
+            },
+            "timing_ms": {
+              "ttfb_ms": 133,
+              "ttft_ms": 273,
+              "total_ms": 274
+            },
+            "raw": "{\"type\":\"response.created\",\"response\":{\"id\":\"e9860115-380f-4471-b657-b2bb0ca524e7\",\"object\":\"response\",\"created_at\":1797567155,\"status\":\"in_progress\",\"background\":false,\"completed_at\":null,\"content_filters\":null,\"error\":null,\"frequency_penalty\":0.0,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":null,\"max_tool_calls\":null,\"model\":\"deepseek-flash\",\"moderation\":null,\"output\":[],\"parallel_tool_calls\":true,\"presence_penalty\":0.0,\"previous_response_id\":null,\"prompt_cache_key\":null,\"prompt_cache_retention\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"safety_identifier\":null,\"service_tier\":\"default\",\"store\":false,\"temperature\":1.0,\"text\":{\"format\":{\"type\":\"text\"},\"verbosity\":null},\"tool_choice\":\"auto\",\"tools\":[],\"top_logprobs\":0,\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":null,\"user\":null,\"metadata\":{}},\"sequence_number\":0}\n{\"type\":\"response.in_progress\",\"response\":{\"id\":\"e9860115-380f-4471-b657-b2bb0ca524e7\",\"object\":\"response\",\"created_at\":1797567155,\"status\":\"in_progress\",\"background\":false,\"completed_at\":null,\"content_filters\":null,\"error\":null,\"frequency_penalty\":0.0,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":null,\"max_tool_calls\":null,\"model\":\"deepseek-flash\",\"moderation\":null,\"output\":[],\"parallel_tool_calls\":true,\"presence_penalty\":0.0,\"previous_response_id\":null,\"prompt_cache_key\":null,\"prompt_cache_retention\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"safety_identifier\":null,\"service_tier\":\"default\",\"store\":false,\"temperature\":1.0,\"text\":{\"format\":{\"type\":\"text\"},\"verbosity\":null},\"tool_choice\":\"auto\",\"tools\":[],\"top_logprobs\":0,\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":null,\"user\":null,\"metadata\":{}},\"sequence_number\":1}\n{\"type\":\"response.output_item.added\",\"item\":{\"type\":\"reasoning\",\"id\":\"f7fab85a-2ed9-4172-aeb9-7592632a828e\",\"status\":\"in_progress\",\"content\":[],\"summary\":[],\"encrypted_content\":\"e9860115-380f-4471-b657-b2bb0ca524e7-0\"},\"output_index\":0,\"sequence_number\":2}\n{\"type\":\"response.content_part.added\",\"content_index\":0,\"item_id\":\"f7fab85a-2ed9-4172-aeb9-7592632a828e\",\"output_index\":0,\"part\":{\"type\":\"reasoning_text\",\"text\":\"\"},\"sequence_number\":3}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\"We\",\"item_id\":\"f7fab85a-2ed9-4172-aeb9-7592632a828e\",\"output_index\":0,\"sequence_number\":4}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" need\",\"item_id\":\"f7fab85a-2ed9-4172-aeb9-7592632a828e\",\"output_index\":0,\"sequence_number\":5}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" answer\",\"item_id\":\"f7fab85a-2ed9-4172-aeb9-7592632a828e\",\"output_index\":0,\"sequence_number\":6}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" exactly\",\"item_id\":\"f7fab85a-2ed9-4172-aeb9-7592632a828e\",\"output_index\":0,\"sequence_number\":7}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" word\",\"item_id\":\"f7fab85a-2ed9-4172-aeb9-7592632a828e\",\"output_index\":0,\"sequence_number\":8}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\" p\",\"item_id\":\"f7fab85a-2ed9-4172-aeb9-7592632a828e\",\"output_index\":0,\"sequence_number\":9}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\"ong\",\"item_id\":\"f7fab85a-2ed9-4172-aeb9-7592632a828e\",\"output_index\":0,\"sequence_number\":10}\n{\"type\":\"response.reasoning_text.delta\",\"content_index\":0,\"delta\":\".\",\"item_id\":\"f7fab85a-2ed9-4172-aeb9-7592632a828e\",\"output_index\":0,\"sequence_number\":11}\n{\"type\":\"response.reasoning_text.done\",\"content_index\":0,\"item_id\":\"f7fab85a-2ed9-4172-aeb9-7592632a828e\",\"output_index\":0,\"sequence_number\":12,\"text\":\"We need answer exactly word pong.\"}\n{\"type\":\"response.content_part.done\",\"content_index\":0,\"item_id\":\"f7fab85a-2ed9-4172-aeb9-7592632a828e\",\"output_index\":0,\"part\":{\"type\":\"reasoning_text\",\"text\":\"We need answer exactly word pong.\"},\"sequence_number\":13}\n{\"type\":\"response.output_item.done\",\"item\":{\"type\":\"reasoning\",\"id\":\"f7fab85a-2ed9-4172-aeb9-7592632a828e\",\"status\":\"completed\",\"content\":[{\"type\":\"reasoning_text\",\"text\":\"We need answer exactly word pong.\"}],\"summary\":[],\"encrypted_content\":\"e9860115-380f-4471-b657-b2bb0ca524e7-0\"},\"output_index\":0,\"sequence_number\":14}\n{\"type\":\"response.output_item.added\",\"item\":{\"type\":\"message\",\"id\":\"3b7de3b3-c7d1-4011-af7d-ec1f1ff42706\",\"status\":\"in_progress\",\"content\":[],\"phase\":\"final_answer\",\"role\":\"assistant\"},\"output_index\":1,\"sequence_number\":15}\n{\"type\":\"response.content_part.added\",\"content_index\":0,\"item_id\":\"3b7de3b3-c7d1-4011-af7d-ec1f1ff42706\",\"output_index\":1,\"part\":{\"type\":\"output_text\",\"annotations\":[],\"logprobs\":[],\"text\":\"\"},\"sequence_number\":16}\n{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"p\",\"item_id\":\"3b7de3b3-c7d1-4011-af7d-ec1f1ff42706\",\"logprobs\":[],\"output_index\":1,\"sequence_number\":17}\n{\"type\":\"response.output_text.delta\",\"content_index\":0,\"delta\":\"ong\",\"item_id\":\"3b7de3b3-c7d1-4011-af7d-ec1f1ff42706\",\"logprobs\":[],\"output_index\":1,\"sequence_number\":18}\n{\"type\":\"response.output_text.done\",\"content_index\":0,\"item_id\":\"3b7de3b3-c7d1-4011-af7d-ec1f1ff42706\",\"logprobs\":[],\"output_index\":1,\"sequence_number\":19,\"text\":\"pong\"}\n{\"type\":\"response.content_part.done\",\"content_index\":0,\"item_id\":\"3b7de3b3-c7d1-4011-af7d-ec1f1ff42706\",\"output_index\":1,\"part\":{\"type\":\"output_text\",\"annotations\":[],\"logprobs\":[],\"text\":\"pong\"},\"sequence_number\":20}\n{\"type\":\"response.output_item.done\",\"item\":{\"type\":\"message\",\"id\":\"3b7de3b3-c7d1-4011-af7d-ec1f1ff42706\",\"status\":\"completed\",\"content\":[{\"type\":\"output_text\",\"annotations\":[],\"logprobs\":[],\"text\":\"pong\"}],\"phase\":\"final_answer\",\"role\":\"assistant\"},\"output_index\":1,\"sequence_number\":21}\n{\"type\":\"response.completed\",\"response\":{\"id\":\"e9860115-380f-4471-b657-b2bb0ca524e7\",\"object\":\"response\",\"created_at\":1797567155,\"status\":\"completed\",\"background\":false,\"completed_at\":1797567156,\"content_filters\":null,\"error\":null,\"frequency_penalty\":0.0,\"incomplete_details\":null,\"instructions\":null,\"max_output_tokens\":null,\"max_tool_calls\":null,\"model\":\"deepseek-flash\",\"moderation\":null,\"output\":[{\"type\":\"reasoning\",\"id\":\"f7fab85a-2ed9-4172-aeb9-7592632a828e\",\"status\":\"completed\",\"content\":[{\"type\":\"reasoning_text\",\"text\":\"We need answer exactly word pong.\"}],\"summary\":[],\"encrypted_content\":\"e9860115-380f-4471-b657-b2bb0ca524e7-0\"},{\"type\":\"message\",\"id\":\"3b7de3b3-c7d1-4011-af7d-ec1f1ff42706\",\"status\":\"completed\",\"content\":[{\"type\":\"output_text\",\"annotations\":[],\"logprobs\":[],\"text\":\"pong\"}],\"phase\":\"final_answer\",\"role\":\"assistant\"}],\"parallel_tool_calls\":true,\"presence_penalty\":0.0,\"previous_response_id\":null,\"prompt_cache_key\":null,\"prompt_cache_retention\":null,\"reasoning\":{\"effort\":null,\"summary\":null},\"safety_identifier\":null,\"service_tier\":\"default\",\"store\":false,\"temperature\":1.0,\"text\":{\"format\":{\"type\":\"text\"},\"verbosity\":null},\"tool_choice\":\"auto\",\"tools\":[],\"top_logprobs\":0,\"top_p\":1.0,\"truncation\":\"disabled\",\"usage\":{\"input_tokens\":38,\"input_tokens_details\":{\"cached_tokens\":0},\"output_tokens\":11,\"output_tokens_details\":{\"reasoning_tokens\":8},\"total_tokens\":49},\"user\":null,\"metadata\":{}},\"sequence_number\":22}\n"
+          }
+        ]
+      },
+      {
+        "id": "responses:auth-invalid",
+        "name": "auth-invalid",
+        "intent": "negative",
+        "verdict": "PASS",
+        "support": true,
+        "evidence": [
+          {
+            "request": {
+              "input": "Reply with exactly the word: pong",
+              "max_output_tokens": 16,
+              "model": "deepseek-flash"
+            },
+            "http_status": 401,
+            "error": {
+              "message": "Authentication Fails, Your api key: ****tial is invalid (request_id: 4a5bf93e-3fdb-4dd3-9edd-3e3d22bdc188)",
+              "type": "authentication_error",
+              "param": null,
+              "code": "authentication_error"
+            },
+            "err": "HTTP 401: {\"error\":{\"message\":\"Authentication Fails, Your api key: ****tial is invalid (request_id: 4a5bf93e-3fdb-4dd3-9edd-3e3d22bdc188)\",\"type\":\"authentication_error\",\"param\":null,\"code\":\"authentication_error\"}}",
+            "timing_ms": {
+              "total_ms": 61
+            },
+            "raw": "{\"error\":{\"message\":\"Authentication Fails, Your api key: ****tial is invalid (request_id: 4a5bf93e-3fdb-4dd3-9edd-3e3d22bdc188)\",\"type\":\"authentication_error\",\"param\":null,\"code\":\"authentication_error\"}}"
+          }
+        ]
+      },
+      {
+        "id": "responses:auth-missing",
+        "name": "auth-missing",
+        "intent": "negative",
+        "verdict": "PASS",
+        "support": true,
+        "evidence": [
+          {
+            "request": {
+              "input": "Reply with exactly the word: pong",
+              "max_output_tokens": 16,
+              "model": "deepseek-flash"
+            },
+            "http_status": 401,
+            "error": {
+              "message": "Authentication Fails (governor) (request_id: a02dcb53-953b-49ba-b213-11d29bf01964)",
+              "type": "authentication_error",
+              "param": null,
+              "code": "authentication_error"
+            },
+            "err": "HTTP 401: {\"error\":{\"message\":\"Authentication Fails (governor) (request_id: a02dcb53-953b-49ba-b213-11d29bf01964)\",\"type\":\"authentication_error\",\"param\":null,\"code\":\"authentication_error\"}}",
+            "timing_ms": {
+              "total_ms": 58
+            },
+            "raw": "{\"error\":{\"message\":\"Authentication Fails (governor) (request_id: a02dcb53-953b-49ba-b213-11d29bf01964)\",\"type\":\"authentication_error\",\"param\":null,\"code\":\"authentication_error\"}}"
+          }
+        ]
+      },
+      {
+        "id": "responses:missing-model",
+        "name": "missing-model",
+        "intent": "negative",
+        "verdict": "PASS",
+        "support": true,
+        "evidence": [
+          {
+            "request": {
+              "input": "Reply with exactly the word: pong",
+              "max_output_tokens": 16
+            },
+            "http_status": 422,
+            "error": {
+              "message": "Failed to deserialize the JSON body into the target type: missing field `model` at line 1 column 68 (request_id: 18fd6465-f63f-47f0-b3a6-038bdba6671b)",
+              "type": "invalid_request_error",
+              "param": null,
+              "code": "invalid_request_error"
+            },
+            "err": "HTTP 422: {\"error\":{\"message\":\"Failed to deserialize the JSON body into the target type: missing field `model` at line 1 column 68 (request_id: 18fd6465-f63f-47f0-b3a6-038bdba6671b)\",\"type\":\"invalid_request_error\",\"param\":null,\"code\":\"invalid_request_error\"}}",
+            "timing_ms": {
+              "total_ms": 97
+            },
+            "raw": "{\"error\":{\"message\":\"Failed to deserialize the JSON body into the target type: missing field `model` at line 1 column 68 (request_id: 18fd6465-f63f-47f0-b3a6-038bdba6671b)\",\"type\":\"invalid_request_error\",\"param\":null,\"code\":\"invalid_request_error\"}}"
+          }
+        ]
+      },
+      {
+        "id": "responses:missing-required",
+        "name": "missing-required",
+        "intent": "negative",
+        "verdict": "PASS",
+        "support": true,
+        "evidence": [
+          {
+            "request": {
+              "max_output_tokens": 16,
+              "model": "deepseek-flash"
+            },
+            "http_status": 400,
+            "error": {
+              "message": "Either input or instructions must be provided (request_id: f6a377c5-1e39-4faf-bef0-9f4931b67fb8)",
+              "type": "invalid_request_error",
+              "param": null,
+              "code": "invalid_request_error"
+            },
+            "err": "HTTP 400: {\"error\":{\"message\":\"Either input or instructions must be provided (request_id: f6a377c5-1e39-4faf-bef0-9f4931b67fb8)\",\"type\":\"invalid_request_error\",\"param\":null,\"code\":\"invalid_request_error\"}}",
+            "timing_ms": {
+              "total_ms": 124
+            },
+            "raw": "{\"error\":{\"message\":\"Either input or instructions must be provided (request_id: f6a377c5-1e39-4faf-bef0-9f4931b67fb8)\",\"type\":\"invalid_request_error\",\"param\":null,\"code\":\"invalid_request_error\"}}"
+          }
+        ]
+      },
+      {
+        "id": "responses:invalid-param",
+        "name": "invalid-param",
+        "intent": "negative",
+        "verdict": "PASS",
+        "support": true,
+        "evidence": [
+          {
+            "request": {
+              "input": "Reply with exactly the word: pong",
+              "max_output_tokens": -1,
+              "model": "deepseek-flash"
+            },
+            "http_status": 422,
+            "error": {
+              "message": "Failed to deserialize the JSON body into the target type: max_output_tokens: invalid value: integer `-1`, expected u32 at line 1 column 67 (request_id: 182fb993-96fd-440f-b7aa-3ed49f3aa4fe)",
+              "type": "invalid_request_error",
+              "param": null,
+              "code": "invalid_request_error"
+            },
+            "err": "HTTP 422: {\"error\":{\"message\":\"Failed to deserialize the JSON body into the target type: max_output_tokens: invalid value: integer `-1`, expected u32 at line 1 column 67 (request_id: 182fb993-96fd-440f-b7aa-3ed49f3aa4fe)\",\"type\":\"invalid_request_error\",\"param\":null,\"code\":\"invalid_request_error\"}}",
+            "timing_ms": {
+              "total_ms": 92
+            },
+            "raw": "{\"error\":{\"message\":\"Failed to deserialize the JSON body into the target type: max_output_tokens: invalid value: integer `-1`, expected u32 at line 1 column 67 (request_id: 182fb993-96fd-440f-b7aa-3ed49f3aa4fe)\",\"type\":\"invalid_request_error\",\"param\":null,\"code\":\"invalid_request_error\"}}"
+          }
+        ]
+      }
+    ]
+  }
+]
