@@ -79,11 +79,11 @@ func TestCompatibilityProfileMatch(t *testing.T) {
 			}
 		}
 	}
-	if total != 189 {
-		t.Errorf("total cases = %d, want 189 (35 + 154 probes)", total)
+	if total != 198 {
+		t.Errorf("total cases = %d, want 198 (35 + 163 probes)", total)
 	}
-	if probeCases != 154 {
-		t.Errorf("probe cases = %d, want 154", probeCases)
+	if probeCases != 163 {
+		t.Errorf("probe cases = %d, want 163", probeCases)
 	}
 }
 

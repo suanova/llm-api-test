@@ -851,6 +851,9 @@ func apiMockHandler(t *testing.T) http.HandlerFunc {
 				}
 			}
 		}
+		if st := probeVisionStatsFromBody(raw); st.Images > 0 {
+			return textPayload(fmt.Sprintf(`{"red_squares": %d}`, 3*st.Images))
+		}
 		switch {
 		case len(req.System) > 0 && len(req.Tools) > 0:
 			// cache session: system block + tools + growing history

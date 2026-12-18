@@ -84,8 +84,8 @@ func TestFilterProbes(t *testing.T) {
 		t.Fatal(err)
 	}
 	kept := filterProbes(sel, true, nil)
-	if got := countProbes(kept); got != 154 {
-		t.Errorf("keepProbes probes = %d, want 154", got)
+	if got := countProbes(kept); got != 163 {
+		t.Errorf("keepProbes probes = %d, want 163", got)
 	}
 	if len(kept["chat"]) != 67 {
 		t.Errorf("keepProbes chat cases = %d, want 67", len(kept["chat"]))

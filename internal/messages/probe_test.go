@@ -2,7 +2,9 @@ package messages
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"llm-api-test/internal/cases"
 	"llm-api-test/internal/profile"
 	"llm-api-test/internal/registry"
 )
@@ -26,6 +29,32 @@ func messagesProbeToolChoiceType(body map[string]any) string {
 		return t
 	}
 	return ""
+}
+
+func messagesProbeVision(body map[string]any) (int, string) {
+	images := 0
+	msgs, _ := body["messages"].([]any)
+	for _, rawMsg := range msgs {
+		mm, _ := rawMsg.(map[string]any)
+		role, _ := mm["role"].(string)
+		blocks, _ := mm["content"].([]any)
+		for _, rawBlock := range blocks {
+			bm, _ := rawBlock.(map[string]any)
+			if bm["type"] != "image" {
+				continue
+			}
+			src, _ := bm["source"].(map[string]any)
+			data, _ := src["data"].(string)
+			if _, err := base64.StdEncoding.DecodeString(data); err != nil {
+				return images, "image"
+			}
+			if role == "system" || role == "assistant" {
+				return images, "messages"
+			}
+			images++
+		}
+	}
+	return images, ""
 }
 
 // newMessagesProbeServer applies messages probe acceptance rules and emits
@@ -78,7 +107,21 @@ func newMessagesProbeServer(t *testing.T) *httptest.Server {
 				return
 			}
 		}
+		images, imageReject := messagesProbeVision(body)
+		if imageReject != "" {
+			reject(imageReject)
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
+		if images > 0 {
+			out, _ := json.Marshal(map[string]any{
+				"content":     []any{map[string]any{"type": "text", "text": fmt.Sprintf(`{"red_squares": %d}`, cases.VisionRedSquares*images)}},
+				"stop_reason": "end_turn",
+				"usage":       map[string]any{"input_tokens": 10, "output_tokens": 5},
+			})
+			w.Write(out)
+			return
+		}
 		thinkingOn := false
 		if th, ok := body["thinking"].(map[string]any); ok {
 			if typ, _ := th["type"].(string); typ == "enabled" {
@@ -125,6 +168,9 @@ func messagesProbeProfile() *profile.Profile {
 		"messages:probe-output-config-effort-invalid":    true,
 		"messages:probe-compat-metadata-user-id-invalid": true,
 		"messages:probe-max-tokens-below":                true,
+		"messages:probe-image-corrupt":                   true,
+		"messages:probe-image-role-system":               true,
+		"messages:probe-image-role-assistant":            true,
 	}
 	facts := map[string]map[string]string{
 		"messages:probe-thinking-disabled":         {"reasoning_present": "false"},
@@ -133,6 +179,12 @@ func messagesProbeProfile() *profile.Profile {
 		"messages:probe-output-config-effort-low":  {"reasoning_present": "true"},
 		"messages:probe-output-config-effort-high": {"reasoning_present": "true"},
 		"messages:probe-output-config-effort-max":  {"reasoning_present": "true"},
+		"messages:probe-image-png":                 {"image_answer_ok": "true"},
+		"messages:probe-image-jpeg":                {"image_answer_ok": "true"},
+		"messages:probe-image-gif":                 {"image_answer_ok": "true"},
+		"messages:probe-image-webp":                {"image_answer_ok": "true"},
+		"messages:probe-image-mime-mismatch":       {"image_answer_ok": "true"},
+		"messages:probe-two-images":                {"image_answer_ok": "true"},
 		"messages:probe-tool-choice-none":          {"tool_call_present": "false"},
 		"messages:probe-tool-choice-any":           {"tool_call_present": "true"},
 		"messages:probe-tool-choice-named":         {"tool_call_present": "true"},
@@ -157,8 +209,8 @@ func TestMessagesProbesMatchProfile(t *testing.T) {
 	defer server.Close()
 	serverClient := New(server.URL, "test-key", nil, false)
 	probes := probeCases(serverClient, messagesProbeProfile())
-	if len(probes) != 30 {
-		t.Fatalf("probes = %d, want 30", len(probes))
+	if len(probes) != 39 {
+		t.Fatalf("probes = %d, want 39", len(probes))
 	}
 	for _, c := range probes {
 		if c.Intent() != registry.IntentProbe {
@@ -244,6 +296,96 @@ func TestMessagesProbeRequestShapes(t *testing.T) {
 		"messages:probe-max-tokens-below": func(t *testing.T, b map[string]any) {
 			assertMessagesProbeFloat(t, b, "max_tokens", -1)
 		},
+		"messages:probe-image-png": func(t *testing.T, b map[string]any) {
+			role, blocks := messagesBlocksAt(t, b, 0)
+			if role != "user" {
+				t.Errorf("role = %q, want user", role)
+			}
+			imgs := messagesImageBlocks(blocks)
+			if len(imgs) != 1 {
+				t.Fatalf("image blocks = %d, want 1", len(imgs))
+			}
+			src, _ := imgs[0]["source"].(map[string]any)
+			if src["type"] != "base64" || src["media_type"] != "image/png" || src["data"] == "" {
+				t.Errorf("source = %#v, want base64 image/png with data", src)
+			}
+			if tb := messagesBlockByType(blocks, "text"); tb == nil || tb["text"] != cases.VisionSinglePrompt {
+				t.Errorf("text block = %#v, want VisionSinglePrompt", tb)
+			}
+		},
+		"messages:probe-image-webp": func(t *testing.T, b map[string]any) {
+			_, blocks := messagesBlocksAt(t, b, 0)
+			imgs := messagesImageBlocks(blocks)
+			if len(imgs) != 1 {
+				t.Fatalf("image blocks = %d, want 1", len(imgs))
+			}
+			src, _ := imgs[0]["source"].(map[string]any)
+			if src["media_type"] != "image/webp" {
+				t.Errorf("media_type = %v, want image/webp", src["media_type"])
+			}
+		},
+		"messages:probe-image-mime-mismatch": func(t *testing.T, b map[string]any) {
+			_, blocks := messagesBlocksAt(t, b, 0)
+			imgs := messagesImageBlocks(blocks)
+			if len(imgs) != 1 {
+				t.Fatalf("image blocks = %d, want 1", len(imgs))
+			}
+			src, _ := imgs[0]["source"].(map[string]any)
+			if src["media_type"] != "image/jpeg" {
+				t.Errorf("media_type = %v, want image/jpeg", src["media_type"])
+			}
+			if data, _ := src["data"].(string); !strings.HasPrefix(data, "iVBOR") {
+				t.Errorf("data prefix = %q, want PNG base64", data[:min(len(data), 20)])
+			}
+		},
+		"messages:probe-two-images": func(t *testing.T, b map[string]any) {
+			_, blocks := messagesBlocksAt(t, b, 0)
+			if len(messagesImageBlocks(blocks)) != 2 {
+				t.Errorf("image blocks = %d, want 2", len(messagesImageBlocks(blocks)))
+			}
+			if tb := messagesBlockByType(blocks, "text"); tb == nil || tb["text"] != cases.VisionTwoPrompt {
+				t.Errorf("text block = %#v, want VisionTwoPrompt", tb)
+			}
+		},
+		"messages:probe-image-corrupt": func(t *testing.T, b map[string]any) {
+			_, blocks := messagesBlocksAt(t, b, 0)
+			imgs := messagesImageBlocks(blocks)
+			if len(imgs) != 1 {
+				t.Fatalf("image blocks = %d, want 1", len(imgs))
+			}
+			src, _ := imgs[0]["source"].(map[string]any)
+			if data, _ := src["data"].(string); !strings.Contains(data, "not-valid-base64") {
+				t.Errorf("corrupt data = %q", data)
+			}
+		},
+		"messages:probe-image-role-system": func(t *testing.T, b map[string]any) {
+			role, blocks := messagesBlocksAt(t, b, 0)
+			if role != "system" || len(messagesImageBlocks(blocks)) != 1 {
+				t.Errorf("first message role=%q blocks=%#v, want system with image", role, blocks)
+			}
+			msgs, _ := b["messages"].([]any)
+			if len(msgs) != 2 {
+				t.Fatalf("messages len = %d, want 2", len(msgs))
+			}
+			second, _ := msgs[1].(map[string]any)
+			if second["role"] != "user" || second["content"] != "Reply with OK." {
+				t.Errorf("second message = %#v, want user Reply with OK.", second)
+			}
+		},
+		"messages:probe-image-role-assistant": func(t *testing.T, b map[string]any) {
+			msgs, _ := b["messages"].([]any)
+			if len(msgs) != 2 {
+				t.Fatalf("messages len = %d, want 2", len(msgs))
+			}
+			first, _ := msgs[0].(map[string]any)
+			if first["role"] != "user" || first["content"] != "Reply with OK." {
+				t.Errorf("first message = %#v, want user Reply with OK.", first)
+			}
+			role, blocks := messagesBlocksAt(t, b, 1)
+			if role != "assistant" || len(messagesImageBlocks(blocks)) != 1 {
+				t.Errorf("second message role=%q blocks=%#v, want assistant with image", role, blocks)
+			}
+		},
 	}
 	byID := map[string]registry.CompatCase{}
 	for _, c := range probeCases(client, nil) {
@@ -269,6 +411,39 @@ func assertMessagesProbeFloat(t *testing.T, body map[string]any, key string, wan
 	if !ok || got != want {
 		t.Errorf("%s = %v, want %v", key, body[key], want)
 	}
+}
+
+func messagesBlocksAt(t *testing.T, body map[string]any, idx int) (string, []any) {
+	t.Helper()
+	msgs, _ := body["messages"].([]any)
+	if len(msgs) <= idx {
+		t.Fatalf("messages len = %d, want > %d", len(msgs), idx)
+	}
+	mm, _ := msgs[idx].(map[string]any)
+	role, _ := mm["role"].(string)
+	blocks, _ := mm["content"].([]any)
+	return role, blocks
+}
+
+func messagesBlockByType(blocks []any, typ string) map[string]any {
+	for _, raw := range blocks {
+		bm, _ := raw.(map[string]any)
+		if bm["type"] == typ {
+			return bm
+		}
+	}
+	return nil
+}
+
+func messagesImageBlocks(blocks []any) []map[string]any {
+	var out []map[string]any
+	for _, raw := range blocks {
+		bm, _ := raw.(map[string]any)
+		if bm["type"] == "image" {
+			out = append(out, bm)
+		}
+	}
+	return out
 }
 
 func TestMessagesProbeObservationOnly(t *testing.T) {
@@ -311,4 +486,25 @@ func TestMessagesProbeThinkingFactMismatch(t *testing.T) {
 		return
 	}
 	t.Fatal("messages:probe-thinking-enabled not found")
+}
+
+func TestMessagesProbeImageFactMismatch(t *testing.T) {
+	// Server accepts the request but answers the wrong count.
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"content":[{"type":"text","text":"{\"red_squares\": 2}"}],"stop_reason":"end_turn","usage":{"input_tokens":10,"output_tokens":5}}`)
+	}))
+	defer server.Close()
+	client := New(server.URL, "test-key", nil, false)
+	for _, c := range probeCases(client, messagesProbeProfile()) {
+		if c.ID() != "messages:probe-image-png" {
+			continue
+		}
+		res := c.Run(context.Background(), "m")
+		if res.Verdict != registry.VerdictFail || !strings.Contains(res.Detail, "fact image_answer_ok") {
+			t.Errorf("res = %+v, want FAIL fact image_answer_ok", res)
+		}
+		return
+	}
+	t.Fatal("messages:probe-image-png not found")
 }
