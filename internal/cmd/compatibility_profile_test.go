@@ -76,11 +76,11 @@ func TestCompatibilityProfileMatch(t *testing.T) {
 			}
 		}
 	}
-	if total != 66 {
-		t.Errorf("total cases = %d, want 66 (35 + 31 probes)", total)
+	if total != 95 {
+		t.Errorf("total cases = %d, want 95 (35 + 60 probes)", total)
 	}
-	if probeCases != 31 {
-		t.Errorf("probe cases = %d, want 31", probeCases)
+	if probeCases != 60 {
+		t.Errorf("probe cases = %d, want 60", probeCases)
 	}
 }
 
@@ -151,6 +151,37 @@ func TestCompatibilityProfileMissingProbe(t *testing.T) {
 	}
 	if !strings.Contains(out, "NOT_RUN") || !strings.Contains(out, "probe not in profile") {
 		t.Errorf("output missing NOT_RUN probe:\n%s", out)
+	}
+}
+
+func TestCompatibilityOldProfileProbeNotRun(t *testing.T) {
+	server := httptest.NewServer(apiMockHandler(t))
+	defer server.Close()
+	cfg := writeConfig(t, t.TempDir(), server.URL)
+	profPath := filepath.Join(t.TempDir(), "old.yaml")
+	p := &profile.Profile{
+		Version:   profile.Version,
+		Model:     "m1",
+		Source:    "baseline-snapshot",
+		Generated: "2026-12-18T00:00:00Z",
+		Reviewed:  "2026-12-18",
+		Probes: map[string]profile.ProbeObservation{
+			"chat:probe-max-tokens-0": {Outcome: profile.OutcomeAccepted, HTTPStatus: 200},
+		},
+	}
+	if err := profile.Save(profPath, p); err != nil {
+		t.Fatal(err)
+	}
+
+	code, out := runRoot(t, "--config", cfg, "compatibility", "--profile", profPath, "chat:probe-max-completion-tokens-0")
+	if code != 1 {
+		t.Fatalf("exit code = %d, want 1\noutput:\n%s", code, out)
+	}
+	if !strings.Contains(out, "NOT_RUN") || !strings.Contains(out, "probe not in profile") {
+		t.Errorf("output missing NOT_RUN probe:\n%s", out)
+	}
+	if strings.Contains(out, "FAIL") {
+		t.Errorf("old profile should not produce FAIL:\n%s", out)
 	}
 }
 

@@ -373,7 +373,18 @@ func TestFormat(t *testing.T) {
 		"chat:probe-top_p-0", "chat:probe-top_p-1", "chat:probe-top_p-above",
 		"chat:probe-stop-16", "chat:probe-stop-17",
 		"chat:probe-logprobs-0", "chat:probe-logprobs-20", "chat:probe-logprobs-21",
-		"chat:probe-max-tokens-0",
+		"chat:probe-max-completion-tokens-0",
+		"chat:probe-reasoning-effort-none", "chat:probe-reasoning-effort-low", "chat:probe-reasoning-effort-high",
+		"chat:probe-reasoning-effort-max", "chat:probe-reasoning-effort-minimal", "chat:probe-reasoning-effort-invalid",
+		"chat:probe-thinking-disabled", "chat:probe-thinking-enabled",
+		"chat:probe-tool-choice-none", "chat:probe-tool-choice-required", "chat:probe-tool-choice-named",
+		"chat:probe-tool-name-128", "chat:probe-tool-name-129", "chat:probe-tool-name-invalid",
+		"chat:probe-tool-name-duplicate", "chat:probe-tool-schema-empty", "chat:probe-tool-strict",
+		"chat:probe-multi-tool", "chat:probe-tool-thinking",
+		"chat:probe-response-format-json-object", "chat:probe-response-format-json-schema", "chat:probe-response-format-invalid",
+		"chat:probe-max-tokens-field-0", "chat:probe-max-tokens-field-below",
+		"chat:probe-user-id-512", "chat:probe-user-id-513", "chat:probe-user-id-invalid",
+		"chat:probe-frequency-penalty", "chat:probe-presence-penalty",
 		"chat:auth-invalid", "chat:auth-missing", "chat:missing-model", "chat:missing-required", "chat:invalid-param"}
 	if len(cases) != len(want) {
 		t.Fatalf("got %d cases, want %d", len(cases), len(want))

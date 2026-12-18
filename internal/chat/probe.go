@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"llm-api-test/internal/cases"
 	"llm-api-test/internal/httpx"
@@ -69,7 +70,68 @@ func chatLogprobsPresent(res *Result) map[string]string {
 	return map[string]string{"logprobs_present": present}
 }
 
-// probeCases are the sampling/parameter probes for the chat format.
+const (
+	chatProbePrompt = "Reply with exactly: OK"
+	chatToolPrompt  = "Call the record tool with code=probe, count=1, ok=true."
+	chatJSONPrompt  = `Return a JSON object: {"ok": true}`
+)
+
+// chatCapabilityBody is the minimal request used by capability probes.
+func chatCapabilityBody(model, prompt string) map[string]any {
+	return map[string]any{
+		"model": model,
+		"messages": []any{
+			map[string]any{"role": "user", "content": prompt},
+		},
+		"max_tokens": 256,
+	}
+}
+
+// chatReasoningPresent records reasoning_content presence on a 2xx response.
+func chatReasoningPresent(res *Result) map[string]string {
+	if res == nil || res.Exchange.HTTPStatus < 200 || res.Exchange.HTTPStatus >= 300 {
+		return nil
+	}
+	v := "false"
+	if res.ReasoningContent != "" {
+		v = "true"
+	}
+	return map[string]string{"reasoning_present": v}
+}
+
+// chatToolCallPresent records tool_calls presence on a 2xx response.
+func chatToolCallPresent(res *Result) map[string]string {
+	if res == nil || res.Exchange.HTTPStatus < 200 || res.Exchange.HTTPStatus >= 300 {
+		return nil
+	}
+	v := "false"
+	if len(res.ToolCalls) > 0 {
+		v = "true"
+	}
+	return map[string]string{"tool_call_present": v}
+}
+
+// chatRecordTool builds a fresh function tool fixture with the given name.
+func chatRecordTool(name string) map[string]any {
+	return map[string]any{
+		"type": "function",
+		"function": map[string]any{
+			"name":        name,
+			"description": "Record the supplied values and return a receipt.",
+			"parameters": map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"code":  map[string]any{"type": "string"},
+					"count": map[string]any{"type": "integer"},
+					"ok":    map[string]any{"type": "boolean"},
+				},
+				"required": []any{"code", "count", "ok"},
+			},
+		},
+	}
+}
+
+// probeCases are the sampling and capability probes for the chat format.
 func probeCases(client *Client, prof *profile.Profile) []registry.CompatCase {
 	base := chatBaseBody
 	with := func(key string, val any) func(string) map[string]any {
@@ -90,6 +152,35 @@ func probeCases(client *Client, prof *profile.Profile) []registry.CompatCase {
 	mk := func(name, desc string, body func(string) map[string]any, facts func(*Result) map[string]string) registry.CompatCase {
 		return &probeCase{client: client, profile: prof, id: "chat:" + name, name: name, desc: desc, body: body, facts: facts}
 	}
+	capWith := func(prompt string, patch func(map[string]any)) func(string) map[string]any {
+		return func(model string) map[string]any {
+			b := chatCapabilityBody(model, prompt)
+			patch(b)
+			return b
+		}
+	}
+	off := func(b map[string]any) { b["reasoning_effort"] = "none" }
+	both := func(fns ...func(map[string]any)) func(map[string]any) {
+		return func(b map[string]any) {
+			for _, fn := range fns {
+				fn(b)
+			}
+		}
+	}
+	toolChoiceNamed := func(name string) map[string]any {
+		return map[string]any{"type": "function", "function": map[string]any{"name": name}}
+	}
+	jsonSchemaFormat := map[string]any{
+		"type": "json_schema",
+		"json_schema": map[string]any{
+			"name": "probe",
+			"schema": map[string]any{
+				"type":       "object",
+				"properties": map[string]any{"ok": map[string]any{"type": "boolean"}},
+				"required":   []any{"ok"},
+			},
+		},
+	}
 	return []registry.CompatCase{
 		mk("probe-temperature-0", "POST /v1/chat/completions probe temperature=0", with("temperature", 0), nil),
 		mk("probe-temperature-2", "POST /v1/chat/completions probe temperature=2", with("temperature", 2), nil),
@@ -103,6 +194,112 @@ func probeCases(client *Client, prof *profile.Profile) []registry.CompatCase {
 		mk("probe-logprobs-0", "POST /v1/chat/completions probe logprobs top_logprobs=0", withLogprobs(0), chatLogprobsPresent),
 		mk("probe-logprobs-20", "POST /v1/chat/completions probe logprobs top_logprobs=20", withLogprobs(20), chatLogprobsPresent),
 		mk("probe-logprobs-21", "POST /v1/chat/completions probe logprobs top_logprobs=21", withLogprobs(21), nil),
-		mk("probe-max-tokens-0", "POST /v1/chat/completions probe max_completion_tokens=0", with("max_completion_tokens", 0), nil),
+		mk("probe-max-completion-tokens-0", "POST /v1/chat/completions probe max_completion_tokens=0", with("max_completion_tokens", 0), nil),
+
+		// Thinking / reasoning.
+		mk("probe-reasoning-effort-none", "POST /v1/chat/completions probe reasoning_effort=none",
+			capWith(chatProbePrompt, func(b map[string]any) { b["reasoning_effort"] = "none" }), chatReasoningPresent),
+		mk("probe-reasoning-effort-low", "POST /v1/chat/completions probe reasoning_effort=low",
+			capWith(chatProbePrompt, func(b map[string]any) { b["reasoning_effort"] = "low" }), chatReasoningPresent),
+		mk("probe-reasoning-effort-high", "POST /v1/chat/completions probe reasoning_effort=high",
+			capWith(chatProbePrompt, func(b map[string]any) { b["reasoning_effort"] = "high" }), chatReasoningPresent),
+		mk("probe-reasoning-effort-max", "POST /v1/chat/completions probe reasoning_effort=max",
+			capWith(chatProbePrompt, func(b map[string]any) { b["reasoning_effort"] = "max" }), chatReasoningPresent),
+		mk("probe-reasoning-effort-minimal", "POST /v1/chat/completions probe reasoning_effort=minimal",
+			capWith(chatProbePrompt, func(b map[string]any) { b["reasoning_effort"] = "minimal" }), chatReasoningPresent),
+		mk("probe-reasoning-effort-invalid", "POST /v1/chat/completions probe reasoning_effort=invalid_effort",
+			capWith(chatProbePrompt, func(b map[string]any) { b["reasoning_effort"] = "invalid_effort" }), nil),
+		mk("probe-thinking-disabled", "POST /v1/chat/completions probe thinking.type=disabled",
+			capWith(chatProbePrompt, func(b map[string]any) { b["thinking"] = map[string]any{"type": "disabled"} }), chatReasoningPresent),
+		mk("probe-thinking-enabled", "POST /v1/chat/completions probe thinking.type=enabled",
+			capWith(chatProbePrompt, func(b map[string]any) { b["thinking"] = map[string]any{"type": "enabled"} }), chatReasoningPresent),
+
+		// Tools.
+		mk("probe-tool-choice-none", "POST /v1/chat/completions probe tool_choice=none",
+			capWith(chatToolPrompt, both(off, func(b map[string]any) {
+				b["tools"] = []any{chatRecordTool("record")}
+				b["tool_choice"] = "none"
+			})), chatToolCallPresent),
+		mk("probe-tool-choice-required", "POST /v1/chat/completions probe tool_choice=required",
+			capWith(chatToolPrompt, both(off, func(b map[string]any) {
+				b["tools"] = []any{chatRecordTool("record")}
+				b["tool_choice"] = "required"
+			})), chatToolCallPresent),
+		mk("probe-tool-choice-named", "POST /v1/chat/completions probe tool_choice named function",
+			capWith(chatToolPrompt, both(off, func(b map[string]any) {
+				b["tools"] = []any{chatRecordTool("record")}
+				b["tool_choice"] = toolChoiceNamed("record")
+			})), chatToolCallPresent),
+		mk("probe-tool-name-128", "POST /v1/chat/completions probe tool name length 128",
+			capWith(chatProbePrompt, both(off, func(b map[string]any) {
+				b["tools"] = []any{chatRecordTool(strings.Repeat("t", 128))}
+			})), nil),
+		mk("probe-tool-name-129", "POST /v1/chat/completions probe tool name length 129",
+			capWith(chatProbePrompt, both(off, func(b map[string]any) {
+				b["tools"] = []any{chatRecordTool(strings.Repeat("t", 129))}
+			})), nil),
+		mk("probe-tool-name-invalid", "POST /v1/chat/completions probe tool name invalid characters",
+			capWith(chatProbePrompt, both(off, func(b map[string]any) {
+				b["tools"] = []any{chatRecordTool("bad name!")}
+			})), nil),
+		mk("probe-tool-name-duplicate", "POST /v1/chat/completions probe duplicate tool names",
+			capWith(chatProbePrompt, both(off, func(b map[string]any) {
+				b["tools"] = []any{chatRecordTool("record"), chatRecordTool("record")}
+			})), nil),
+		mk("probe-tool-schema-empty", "POST /v1/chat/completions probe empty tool schema",
+			capWith(chatProbePrompt, both(off, func(b map[string]any) {
+				tool := chatRecordTool("record")
+				fn := tool["function"].(map[string]any)
+				fn["parameters"] = map[string]any{"type": "object", "properties": map[string]any{}}
+				b["tools"] = []any{tool}
+			})), nil),
+		mk("probe-tool-strict", "POST /v1/chat/completions probe tool strict=true",
+			capWith(chatProbePrompt, both(off, func(b map[string]any) {
+				tool := chatRecordTool("record")
+				fn := tool["function"].(map[string]any)
+				fn["strict"] = true
+				b["tools"] = []any{tool}
+			})), nil),
+		mk("probe-multi-tool", "POST /v1/chat/completions probe multiple tools",
+			capWith(chatToolPrompt, both(off, func(b map[string]any) {
+				b["tools"] = []any{chatRecordTool("record"), chatRecordTool("receipt")}
+				b["tool_choice"] = "required"
+			})), chatToolCallPresent),
+		mk("probe-tool-thinking", "POST /v1/chat/completions probe thinking with required tool",
+			capWith(chatToolPrompt, func(b map[string]any) {
+				b["thinking"] = map[string]any{"type": "enabled"}
+				b["tools"] = []any{chatRecordTool("record")}
+				b["tool_choice"] = "required"
+			}), chatToolCallPresent),
+
+		// Structured output / output budget.
+		mk("probe-response-format-json-object", "POST /v1/chat/completions probe response_format=json_object",
+			capWith(chatJSONPrompt, both(off, func(b map[string]any) {
+				b["response_format"] = map[string]any{"type": "json_object"}
+			})), nil),
+		mk("probe-response-format-json-schema", "POST /v1/chat/completions probe response_format=json_schema",
+			capWith(chatJSONPrompt, both(off, func(b map[string]any) {
+				b["response_format"] = jsonSchemaFormat
+			})), nil),
+		mk("probe-response-format-invalid", "POST /v1/chat/completions probe response_format=invalid",
+			capWith(chatJSONPrompt, both(off, func(b map[string]any) {
+				b["response_format"] = map[string]any{"type": "invalid"}
+			})), nil),
+		mk("probe-max-tokens-field-0", "POST /v1/chat/completions probe max_tokens=0",
+			capWith(chatProbePrompt, both(off, func(b map[string]any) { b["max_tokens"] = 0 })), nil),
+		mk("probe-max-tokens-field-below", "POST /v1/chat/completions probe max_tokens=-1",
+			capWith(chatProbePrompt, both(off, func(b map[string]any) { b["max_tokens"] = -1 })), nil),
+
+		// Sampling / protocol additions.
+		mk("probe-user-id-512", "POST /v1/chat/completions probe user_id length 512",
+			capWith(chatProbePrompt, both(off, func(b map[string]any) { b["user_id"] = strings.Repeat("u", 512) })), nil),
+		mk("probe-user-id-513", "POST /v1/chat/completions probe user_id length 513",
+			capWith(chatProbePrompt, both(off, func(b map[string]any) { b["user_id"] = strings.Repeat("u", 513) })), nil),
+		mk("probe-user-id-invalid", "POST /v1/chat/completions probe user_id invalid characters",
+			capWith(chatProbePrompt, both(off, func(b map[string]any) { b["user_id"] = "bad user@id" })), nil),
+		mk("probe-frequency-penalty", "POST /v1/chat/completions probe frequency_penalty=0.5",
+			capWith(chatProbePrompt, both(off, func(b map[string]any) { b["frequency_penalty"] = 0.5 })), nil),
+		mk("probe-presence-penalty", "POST /v1/chat/completions probe presence_penalty=0.5",
+			capWith(chatProbePrompt, both(off, func(b map[string]any) { b["presence_penalty"] = 0.5 })), nil),
 	}
 }
