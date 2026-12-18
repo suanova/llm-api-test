@@ -2,7 +2,7 @@
 
 - 模型：`deepseek-flash`（DeepSeek-V4.1-Flash）；对照型号 `deepseek-v4-pro`（DeepSeek-V4-Pro-0813）。旧模型名 `deepseek-v4-flash`、`deepseek-v4-flash-vision-exp` 仍可调用，实际由 DeepSeek-V4.1-Flash 提供服务。
 - 官方文档来源：DeepSeek API 文档冻结快照（2026-09-24 抓取，19 个页面，见参考包 `DeepSeek-V4.1-Flash_test_tools_20261012/official/官方来源索引.md`；整理自同目录 `官方字段与事件字典.md` 与 `sources/SRC-*.txt`）。**2026-12-18 未联网重新核对官网**；每次正式准入前按当时官网刷新本表。
-- 基线实测：`profiles/deepseek-flash.yaml` + `baselines/deepseek-flash/*.json`（2026-12-18，`llm-api-test 01fe705`）。
+- 基线实测：`profiles/deepseek-flash.yaml` + `baselines/deepseek-flash/*.json`（2026-12-18，`llm-api-test` 能力 probe 分支 `2fbcca1`）。
 - 性质：字段层契约，不是通过清单。「请求被接受」不等于参数语义生效；不把通用平台 Schema 的全部枚举自动归给本型号。
 - 标记：`[C]` 通用采样/协议参数；`[M]` 模型能力相关；`[P]` 协议兼容/忽略字段。
 - 覆盖列：**参考包** = 参考包 `cases.json`（524 行素材，356 条启用素材）；**我们** = 当前 `llm-api-test`（默认 35 条 compat + 124 条 probe）。

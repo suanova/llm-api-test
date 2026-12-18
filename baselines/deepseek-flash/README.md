@@ -8,7 +8,9 @@ Baseline standard reference for supplier admission (cuberouter): a supplier of
   - Anthropic-style: `https://api.deepseek.com/anthropic` (messages)
 - Model: `deepseek-flash` (DeepSeek-V4.1-Flash)
 - Baseline date: 2026-12-18
-- Tool: `llm-api-test 01fe705` (main after PR #28)
+- Tool: `llm-api-test` at `2fbcca1` (capability-probe branch; profile and self-check evidence
+  regenerated with this build; default compat and latency/cache evidence were produced earlier
+  at `01fe705`)
 - Profile: `profiles/deepseek-flash.yaml` (124 probes: chat 42 + responses 52 + messages 30 — 31 sampling-boundary + 93 capability probes; 89 accepted / 35 rejected; `reviewed: 2026-12-18`)
 - Official contract: `official-contract.md` (DeepSeek docs frozen snapshot 2026-09-24 + coverage/gap analysis)
 - Local configs (gitignored, hold the API key): `upstream.config/config.deepseek.yaml`,
@@ -22,7 +24,7 @@ Baseline standard reference for supplier admission (cuberouter): a supplier of
 | `compat-{chat,responses,messages}-profile.json` | self-check with `--profile` (default cases + 124 probes; all probes matched) |
 | `latency-{chat,responses,messages}.json` | `--scenario all`: short / long-input / long-output, 20×1 serial, fresh connection, reasoning-effort none |
 | `cache-groups-{chat,responses,messages}.json` | `--design groups`: 8 groups × 4 phases, cache-wait 3s, reasoning-effort none; messages ran with `--messages-total-input exclusive` |
-| `../../profiles/deepseek-flash.yaml` | reviewed compatibility probe baseline (31 probes) |
+| `../../profiles/deepseek-flash.yaml` | reviewed compatibility probe baseline (124 probes) |
 | `official-contract.md` | official parameter contract, reference-package coverage, gaps, doc-vs-baseline differences |
 
 Text reports and progress logs are not stored; JSON artifacts carry the same
@@ -41,9 +43,9 @@ data (`-o` output) and the tables below summarize them.
 - **Cache** — run `--design groups --groups 8 --cache-wait 3s --reasoning-effort none` per format
   (messages adds `--messages-total-input exclusive`); compare warm hit rate, token coverage,
   cold pollution, and the signed paired warm−cold TTFT median.
-- **Not in this baseline yet**: throughput, soak, vision inputs, capability-parameter probes
-  (thinking/effort, tools matrix, structured output, protocol compat fields) — see
-  `official-contract.md` §9 for the coverage gaps.
+- **Not in this baseline yet**: throughput, soak, vision inputs, and the remaining gaps listed in
+  `official-contract.md` §9 (semantic assertions, multi-turn/context contract probes,
+  Files/prefix/FIM).
 
 ## Results
 
