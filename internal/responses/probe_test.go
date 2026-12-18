@@ -107,6 +107,12 @@ func newResponsesProbeServer(t *testing.T) *httptest.Server {
 			w.WriteHeader(http.StatusBadRequest)
 			io.WriteString(w, `{"error":{"type":"invalid_request_error","param":"`+param+`"}}`)
 		}
+		if v, ok := body["stream"]; ok {
+			if _, isBool := v.(bool); !isBool {
+				reject("stream")
+				return
+			}
+		}
 		if v, ok := body["temperature"].(float64); ok && (v < 0 || v > 2) {
 			reject("temperature")
 			return
@@ -225,6 +231,7 @@ func responsesProbeProfile() *profile.Profile {
 		"responses:probe-temperature-below":        true,
 		"responses:probe-temperature-above":        true,
 		"responses:probe-top_p-above":              true,
+		"responses:probe-stream-invalid":           true,
 		"responses:probe-max-tokens-0":             true,
 		"responses:probe-reasoning-effort-invalid": true,
 		"responses:probe-text-format-invalid":      true,
@@ -244,25 +251,30 @@ func responsesProbeProfile() *profile.Profile {
 		"responses:probe-image-role-assistant":     true,
 	}
 	facts := map[string]map[string]string{
-		"responses:probe-reasoning-effort-none": {"reasoning_present": "false"},
-		"responses:probe-reasoning-effort-low":  {"reasoning_present": "true"},
-		"responses:probe-reasoning-effort-high": {"reasoning_present": "true"},
-		"responses:probe-reasoning-effort-max":  {"reasoning_present": "true"},
-		"responses:probe-reasoning-default":     {"reasoning_present": "true"},
-		"responses:probe-tool-choice-none":      {"tool_call_present": "false"},
-		"responses:probe-tool-choice-required":  {"tool_call_present": "true"},
-		"responses:probe-tool-choice-named":     {"tool_call_present": "true"},
-		"responses:probe-multi-tool":            {"tool_call_present": "true"},
-		"responses:probe-image-png":             {"image_answer_ok": "true"},
-		"responses:probe-image-jpeg":            {"image_answer_ok": "true"},
-		"responses:probe-image-gif":             {"image_answer_ok": "true"},
-		"responses:probe-image-webp":            {"image_answer_ok": "true"},
-		"responses:probe-image-detail-low":      {"image_answer_ok": "true"},
-		"responses:probe-image-detail-high":     {"image_answer_ok": "true"},
-		"responses:probe-image-detail-auto":     {"image_answer_ok": "true"},
-		"responses:probe-image-developer-role":  {"image_answer_ok": "true"},
-		"responses:probe-image-mime-mismatch":   {"image_answer_ok": "true"},
-		"responses:probe-two-images":            {"image_answer_ok": "true"},
+		"responses:probe-reasoning-effort-none":    {"reasoning_present": "false"},
+		"responses:probe-reasoning-effort-low":     {"reasoning_present": "true"},
+		"responses:probe-reasoning-effort-high":    {"reasoning_present": "true"},
+		"responses:probe-reasoning-effort-max":     {"reasoning_present": "true"},
+		"responses:probe-reasoning-effort-minimal": {"reasoning_present": "true"},
+		"responses:probe-reasoning-effort-medium":  {"reasoning_present": "true"},
+		"responses:probe-reasoning-effort-xhigh":   {"reasoning_present": "true"},
+		"responses:probe-reasoning-effort-ultra":   {"reasoning_present": "true"},
+		"responses:probe-reasoning-default":        {"reasoning_present": "true"},
+		"responses:probe-tool-choice-none":         {"tool_call_present": "false"},
+		"responses:probe-tool-choice-required":     {"tool_call_present": "true"},
+		"responses:probe-tool-choice-named":        {"tool_call_present": "true"},
+		"responses:probe-tool-thinking-required":   {"tool_call_present": "true"},
+		"responses:probe-multi-tool":               {"tool_call_present": "true"},
+		"responses:probe-image-png":                {"image_answer_ok": "true"},
+		"responses:probe-image-jpeg":               {"image_answer_ok": "true"},
+		"responses:probe-image-gif":                {"image_answer_ok": "true"},
+		"responses:probe-image-webp":               {"image_answer_ok": "true"},
+		"responses:probe-image-detail-low":         {"image_answer_ok": "true"},
+		"responses:probe-image-detail-high":        {"image_answer_ok": "true"},
+		"responses:probe-image-detail-auto":        {"image_answer_ok": "true"},
+		"responses:probe-image-developer-role":     {"image_answer_ok": "true"},
+		"responses:probe-image-mime-mismatch":      {"image_answer_ok": "true"},
+		"responses:probe-two-images":               {"image_answer_ok": "true"},
 	}
 	probes := map[string]profile.ProbeObservation{}
 	for _, c := range probeCases(New("http://unused", "k", nil, false), nil) {
@@ -284,8 +296,8 @@ func TestResponsesProbesMatchProfile(t *testing.T) {
 	defer server.Close()
 	serverClient := New(server.URL, "test-key", nil, false)
 	probes := probeCases(serverClient, responsesProbeProfile())
-	if len(probes) != 68 {
-		t.Fatalf("probes = %d, want 68", len(probes))
+	if len(probes) != 75 {
+		t.Fatalf("probes = %d, want 75", len(probes))
 	}
 	for _, c := range probes {
 		if c.Intent() != registry.IntentProbe {
@@ -318,11 +330,41 @@ func TestResponsesProbeRequestShapes(t *testing.T) {
 		"responses:probe-top_p-0":           func(t *testing.T, b map[string]any) { assertProbeFloat(t, b, "top_p", 0) },
 		"responses:probe-top_p-1":           func(t *testing.T, b map[string]any) { assertProbeFloat(t, b, "top_p", 1) },
 		"responses:probe-top_p-above":       func(t *testing.T, b map[string]any) { assertProbeFloat(t, b, "top_p", 1.1) },
-		"responses:probe-max-tokens-0":      func(t *testing.T, b map[string]any) { assertProbeFloat(t, b, "max_output_tokens", 0) },
+		"responses:probe-top_p-0.5":         func(t *testing.T, b map[string]any) { assertProbeFloat(t, b, "top_p", 0.5) },
+		"responses:probe-stream-invalid": func(t *testing.T, b map[string]any) {
+			if b["stream"] != "invalid" {
+				t.Errorf("stream = %#v, want invalid", b["stream"])
+			}
+		},
+		"responses:probe-max-tokens-0": func(t *testing.T, b map[string]any) { assertProbeFloat(t, b, "max_output_tokens", 0) },
 		"responses:probe-reasoning-effort-low": func(t *testing.T, b map[string]any) {
 			rs, _ := b["reasoning"].(map[string]any)
 			if rs["effort"] != "low" {
 				t.Errorf("reasoning = %#v, want effort low", b["reasoning"])
+			}
+		},
+		"responses:probe-reasoning-effort-minimal": func(t *testing.T, b map[string]any) {
+			rs, _ := b["reasoning"].(map[string]any)
+			if rs["effort"] != "minimal" {
+				t.Errorf("reasoning = %#v, want effort minimal", b["reasoning"])
+			}
+		},
+		"responses:probe-reasoning-effort-medium": func(t *testing.T, b map[string]any) {
+			rs, _ := b["reasoning"].(map[string]any)
+			if rs["effort"] != "medium" {
+				t.Errorf("reasoning = %#v, want effort medium", b["reasoning"])
+			}
+		},
+		"responses:probe-reasoning-effort-xhigh": func(t *testing.T, b map[string]any) {
+			rs, _ := b["reasoning"].(map[string]any)
+			if rs["effort"] != "xhigh" {
+				t.Errorf("reasoning = %#v, want effort xhigh", b["reasoning"])
+			}
+		},
+		"responses:probe-reasoning-effort-ultra": func(t *testing.T, b map[string]any) {
+			rs, _ := b["reasoning"].(map[string]any)
+			if rs["effort"] != "ultra" {
+				t.Errorf("reasoning = %#v, want effort ultra", b["reasoning"])
 			}
 		},
 		"responses:probe-reasoning-default": func(t *testing.T, b map[string]any) {
@@ -347,6 +389,19 @@ func TestResponsesProbeRequestShapes(t *testing.T) {
 			tc, _ := b["tool_choice"].(map[string]any)
 			if tc["type"] != "function" || tc["name"] != "record" {
 				t.Errorf("tool_choice = %#v, want function record", b["tool_choice"])
+			}
+		},
+		"responses:probe-tool-thinking-required": func(t *testing.T, b map[string]any) {
+			rs, _ := b["reasoning"].(map[string]any)
+			if rs["effort"] != "high" {
+				t.Errorf("reasoning = %#v, want effort high", b["reasoning"])
+			}
+			if b["tool_choice"] != "required" {
+				t.Errorf("tool_choice = %#v, want required", b["tool_choice"])
+			}
+			tools, _ := b["tools"].([]any)
+			if len(tools) != 1 {
+				t.Errorf("tools = %#v, want 1", b["tools"])
 			}
 		},
 		"responses:probe-compat-previous-response-id": func(t *testing.T, b map[string]any) {
