@@ -2,14 +2,14 @@
 
 - 模型：`deepseek-flash`（DeepSeek-V4.1-Flash）；对照型号 `deepseek-v4-pro`（DeepSeek-V4-Pro-0813）。旧模型名 `deepseek-v4-flash`、`deepseek-v4-flash-vision-exp` 仍可调用，实际由 DeepSeek-V4.1-Flash 提供服务。
 - 官方文档来源：DeepSeek API 文档冻结快照（2026-09-24 抓取，19 个页面，见参考包 `DeepSeek-V4.1-Flash_test_tools_20261012/official/官方来源索引.md`；整理自同目录 `官方字段与事件字典.md` 与 `sources/SRC-*.txt`）。**2026-12-18 未联网重新核对官网**；每次正式准入前按当时官网刷新本表。
-- 基线实测：`profiles/deepseek-flash.yaml` + `baselines/deepseek-flash/*.json`（2026-12-18，`llm-api-test` 能力 probe 分支 `2fbcca1`）。
+- 基线实测：`profiles/deepseek-flash.yaml` + `baselines/deepseek-flash/*.json`（2026-12-18，`llm-api-test` 视觉 probe 分支 `434cc96`）。
 - 性质：字段层契约，不是通过清单。「请求被接受」不等于参数语义生效；不把通用平台 Schema 的全部枚举自动归给本型号。
 - 标记：`[C]` 通用采样/协议参数；`[M]` 模型能力相关；`[P]` 协议兼容/忽略字段。
-- 覆盖列：**参考包** = 参考包 `cases.json`（524 行素材，356 条启用素材）；**我们** = 当前 `llm-api-test`（默认 35 条 compat + 124 条 probe）。
+- 覆盖列：**参考包** = 参考包 `cases.json`（524 行素材，356 条启用素材）；**我们** = 当前 `llm-api-test`（默认 35 条 compat + 163 条 probe）。
 
 ## 1. 模型级能力（官方模型兼容表）
 
-| 能力 | 官方要点（deepseek-flash / deepseek-v4-pro） | 参考包覆盖（代表用例） | 我们现状（124 probes） |
+| 能力 | 官方要点（deepseek-flash / deepseek-v4-pro） | 参考包覆盖（代表用例） | 我们现状（163 probes） |
 |---|---|---|---|
 | 思考模式 | 两型号都支持非思考与思考模式，**默认开启**，effort 默认 `high`；切换字段见 §5 | `default_thinking`、`thinking_disabled_only_*`、`effort_*`、`thinking_required_tool`、`ignored_budget`、`tool_thinking_*` | 能力 probe 覆盖三协议 thinking/effort 档位、非法值、summary、budget ignored（facts `reasoning_present`）；默认冒烟 + benchmark/cache `--reasoning-effort` |
 | 上下文长度 | 两型号 1M | `intentional_truncation` 等截断类；无 1M 全量测试 | benchmark `--input-tokens`（性能非兼容）；无上下文上限兼容测试 |
@@ -20,7 +20,7 @@
 | Anthropic API | 两型号支持，base_url `https://api.deepseek.com/anthropic`；header 与字段支持情况见 §4；Claude 模型名映射：`claude-opus*`→v4-pro，`claude-haiku*`/`claude-sonnet*`→flash，不支持的模型名→flash | `anthropic_bearer`、`compat_*`、`ignored_budget`、`ignored_compatibility_fields` | 默认 11 条 + 30 条 probe（10 采样 + 20 能力），走 anthropic 风格 config |
 | 对话前缀续写（Beta） | 两型号支持；需 base_url `https://api.deepseek.com/beta`；最后一条 assistant 消息 + `prefix: true`；思考模式可带 `reasoning_content`（Beta） | `prefix_beta_observe` | 无 |
 | FIM 补全（Beta） | 两型号**仅非思考模式**支持；base_url `https://api.deepseek.com/beta`；completions API 带 `prompt`/`suffix`；最大补全 4K | 未见启用用例 | 无 |
-| 图像理解 | **仅 deepseek-flash 支持**，v4-pro 不支持；格式/大小/角色限制见 §7 | `vision_*`、`image_*`、`two_images`、`file_data_inline_image`、`image_tool_output` 等大量用例 | 未覆盖（缺口；benchmark/cache 均为纯文本） |
+| 图像理解 | **仅 deepseek-flash 支持**，v4-pro 不支持；格式/大小/角色限制见 §7 | `vision_*`、`image_*`、`two_images`、`file_data_inline_image`、`image_tool_output` 等大量用例 | **已覆盖**：39 条 vision probe（内联 PNG/JPEG/GIF/WebP、detail、MIME mismatch、file_data、developer role、两图、corrupt、角色、missing/two sources）；外部 URL/Files API/尺寸上限未覆盖 |
 | 并发限制 | flash 2500 / v4-pro 500；账号粒度、与 API key 无关；超限返回 429；可用 `user_id` 做 KVCache/调度隔离 | 参考包不做容量压测 | latency/throughput 并发、`--rps/--duration` rate 模式（性能/容量，不是 compatibility probe） |
 | 计费与缓存 | 定价见 SRC-002；上下文硬盘缓存默认开启，命中字段 `prompt_cache_hit_tokens` / `prompt_cache_miss_tokens`，规则见 §8 | `cache` 用例、`performance*` 素材 | `cache` 命令（session/groups）覆盖三协议，实测见基线 |
 
@@ -127,7 +127,7 @@
 | 限制 | 外部 URL ≤8192 字符且 60s 内下载；请求体 ≤48 MiB；单图 ≤32 MiB（base64/URL）或 64 MiB（file_id）；单请求 ≤600 张图；单请求图片总大小 ≤64 MiB（不含 file_id），含 file_id 最高 200 MiB；单边 ≤8192 px（单请求 ≥15 张图时 ≤4096 px） |
 | 角色限制 | messages：图片在 user/tool 消息中支持，文档类内容块不支持；responses：`input_image` 仅 user/developer 消息及 function_call_output/custom_tool_call_output 的 output 中支持，system/assistant 含图 400，不支持文件输入 |
 | 参考包覆盖 | `vision_PNG/JPEG/GIF/WEBP/corrupt/no_image`、`two_images`、`image_detail_{auto,low,high,invalid_detail}`、`image_mime_mismatch`、`image_role_system/assistant`、`image_public_url`、`image_tool_output`、`image_custom_tool_output`、`file_data_inline_image`、`image_missing_source`、`image_two_sources` 等 |
-| 我们现状 | **完全没有视觉用例**；若产品要求图像理解准入，需要补 probe/用例（优先内联 base64 PNG/JPEG 小图，避免依赖外部 URL） |
+| 我们现状 | **已覆盖**：39 条 vision probe（内联 base64 PNG/JPEG/GIF/WebP、detail low/high/auto/invalid、MIME mismatch、chat file_data、responses developer role、两图、corrupt、system/assistant 角色、responses missing/two sources）；未覆盖：外部 URL 下载、Files API `file_id`、尺寸/数量上限、document 内容块 |
 
 ## 8. 缓存、上下文、端点与错误
 
@@ -144,15 +144,15 @@
 
 ## 9. 覆盖对照与缺口汇总
 
-更新：2026-12-18 能力 probe 落地后（35 默认 + 124 probe：31 采样边界 + 93 能力）。
+更新：2026-12-18 能力 + 视觉 probe 落地后（35 默认 + 163 probe：31 采样边界 + 93 能力 + 39 视觉）。
 
-| 能力域 | 参考包（356 启用素材） | 我们（35 默认 + 124 probe） | 剩余缺口 / 后续 |
+| 能力域 | 参考包（356 启用素材） | 我们（35 默认 + 163 probe） | 剩余缺口 / 后续 |
 |---|---|---|---|
 | 采样/通用参数 | temperature 0/2/-0.1/2.1、top_p 0/0.5/1.1、stop 16/17/too_many、logprobs/top_logprobs 0/20/21、user_id 9/512/513、penalties ignored | **已覆盖**：三协议 temperature 边界、top_p 0/1/1.1、stop 16/17、logprobs 0/20/21、max tokens 0/-1、user_id/user 512/513/非法字符、penalties | top_p 0.5 语义感受、stop 单字符串、长上下文/上限档位 |
 | 思考/推理 | effort 全档位 + invalid + default/disabled + budget ignored + thinking_required_tool + tool_thinking | **已覆盖**：chat `reasoning_effort` none/low/high/max/minimal/invalid + `thinking` 开关；responses `reasoning.effort` + `summary` + default + invalid；messages `thinking` 开关/`budget_tokens` ignored + `output_config.effort` low/high/max/invalid；facts `reasoning_present`；默认用例含 thinking/reasoning 冒烟 | 语义断言（effort 档位是否改变 reasoning 长度/质量）、多轮 reasoning 回传规则 |
 | 工具调用 | tool_choice 三模式、multi_tool、schema 5 种边界、strict、custom apply_patch、并行字段忽略、缺失/孤儿 output | **已覆盖**：三协议 tool_choice 模式、tool name 128/129/非法/重名、空 schema、strict、multi-tool、responses custom apply_patch / 未知 custom、builtin web_search、chat thinking+tool、messages disable_parallel / tool cache_control；facts `tool_call_present`；默认工具闭环 | 多工具 distinct receipts、strict 输出校验、思考模式工具历史回传的完整闭环 |
 | 结构化输出/解码 | json True/False、json_escape、invalid_response_format、responses text、verbosity | **已覆盖**：chat `response_format` json_object/json_schema/invalid；responses `text.format` text/json_object/json_schema/invalid + verbosity + top_logprobs 0/20/21；max token 边界 | JSON 合法性/转义断言（官方 doc 提到 json_object 可能空 content，暂不 assert）、截断结束状态 |
-| 视觉 | 50+ 条（格式/尺寸/角色/工具输出/错误源） | **未覆盖** | 单独一刀：内联 PNG/JPEG/GIF/WebP、detail、mime mismatch、角色、两图（flash 支持 / v4-pro 不支持） |
+| 视觉 | 50+ 条（格式/尺寸/角色/工具输出/错误源） | **已覆盖**：39 条 vision probe（内联 PNG/JPEG/GIF/WebP、detail low/high/auto/invalid、MIME mismatch、chat file_data、responses developer role、两图、corrupt、system/assistant 角色、responses missing/two sources；facts `image_answer_ok`） | 外部 URL 下载、Files API `file_id`、尺寸/数量上限、document/音视频输入、视觉质量评分 |
 | 协议兼容字段 | responses `compat_*` 14 项、anthropic `compat_*` 7 项 + ignored 字段 | **已覆盖**：responses 14 个 compat 字段 probe；messages container/mcp_servers/service_tier/top_k/metadata user_id/other probe；默认冒烟 cache_control/prompt_cache_key 等 | anthropic 不支持 content block 类型、流式 custom tool call、mid-conversation system/tool 插入 |
 | 多轮/上下文 | multiturn、system 中途插入、工具中途插入、intentional_truncation、call_id 配对 | 默认 system/instructions + cache session 多轮（用途缓存）；无多轮契约 probe | 多轮契约、mid-conversation system/tool 插入、截断结束状态、1M 上下文档位 |
 | 端点/其他 | prefix_beta、Files API、models 列表等 | 无 | 视产品需要：prefix/FIM（需 /beta base_url）、Files API、unknown model 映射 |
@@ -160,7 +160,7 @@
 
 ## 10. 基线实测 vs 官方文档（2026-12-18，已知差异与注意点）
 
-2026-12-18 用 124 条 probe 对 DeepSeek 官方生成 `profiles/deepseek-flash.yaml`（89 accepted / 35 rejected）并回测 124/124 PASS；以下为与官方文档/通用预期的差异与实测确认：
+2026-12-18 用 163 条 probe 对 DeepSeek 官方生成 `profiles/deepseek-flash.yaml`（118 accepted / 45 rejected）并回测 163/163 PASS；以下为与官方文档/通用预期的差异与实测确认：
 
 1. **chat `max_completion_tokens` 被忽略**：官方字段是 `max_tokens`（1..393216）。实测：`max_completion_tokens` -1/0 → 200；`max_tokens` 0 → 400，-1 → 422。默认 `chat:invalid-param` 在官方基线为 FAIL（预期事实，不是工具故障）；`chat:probe-max-completion-tokens-0` accepted，`chat:probe-max-tokens-field-0` rejected 400 / `-field-below` rejected 422。
 2. **messages `temperature: 1.1` accepted**：符合 DeepSeek 官方 Anthropic 兼容表（[0,2]），不是通用 Anthropic 的 [0,1]；`-0.1` rejected。
@@ -173,3 +173,6 @@
 9. **工具边界与文档一致**：tool name 128 accepted，129/非法字符/重复名 rejected 400（chat/responses）；空 schema、strict accepted；responses custom `apply_patch` accepted、未知 custom rejected 400、builtin `web_search` accepted；chat thinking+tools accepted 且 `tool_call_present: true`。
 10. **思考模式 facts**：chat `reasoning_effort` none → `reasoning_present: false`，low/high/max/minimal → true，invalid → rejected 422；`thinking` disabled → false / enabled → true；responses `reasoning.effort` none → false，low/high/max/default → true，invalid → 422；messages thinking disabled → false / enabled → true，`budget_tokens: 1` accepted 且 reasoning present（被忽略），`output_config.effort` low/high/max accepted 且 reasoning present，invalid → 422。facts 只证明 reasoning 内容存在，不证明强度语义。
 11. **思考模式默认开启**：temperature 探针在默认思考模式下接受/拒绝边界可能只是校验，不代表采样语义生效；能力 probe 使用显式 reasoning 控制字段。
+12. **视觉正例全部通过**：PNG/JPEG/GIF/WebP、detail low/high/auto、MIME mismatch（PNG 字节声明 image/jpeg，验证按内容识别）、chat `file_data`、responses `developer` role、两张图（答案 6）在三协议均 accepted 且 `image_answer_ok: true`；`detail: invalid_detail` rejected 422（chat/responses）；corrupt 图 rejected 400；responses `input_image` 缺 source rejected 400、双 source rejected 422。
+13. **视觉角色差异**：`system` role 图片在 chat/responses/messages 三协议均 **accepted 200**（responses 文档称 system/assistant 图片 400，但 system 实测 accepted；probe 记录 accepted，无 fact）；`assistant` role 图片三协议均 rejected 400。
+

@@ -1,15 +1,78 @@
 version: 1
 model: deepseek-flash
 source: baseline-snapshot
-generated: '2026-12-18T05:56:45Z'
+generated: '2026-12-18T06:59:04Z'
 reviewed: '2026-12-18'
-review_note: 'reviewed 2026-12-18: 124 probes (31 sampling-boundary + 93 capability)
-  from DeepSeek official https://api.deepseek.com (chat, responses) and https://api.deepseek.com/anthropic
-  (messages)'
+review_note: 'reviewed 2026-12-18: 163 probes (31 sampling-boundary + 93 capability
+  + 39 vision) from DeepSeek official https://api.deepseek.com (chat, responses) and
+  https://api.deepseek.com/anthropic (messages)'
 probes:
   chat:probe-frequency-penalty:
     outcome: accepted
     http_status: 200
+  chat:probe-image-corrupt:
+    outcome: rejected
+    http_status: 400
+    error_type: invalid_request_error
+    error_code: invalid_request_error
+  chat:probe-image-detail-auto:
+    outcome: accepted
+    http_status: 200
+    facts:
+      image_answer_ok: 'true'
+  chat:probe-image-detail-high:
+    outcome: accepted
+    http_status: 200
+    facts:
+      image_answer_ok: 'true'
+  chat:probe-image-detail-invalid:
+    outcome: rejected
+    http_status: 422
+    error_type: invalid_request_error
+    error_code: invalid_request_error
+  chat:probe-image-detail-low:
+    outcome: accepted
+    http_status: 200
+    facts:
+      image_answer_ok: 'true'
+  chat:probe-image-file-data:
+    outcome: accepted
+    http_status: 200
+    facts:
+      image_answer_ok: 'true'
+  chat:probe-image-gif:
+    outcome: accepted
+    http_status: 200
+    facts:
+      image_answer_ok: 'true'
+  chat:probe-image-jpeg:
+    outcome: accepted
+    http_status: 200
+    facts:
+      image_answer_ok: 'true'
+  chat:probe-image-mime-mismatch:
+    outcome: accepted
+    http_status: 200
+    facts:
+      image_answer_ok: 'true'
+  chat:probe-image-png:
+    outcome: accepted
+    http_status: 200
+    facts:
+      image_answer_ok: 'true'
+  chat:probe-image-role-assistant:
+    outcome: rejected
+    http_status: 400
+    error_type: invalid_request_error
+    error_code: invalid_request_error
+  chat:probe-image-role-system:
+    outcome: accepted
+    http_status: 200
+  chat:probe-image-webp:
+    outcome: accepted
+    http_status: 200
+    facts:
+      image_answer_ok: 'true'
   chat:probe-logprobs-0:
     outcome: accepted
     http_status: 200
@@ -178,6 +241,11 @@ probes:
     http_status: 400
     error_type: invalid_request_error
     error_code: invalid_request_error
+  chat:probe-two-images:
+    outcome: accepted
+    http_status: 200
+    facts:
+      image_answer_ok: 'true'
   chat:probe-user-id-512:
     outcome: accepted
     http_status: 200
@@ -210,6 +278,42 @@ probes:
   messages:probe-compat-top-k:
     outcome: accepted
     http_status: 200
+  messages:probe-image-corrupt:
+    outcome: rejected
+    http_status: 400
+    error_type: invalid_request_error
+  messages:probe-image-gif:
+    outcome: accepted
+    http_status: 200
+    facts:
+      image_answer_ok: 'true'
+  messages:probe-image-jpeg:
+    outcome: accepted
+    http_status: 200
+    facts:
+      image_answer_ok: 'true'
+  messages:probe-image-mime-mismatch:
+    outcome: accepted
+    http_status: 200
+    facts:
+      image_answer_ok: 'true'
+  messages:probe-image-png:
+    outcome: accepted
+    http_status: 200
+    facts:
+      image_answer_ok: 'true'
+  messages:probe-image-role-assistant:
+    outcome: rejected
+    http_status: 400
+    error_type: invalid_request_error
+  messages:probe-image-role-system:
+    outcome: accepted
+    http_status: 200
+  messages:probe-image-webp:
+    outcome: accepted
+    http_status: 200
+    facts:
+      image_answer_ok: 'true'
   messages:probe-max-tokens-0:
     outcome: rejected
     http_status: 400
@@ -304,6 +408,11 @@ probes:
     outcome: rejected
     http_status: 400
     error_type: invalid_request_error
+  messages:probe-two-images:
+    outcome: accepted
+    http_status: 200
+    facts:
+      image_answer_ok: 'true'
   responses:probe-builtin-web-search:
     outcome: accepted
     http_status: 200
@@ -357,6 +466,79 @@ probes:
     http_status: 400
     error_type: invalid_request_error
     error_code: invalid_request_error
+  responses:probe-image-corrupt:
+    outcome: rejected
+    http_status: 400
+    error_type: invalid_request_error
+    error_code: invalid_request_error
+  responses:probe-image-detail-auto:
+    outcome: accepted
+    http_status: 200
+    facts:
+      image_answer_ok: 'true'
+  responses:probe-image-detail-high:
+    outcome: accepted
+    http_status: 200
+    facts:
+      image_answer_ok: 'true'
+  responses:probe-image-detail-invalid:
+    outcome: rejected
+    http_status: 422
+    error_type: invalid_request_error
+    error_code: invalid_request_error
+  responses:probe-image-detail-low:
+    outcome: accepted
+    http_status: 200
+    facts:
+      image_answer_ok: 'true'
+  responses:probe-image-developer-role:
+    outcome: accepted
+    http_status: 200
+    facts:
+      image_answer_ok: 'true'
+  responses:probe-image-gif:
+    outcome: accepted
+    http_status: 200
+    facts:
+      image_answer_ok: 'true'
+  responses:probe-image-jpeg:
+    outcome: accepted
+    http_status: 200
+    facts:
+      image_answer_ok: 'true'
+  responses:probe-image-mime-mismatch:
+    outcome: accepted
+    http_status: 200
+    facts:
+      image_answer_ok: 'true'
+  responses:probe-image-missing-source:
+    outcome: rejected
+    http_status: 400
+    error_type: invalid_request_error
+    error_code: invalid_request_error
+  responses:probe-image-png:
+    outcome: accepted
+    http_status: 200
+    facts:
+      image_answer_ok: 'true'
+  responses:probe-image-role-assistant:
+    outcome: rejected
+    http_status: 400
+    error_type: invalid_request_error
+    error_code: invalid_request_error
+  responses:probe-image-role-system:
+    outcome: accepted
+    http_status: 200
+  responses:probe-image-two-sources:
+    outcome: rejected
+    http_status: 422
+    error_type: invalid_request_error
+    error_code: invalid_request_error
+  responses:probe-image-webp:
+    outcome: accepted
+    http_status: 200
+    facts:
+      image_answer_ok: 'true'
   responses:probe-max-tokens-0:
     outcome: rejected
     http_status: 400
@@ -495,6 +677,11 @@ probes:
     http_status: 400
     error_type: invalid_request_error
     error_code: invalid_request_error
+  responses:probe-two-images:
+    outcome: accepted
+    http_status: 200
+    facts:
+      image_answer_ok: 'true'
   responses:probe-user-512:
     outcome: accepted
     http_status: 200
