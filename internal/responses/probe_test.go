@@ -2,7 +2,9 @@ package responses
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"llm-api-test/internal/cases"
 	"llm-api-test/internal/profile"
 	"llm-api-test/internal/registry"
 )
@@ -43,6 +46,51 @@ func responsesReasoningOn(body map[string]any) bool {
 	}
 	effort, _ := r["effort"].(string)
 	return effort != "none"
+}
+
+func responsesProbeVision(body map[string]any) (int, string) {
+	images := 0
+	items, _ := body["input"].([]any)
+	for _, rawItem := range items {
+		item, _ := rawItem.(map[string]any)
+		role, _ := item["role"].(string)
+		blocks, _ := item["content"].([]any)
+		for _, rawBlock := range blocks {
+			block, _ := rawBlock.(map[string]any)
+			if block["type"] != "input_image" {
+				continue
+			}
+			u, hasURL := block["image_url"].(string)
+			_, hasFile := block["file_id"].(string)
+			if !hasURL && !hasFile {
+				return images, "input"
+			}
+			if hasURL && hasFile {
+				return images, "input"
+			}
+			if hasURL {
+				_, payload, ok := strings.Cut(u, ";base64,")
+				if !ok {
+					return images, "image_url"
+				}
+				if _, err := base64.StdEncoding.DecodeString(payload); err != nil {
+					return images, "image_url"
+				}
+			}
+			if d, _ := block["detail"].(string); d != "" {
+				switch d {
+				case "low", "high", "original", "auto":
+				default:
+					return images, "detail"
+				}
+			}
+			if role == "system" || role == "assistant" {
+				return images, "input"
+			}
+			images++
+		}
+	}
+	return images, ""
 }
 
 // newResponsesProbeServer applies responses probe acceptance rules and emits
@@ -115,7 +163,22 @@ func newResponsesProbeServer(t *testing.T) *httptest.Server {
 			reject("user")
 			return
 		}
+		images, imageReject := responsesProbeVision(body)
+		if imageReject != "" {
+			reject(imageReject)
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
+		if images > 0 {
+			text := fmt.Sprintf(`{"red_squares": %d}`, cases.VisionRedSquares*images)
+			out, _ := json.Marshal(map[string]any{
+				"output": []any{map[string]any{"type": "message", "content": []any{map[string]any{"type": "output_text", "text": text}}}},
+				"status": "completed",
+				"usage":  map[string]any{"input_tokens": 10, "output_tokens": 5},
+			})
+			w.Write(out)
+			return
+		}
 		output := []any{}
 		if responsesReasoningOn(body) {
 			output = append(output, map[string]any{
@@ -173,6 +236,12 @@ func responsesProbeProfile() *profile.Profile {
 		"responses:probe-user-513":                 true,
 		"responses:probe-user-invalid":             true,
 		"responses:probe-top-logprobs-21":          true,
+		"responses:probe-image-detail-invalid":     true,
+		"responses:probe-image-missing-source":     true,
+		"responses:probe-image-two-sources":        true,
+		"responses:probe-image-corrupt":            true,
+		"responses:probe-image-role-system":        true,
+		"responses:probe-image-role-assistant":     true,
 	}
 	facts := map[string]map[string]string{
 		"responses:probe-reasoning-effort-none": {"reasoning_present": "false"},
@@ -184,6 +253,16 @@ func responsesProbeProfile() *profile.Profile {
 		"responses:probe-tool-choice-required":  {"tool_call_present": "true"},
 		"responses:probe-tool-choice-named":     {"tool_call_present": "true"},
 		"responses:probe-multi-tool":            {"tool_call_present": "true"},
+		"responses:probe-image-png":             {"image_answer_ok": "true"},
+		"responses:probe-image-jpeg":            {"image_answer_ok": "true"},
+		"responses:probe-image-gif":             {"image_answer_ok": "true"},
+		"responses:probe-image-webp":            {"image_answer_ok": "true"},
+		"responses:probe-image-detail-low":      {"image_answer_ok": "true"},
+		"responses:probe-image-detail-high":     {"image_answer_ok": "true"},
+		"responses:probe-image-detail-auto":     {"image_answer_ok": "true"},
+		"responses:probe-image-developer-role":  {"image_answer_ok": "true"},
+		"responses:probe-image-mime-mismatch":   {"image_answer_ok": "true"},
+		"responses:probe-two-images":            {"image_answer_ok": "true"},
 	}
 	probes := map[string]profile.ProbeObservation{}
 	for _, c := range probeCases(New("http://unused", "k", nil, false), nil) {
@@ -205,8 +284,8 @@ func TestResponsesProbesMatchProfile(t *testing.T) {
 	defer server.Close()
 	serverClient := New(server.URL, "test-key", nil, false)
 	probes := probeCases(serverClient, responsesProbeProfile())
-	if len(probes) != 52 {
-		t.Fatalf("probes = %d, want 52", len(probes))
+	if len(probes) != 68 {
+		t.Fatalf("probes = %d, want 68", len(probes))
 	}
 	for _, c := range probes {
 		if c.Intent() != registry.IntentProbe {
@@ -291,6 +370,138 @@ func TestResponsesProbeRequestShapes(t *testing.T) {
 			}
 		},
 		"responses:probe-max-tokens-below": func(t *testing.T, b map[string]any) { assertProbeFloat(t, b, "max_output_tokens", -1) },
+		"responses:probe-image-png": func(t *testing.T, b map[string]any) {
+			items := responsesInputItems(t, b)
+			if len(items) != 1 {
+				t.Fatalf("input items = %d, want 1", len(items))
+			}
+			item, _ := items[0].(map[string]any)
+			if item["role"] != "user" {
+				t.Errorf("role = %v, want user", item["role"])
+			}
+			imgs := responsesImageBlocks(items)
+			if len(imgs) != 1 {
+				t.Fatalf("image blocks = %d, want 1", len(imgs))
+			}
+			if u, _ := imgs[0]["image_url"].(string); !strings.HasPrefix(u, "data:image/png;base64,") {
+				t.Errorf("image_url prefix = %q", u[:min(len(u), 30)])
+			}
+			if imgs[0]["detail"] != "original" {
+				t.Errorf("detail = %v, want original", imgs[0]["detail"])
+			}
+			if !responsesHasInputText(items, cases.VisionSinglePrompt) {
+				t.Errorf("missing VisionSinglePrompt input_text")
+			}
+		},
+		"responses:probe-image-webp": func(t *testing.T, b map[string]any) {
+			imgs := responsesImageBlocks(responsesInputItems(t, b))
+			if len(imgs) != 1 {
+				t.Fatalf("image blocks = %d, want 1", len(imgs))
+			}
+			if u, _ := imgs[0]["image_url"].(string); !strings.HasPrefix(u, "data:image/webp;base64,") {
+				t.Errorf("image_url prefix = %q", u[:min(len(u), 30)])
+			}
+		},
+		"responses:probe-image-detail-low": func(t *testing.T, b map[string]any) {
+			imgs := responsesImageBlocks(responsesInputItems(t, b))
+			if len(imgs) != 1 || imgs[0]["detail"] != "low" {
+				t.Errorf("image blocks = %#v, want detail low", imgs)
+			}
+		},
+		"responses:probe-image-detail-invalid": func(t *testing.T, b map[string]any) {
+			imgs := responsesImageBlocks(responsesInputItems(t, b))
+			if len(imgs) != 1 || imgs[0]["detail"] != "invalid_detail" {
+				t.Errorf("image blocks = %#v, want detail invalid_detail", imgs)
+			}
+		},
+		"responses:probe-image-developer-role": func(t *testing.T, b map[string]any) {
+			items := responsesInputItems(t, b)
+			item, _ := items[0].(map[string]any)
+			if item["role"] != "developer" {
+				t.Errorf("role = %v, want developer", item["role"])
+			}
+			if len(responsesImageBlocks(items)) != 1 {
+				t.Errorf("image blocks = %d, want 1", len(responsesImageBlocks(items)))
+			}
+		},
+		"responses:probe-image-mime-mismatch": func(t *testing.T, b map[string]any) {
+			imgs := responsesImageBlocks(responsesInputItems(t, b))
+			if len(imgs) != 1 {
+				t.Fatalf("image blocks = %d, want 1", len(imgs))
+			}
+			if u, _ := imgs[0]["image_url"].(string); !strings.HasPrefix(u, "data:image/jpeg;base64,iVBOR") {
+				t.Errorf("image_url prefix = %q", u[:min(len(u), 30)])
+			}
+		},
+		"responses:probe-image-missing-source": func(t *testing.T, b map[string]any) {
+			imgs := responsesImageBlocks(responsesInputItems(t, b))
+			if len(imgs) != 1 {
+				t.Fatalf("image blocks = %d, want 1", len(imgs))
+			}
+			if _, ok := imgs[0]["image_url"]; ok {
+				t.Errorf("missing-source block unexpectedly has image_url")
+			}
+			if _, ok := imgs[0]["file_id"]; ok {
+				t.Errorf("missing-source block unexpectedly has file_id")
+			}
+		},
+		"responses:probe-image-two-sources": func(t *testing.T, b map[string]any) {
+			imgs := responsesImageBlocks(responsesInputItems(t, b))
+			if len(imgs) != 1 {
+				t.Fatalf("image blocks = %d, want 1", len(imgs))
+			}
+			if _, ok := imgs[0]["image_url"].(string); !ok {
+				t.Errorf("two-sources block missing image_url")
+			}
+			if imgs[0]["file_id"] != "file-api-probe" {
+				t.Errorf("file_id = %v, want file-api-probe", imgs[0]["file_id"])
+			}
+		},
+		"responses:probe-two-images": func(t *testing.T, b map[string]any) {
+			items := responsesInputItems(t, b)
+			if len(responsesImageBlocks(items)) != 2 {
+				t.Errorf("image blocks = %d, want 2", len(responsesImageBlocks(items)))
+			}
+			if !responsesHasInputText(items, cases.VisionTwoPrompt) {
+				t.Errorf("missing VisionTwoPrompt input_text")
+			}
+		},
+		"responses:probe-image-corrupt": func(t *testing.T, b map[string]any) {
+			imgs := responsesImageBlocks(responsesInputItems(t, b))
+			if len(imgs) != 1 {
+				t.Fatalf("image blocks = %d, want 1", len(imgs))
+			}
+			if u, _ := imgs[0]["image_url"].(string); !strings.Contains(u, "not-valid-base64") {
+				t.Errorf("corrupt image_url = %q", u)
+			}
+		},
+		"responses:probe-image-role-system": func(t *testing.T, b map[string]any) {
+			items := responsesInputItems(t, b)
+			if len(items) != 2 {
+				t.Fatalf("input items = %d, want 2", len(items))
+			}
+			first, _ := items[0].(map[string]any)
+			if first["role"] != "system" || len(responsesImageBlocks([]any{first})) != 1 {
+				t.Errorf("first item = %#v, want system with image", first)
+			}
+			second, _ := items[1].(map[string]any)
+			if second["role"] != "user" || !responsesHasInputText(items[1:], "Reply with OK.") {
+				t.Errorf("second item = %#v, want user Reply with OK.", second)
+			}
+		},
+		"responses:probe-image-role-assistant": func(t *testing.T, b map[string]any) {
+			items := responsesInputItems(t, b)
+			if len(items) != 2 {
+				t.Fatalf("input items = %d, want 2", len(items))
+			}
+			if !responsesHasInputText(items[:1], "Reply with OK.") {
+				t.Errorf("first item missing Reply with OK.")
+			}
+			second, _ := items[1].(map[string]any)
+			if second["role"] != "assistant" || len(responsesImageBlocks([]any{second})) != 1 {
+				t.Errorf("second item = %#v, want assistant with image", second)
+			}
+		},
 	}
 	byID := map[string]registry.CompatCase{}
 	for _, c := range probeCases(client, nil) {
@@ -316,6 +527,44 @@ func assertProbeFloat(t *testing.T, body map[string]any, key string, want float6
 	if !ok || got != want {
 		t.Errorf("%s = %v, want %v", key, body[key], want)
 	}
+}
+
+func responsesInputItems(t *testing.T, body map[string]any) []any {
+	t.Helper()
+	items, ok := body["input"].([]any)
+	if !ok {
+		t.Fatalf("input = %#v, want array", body["input"])
+	}
+	return items
+}
+
+func responsesImageBlocks(items []any) []map[string]any {
+	var out []map[string]any
+	for _, rawItem := range items {
+		item, _ := rawItem.(map[string]any)
+		blocks, _ := item["content"].([]any)
+		for _, rawBlock := range blocks {
+			block, _ := rawBlock.(map[string]any)
+			if block["type"] == "input_image" {
+				out = append(out, block)
+			}
+		}
+	}
+	return out
+}
+
+func responsesHasInputText(items []any, text string) bool {
+	for _, rawItem := range items {
+		item, _ := rawItem.(map[string]any)
+		blocks, _ := item["content"].([]any)
+		for _, rawBlock := range blocks {
+			block, _ := rawBlock.(map[string]any)
+			if block["type"] == "input_text" && block["text"] == text {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func TestResponsesProbeObservationOnly(t *testing.T) {
@@ -358,4 +607,25 @@ func TestResponsesProbeReasoningFactMismatch(t *testing.T) {
 		return
 	}
 	t.Fatal("responses:probe-reasoning-effort-high not found")
+}
+
+func TestResponsesProbeImageFactMismatch(t *testing.T) {
+	// Server accepts the request but answers the wrong count.
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"output":[{"type":"message","content":[{"type":"output_text","text":"{\"red_squares\": 2}"}]}],"status":"completed","usage":{"input_tokens":10,"output_tokens":5}}`)
+	}))
+	defer server.Close()
+	client := New(server.URL, "test-key", nil, false)
+	for _, c := range probeCases(client, responsesProbeProfile()) {
+		if c.ID() != "responses:probe-image-png" {
+			continue
+		}
+		res := c.Run(context.Background(), "m")
+		if res.Verdict != registry.VerdictFail || !strings.Contains(res.Detail, "fact image_answer_ok") {
+			t.Errorf("res = %+v, want FAIL fact image_answer_ok", res)
+		}
+		return
+	}
+	t.Fatal("responses:probe-image-png not found")
 }

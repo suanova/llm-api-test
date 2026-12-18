@@ -710,6 +710,9 @@ func apiMockHandler(t *testing.T) http.HandlerFunc {
 				return responsesText(ans)
 			}
 		}
+		if st := probeVisionStatsFromBody(raw); st.Images > 0 {
+			return textPayload(fmt.Sprintf(`{"red_squares": %d}`, 3*st.Images))
+		}
 		switch {
 		case req.Instructions != nil && len(req.Tools) > 0:
 			responsesCacheTurns++
