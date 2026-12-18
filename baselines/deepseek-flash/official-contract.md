@@ -2,22 +2,22 @@
 
 - 模型：`deepseek-flash`（DeepSeek-V4.1-Flash）；对照型号 `deepseek-v4-pro`（DeepSeek-V4-Pro-0813）。旧模型名 `deepseek-v4-flash`、`deepseek-v4-flash-vision-exp` 仍可调用，实际由 DeepSeek-V4.1-Flash 提供服务。
 - 官方文档来源：DeepSeek API 文档冻结快照（2026-09-24 抓取，19 个页面，见参考包 `DeepSeek-V4.1-Flash_test_tools_20261012/official/官方来源索引.md`；整理自同目录 `官方字段与事件字典.md` 与 `sources/SRC-*.txt`）。**2026-12-18 未联网重新核对官网**；每次正式准入前按当时官网刷新本表。
-- 基线实测：`profiles/deepseek-flash.yaml` + `baselines/deepseek-flash/*.json`（2026-12-18，`llm-api-test` 视觉 probe 分支 `434cc96`）。
+- 基线实测：`profiles/deepseek-flash.yaml` + `baselines/deepseek-flash/*.json`（2026-12-18，`llm-api-test` 模型参数 probe 分支 `59d529c`）。
 - 性质：字段层契约，不是通过清单。「请求被接受」不等于参数语义生效；不把通用平台 Schema 的全部枚举自动归给本型号。
 - 标记：`[C]` 通用采样/协议参数；`[M]` 模型能力相关；`[P]` 协议兼容/忽略字段。
-- 覆盖列：**参考包** = 参考包 `cases.json`（524 行素材，356 条启用素材）；**我们** = 当前 `llm-api-test`（默认 35 条 compat + 163 条 probe）。
+- 覆盖列：**参考包** = 参考包 `cases.json`（524 行素材，356 条启用素材）；**我们** = 当前 `llm-api-test`（默认 35 条 compat + 194 条 probe）。
 
 ## 1. 模型级能力（官方模型兼容表）
 
-| 能力 | 官方要点（deepseek-flash / deepseek-v4-pro） | 参考包覆盖（代表用例） | 我们现状（163 probes） |
+| 能力 | 官方要点（deepseek-flash / deepseek-v4-pro） | 参考包覆盖（代表用例） | 我们现状（194 probes） |
 |---|---|---|---|
-| 思考模式 | 两型号都支持非思考与思考模式，**默认开启**，effort 默认 `high`；切换字段见 §5 | `default_thinking`、`thinking_disabled_only_*`、`effort_*`、`thinking_required_tool`、`ignored_budget`、`tool_thinking_*` | 能力 probe 覆盖三协议 thinking/effort 档位、非法值、summary、budget ignored（facts `reasoning_present`）；默认冒烟 + benchmark/cache `--reasoning-effort` |
+| 思考模式 | 两型号都支持非思考与思考模式，**默认开启**，effort 默认 `high`；切换字段见 §5 | `default_thinking`、`thinking_disabled_only_*`、`effort_*`、`thinking_required_tool`、`ignored_budget`、`tool_thinking_*` | 能力 probe 覆盖三协议 thinking/effort 档位与映射值（minimal/medium/xhigh/ultra）、默认思考、非法值、summary、budget ignored、思考+强制工具、chat 历史回传规则（facts `reasoning_present` / `tool_call_present`）；默认冒烟 + benchmark/cache `--reasoning-effort` |
 | 上下文长度 | 两型号 1M | `intentional_truncation` 等截断类；无 1M 全量测试 | benchmark `--input-tokens`（性能非兼容）；无上下文上限兼容测试 |
-| 输出长度 | 最大 384K；chat `max_tokens` 1..393216（默认非思考 8K / 思考 64K / effort=max 时 128K）；FIM 最大补全 4K | `error_max_tokens_zero/negative`、`zero_output_limit`、`negative_output_limit`、`intentional_truncation` | probe max token 0/-1 ×3（chat 另有 `max_tokens-field-0/-below` 与 `max_completion_tokens-0`）；chat 默认用例仍发 `max_completion_tokens`（官方字段是 `max_tokens`，见 §10） |
+| 输出长度 | 最大 384K；chat `max_tokens` 1..393216（默认非思考 8K / 思考 64K / effort=max 时 128K）；FIM 最大补全 4K | `error_max_tokens_zero/negative`、`zero_output_limit`、`negative_output_limit`、`intentional_truncation` | probe max token 0/-1 ×3（chat 另有 `max_tokens-field-0/-below`、`max-tokens-upper/over` 393216/393217 与 `max_completion_tokens-0`）；chat 默认用例仍发 `max_completion_tokens`（官方字段是 `max_tokens`，见 §10） |
 | JSON Output | 两型号支持；chat 仅 `response_format.type=json_object`（prompt 必须含 json 字样并给样例，可能返回空 content）；responses `text.format` 支持 text / json_object / json_schema | `json_True/False`、`json_escape_True/False`、`invalid_response_format`、`compat_text` | 默认 `chat:response_format`（json_object）、`responses:text.format`（json_schema）、`responses:text.verbosity`；probe 覆盖 response_format / text.format 各类型 + invalid |
 | Tool Calls | 两型号支持；仅 function 工具；名称唯一且约束见 §6；strict 模式（Beta）；思考模式支持工具调用（历史 `reasoning_content` 需回传）；中途插入工具调用仅 Anthropic/Responses 支持，Chat 不支持（但 Chat 支持中途插入 system） | `tool_True/False`、`tool_choice_*`、`multi_tool_*`、`tool_schema_*`、`tool_thinking_*`、`custom_apply_patch*` | 每协议 1 条 `tool-call` / `tool-use` 闭环；probe 覆盖 tool_choice 模式、tool name/schema 边界、strict、multi-tool、custom/builtin、thinking+tool、messages disable_parallel/cache_control |
-| Responses API | 两型号支持；支持/忽略/不支持字段见 §3 | 大量 `compat_*`、`responses_logprobs`、`custom_apply_patch*` | 默认 13 条 + 52 条 probe（8 采样 + 44 能力） |
-| Anthropic API | 两型号支持，base_url `https://api.deepseek.com/anthropic`；header 与字段支持情况见 §4；Claude 模型名映射：`claude-opus*`→v4-pro，`claude-haiku*`/`claude-sonnet*`→flash，不支持的模型名→flash | `anthropic_bearer`、`compat_*`、`ignored_budget`、`ignored_compatibility_fields` | 默认 11 条 + 30 条 probe（10 采样 + 20 能力），走 anthropic 风格 config |
+| Responses API | 两型号支持；支持/忽略/不支持字段见 §3 | 大量 `compat_*`、`responses_logprobs`、`custom_apply_patch*` | 默认 13 条 + 75 条 probe（10 采样 + 49 能力 + 16 视觉） |
+| Anthropic API | 两型号支持，base_url `https://api.deepseek.com/anthropic`；header 与字段支持情况见 §4；Claude 模型名映射：`claude-opus*`→v4-pro，`claude-haiku*`/`claude-sonnet*`→flash，不支持的模型名→flash | `anthropic_bearer`、`compat_*`、`ignored_budget`、`ignored_compatibility_fields` | 默认 11 条 + 50 条 probe（15 采样 + 26 能力 + 9 视觉），走 anthropic 风格 config |
 | 对话前缀续写（Beta） | 两型号支持；需 base_url `https://api.deepseek.com/beta`；最后一条 assistant 消息 + `prefix: true`；思考模式可带 `reasoning_content`（Beta） | `prefix_beta_observe` | 无 |
 | FIM 补全（Beta） | 两型号**仅非思考模式**支持；base_url `https://api.deepseek.com/beta`；completions API 带 `prompt`/`suffix`；最大补全 4K | 未见启用用例 | 无 |
 | 图像理解 | **仅 deepseek-flash 支持**，v4-pro 不支持；格式/大小/角色限制见 §7 | `vision_*`、`image_*`、`two_images`、`file_data_inline_image`、`image_tool_output` 等大量用例 | **已覆盖**：39 条 vision probe（内联 PNG/JPEG/GIF/WebP、detail、MIME mismatch、file_data、developer role、两图、corrupt、角色、missing/two sources）；外部 URL/Files API/尺寸上限未覆盖 |
@@ -29,15 +29,15 @@
 | 参数 | 标记 | 官方取值 / 行为 | 参考包覆盖 | 我们现状 |
 |---|---|---|---|---|
 | `model` | C | `deepseek-flash` 或 `deepseek-v4-pro` | 全部用例 | 默认全部用例 |
-| `messages` | C | role: `system`/`user`/`assistant`/`tool`；`system.content` 字符串；`user`/`tool.content` 可为字符串或块数组（`text`、`image_url`{url,detail}、`file`{file_id 或 file_data, filename}）；`assistant.content` 可为 null；`assistant.prefix`(Beta)、`assistant.reasoning_content`(Beta)；`tool` 消息需 `tool_call_id`；可中途插入 system 消息 | `system_instruction_*`、`multiturn_*`、`vision_*`、`file_data_inline_image`、`prefix_beta_observe` | 默认 `basic`/`system-message`/`tool-call` |
-| `thinking` | M | `{"type": "enabled"|"disabled"}`，默认 `enabled` | `default_thinking`、`thinking_disabled_only_*` | probe disabled/enabled（facts `reasoning_present`）；benchmark/cache 用 `--reasoning-effort` |
-| `reasoning_effort` | M | `none`/`low`/`high`/`max`（默认 `high`）；兼容映射：`minimal`→`low`，`medium`/`xhigh`→`high`（SRC-006 映射表另有 `ultra`→`max`） | `effort_minimal/low/medium/high/xhigh/max/ultra/invalid` | probe none/low/high/max/minimal/invalid（facts `reasoning_present`）；benchmark/cache `--reasoning-effort E` 透传 |
-| `max_tokens` | C | 1..393216；未设时非思考 8K、思考 64K（effort=max 时 128K） | `error_max_tokens_zero/negative`、`zero_output_limit` | probe `max_tokens-field-0` / `-below`（0/-1）；默认用例仍发 `max_completion_tokens`（非官方字段，被忽略），probe `max-completion-tokens-0` 实测 accepted |
+| `messages` | C | role: `system`/`user`/`assistant`/`tool`；`system.content` 字符串；`user`/`tool.content` 可为字符串或块数组（`text`、`image_url`{url,detail}、`file`{file_id 或 file_data, filename}）；`assistant.content` 可为 null；`assistant.prefix`(Beta)、`assistant.reasoning_content`(Beta)；`tool` 消息需 `tool_call_id`；可中途插入 system 消息 | `system_instruction_*`、`multiturn_*`、`vision_*`、`file_data_inline_image`、`prefix_beta_observe` | 默认 `basic`/`system-message`/`tool-call`；probe 覆盖 chat 多轮 `reasoning_content` 历史回传（带/不带 tools） |
+| `thinking` | M | `{"type": "enabled"|"disabled"}`，默认 `enabled` | `default_thinking`、`thinking_disabled_only_*` | probe disabled/enabled/default（facts `reasoning_present`）；benchmark/cache 用 `--reasoning-effort` |
+| `reasoning_effort` | M | `none`/`low`/`high`/`max`（默认 `high`）；兼容映射：`minimal`→`low`，`medium`/`xhigh`→`high`（SRC-006 映射表另有 `ultra`→`max`） | `effort_minimal/low/medium/high/xhigh/max/ultra/invalid` | probe none/low/high/max/minimal/medium/xhigh/ultra/invalid（facts `reasoning_present`）；benchmark/cache `--reasoning-effort E` 透传 |
+| `max_tokens` | C | 1..393216；未设时非思考 8K、思考 64K（effort=max 时 128K） | `error_max_tokens_zero/negative`、`zero_output_limit` | probe `max_tokens-field-0` / `-below`（0/-1）、`max-tokens-upper` / `-over`（393216/393217）；默认用例仍发 `max_completion_tokens`（非官方字段，被忽略），probe `max-completion-tokens-0` 实测 accepted |
 | `response_format` | C/M | `{"type": "text"|"json_object"}`，默认 text；`json_object` 要求 prompt 含 json 样例；不支持 json_schema | `json_True/False`、`json_escape_*`、`invalid_response_format` | 默认 `chat:response_format`（json_object）；probe json_object/json_schema/invalid |
-| `stop` | C | 单个 string 或最多 16 个 string 的数组 | `stop_16`、`stop_sequence`、`too_many_stop` | probe `stop` 16 / 17 |
-| `stream` / `stream_options` | C | SSE 以 `data: [DONE]` 结束；`stream_options.include_usage` 必须配 `stream: true`，否则 400；最后一块恒带 usage | `basic_True`（stream）、`stream_options_without_stream`、`invalid_stream_type` | 默认 `chat:stream-usage`（流式），`--no-stream` 可关 |
+| `stop` | C | 单个 string 或最多 16 个 string 的数组 | `stop_16`、`stop_sequence`、`too_many_stop` | probe `stop` 16 / 17 / 单字符串 |
+| `stream` / `stream_options` | C | SSE 以 `data: [DONE]` 结束；`stream_options.include_usage` 必须配 `stream: true`，否则 400；最后一块恒带 usage | `basic_True`（stream）、`stream_options_without_stream`、`invalid_stream_type` | 默认 `chat:stream-usage`（流式），`--no-stream` 可关；probe `stream-options-without-stream`（无 stream → 400）、`stream-invalid`（非法类型 → 422） |
 | `temperature` | C | `<= 2`，默认 1；**思考模式下不生效**（不报错但不生效） | `temperature_0/2`、`temperature_-0.1/2.1`、`error_temperature_*` | probe 0 / 2 / -0.1 / 2.1 |
-| `top_p` | C | `<= 1`，默认 1；**仅思考模式生效**：有效范围 0.95–1.0，低于 0.95 按 0.95；非思考模式恒 1.0 且被忽略 | `top_p_0.5`、`top_p_1.1`、`top_p_zero`、`error_top_p` | probe 0 / 1 / 1.1 |
+| `top_p` | C | `<= 1`，默认 1；**仅思考模式生效**：有效范围 0.95–1.0，低于 0.95 按 0.95；非思考模式恒 1.0 且被忽略 | `top_p_0.5`、`top_p_1.1`、`top_p_zero`、`error_top_p` | probe 0 / 1 / 1.1 / 0.5 |
 | `tools` | M | 仅 `function`；`name` 唯一，由 `a-zA-Z0-9_-` 组成、≤128；`parameters` 为 JSON Schema；`strict`（Beta，默认 false） | `tool_*`、`tool_schema_*`、`multi_tool_*`、`tool_thinking_*` | 默认 `chat:tool-call`（1 个 function 闭环） |
 | `tool_choice` | M | `none` / `auto` / `required` / `{"type":"function","function":{"name":...}}` | `tool_choice_none/required/named`（含 streaming/closure） | probe none/required/named（facts `tool_call_present`） |
 | `logprobs` / `top_logprobs` | C | `logprobs: bool`；`top_logprobs` 0..20（需 `logprobs=true`） | `logprobs`、`top_logprobs_20`、`top_logprobs_zero`、`bad_top_logprobs` | probe 0 / 20 / 21，记录 `logprobs_present` |
@@ -53,21 +53,21 @@
 | `model` | C | `deepseek-flash` / `deepseek-v4-pro` | 全部 | 默认全部 |
 | `input` | C | 字符串或 item 列表；item 类型：`message`/`function_call`/`function_call_output`/`custom_tool_call`/`custom_tool_call_output`/`reasoning`（其他忽略）；`input` 与 `instructions` 至少传一个 | `basic_*`、`multiturn_*`、`tool_missing_output`、`tool_orphan_output`、`custom_*` | 默认 `basic` |
 | `instructions` | C | 字符串，作为第一条 system 消息 | `instructions_only`、`system_instruction_*` | 默认 `responses:instructions` |
-| `reasoning.effort` | M | `none`/`low`/`high`/`max`（不传默认开启）；兼容映射同 SRC-006 | `effort_*`、`compat_reasoning` | 默认 `responses:reasoning`（effort high + summary） |
+| `reasoning.effort` | M | `none`/`low`/`high`/`max`（不传默认开启）；兼容映射同 SRC-006 | `effort_*`、`compat_reasoning` | 默认 `responses:reasoning`（effort high + summary）；probe none/low/high/max/minimal/medium/xhigh/ultra/default/invalid（facts `reasoning_present`） |
 | `reasoning.summary` | P | 可传入，但**不生成摘要** | `compat_reasoning` | 默认用例 + probe reasoning-summary-auto（只断言被接受） |
 | `max_output_tokens` | C | 输出上限（含可见输出与思维链 token）；未给明确范围 | `zero_output_limit`、`negative_output_limit`、`intentional_truncation` | probe `max-tokens-0`（0）与 `max-tokens-below`（-1）（实测 400/422） |
 | `temperature` | C | `<= 2`，默认 1；思考模式下不生效 | `temperature_0/2/-0.1/2.1` | probe 0 / 2 / -0.1 / 2.1 |
-| `top_p` | C | `<= 1`，默认 1；仅思考模式生效，有效 0.95–1.0（低于 0.95 按 0.95）；非思考恒 1.0 | `top_p_0.5/1.1/zero` | probe 0 / 1 / 1.1 |
+| `top_p` | C | `<= 1`，默认 1；仅思考模式生效，有效 0.95–1.0（低于 0.95 按 0.95）；非思考恒 1.0 | `top_p_0.5/1.1/zero` | probe 0 / 1 / 1.1 / 0.5 |
 | `text.format` | C/M | `text`（默认）/ `json_object` / `json_schema`（json_schema 需 `name` + `schema`） | `json_*`、`invalid_response_format`、`compat_text` | 默认 `responses:text.format`（json_schema）；probe text/json_object/json_schema/invalid |
 | `text.verbosity` | P | 可传入但不生效 | `compat_text` | 默认 + probe text-verbosity-low（只断言被接受） |
-| `tools` | M | `function` 支持（名称非空、≤128、`^[a-zA-Z0-9_-]+$`、唯一）；`custom` 仅 `{"type":"custom","name":"apply_patch"}`，其他自定义名 400；内置工具（web_search/file_search/code_interpreter/computer_use/mcp 等）忽略 | `tool_*`、`tool_schema_*`、`multi_tool_*`、`custom_*`、`tool_thinking_*` | 默认 `responses:tool-call`；probe tool_choice 模式、tool name 128/129/非法/重名、multi-tool、custom apply_patch/unknown、builtin web_search |
+| `tools` | M | `function` 支持（名称非空、≤128、`^[a-zA-Z0-9_-]+$`、唯一）；`custom` 仅 `{"type":"custom","name":"apply_patch"}`，其他自定义名 400；内置工具（web_search/file_search/code_interpreter/computer_use/mcp 等）忽略 | `tool_*`、`tool_schema_*`、`multi_tool_*`、`custom_*`、`tool_thinking_*` | 默认 `responses:tool-call`；probe tool_choice 模式、tool name 128/129/非法/重名、multi-tool、thinking+required tool、custom apply_patch/unknown、builtin web_search |
 | `tool_choice` | M | `none` / `auto`（默认）/ `required` / `{"type":"function","name":...}` | `tool_choice_*` | probe none/required/named（facts `tool_call_present`） |
 | `top_logprobs` | C | 0..20 | `responses_logprobs` | probe 0/20/21 |
 | `user` | C | 正则 `[a-zA-Z0-9\-_]+`，最大 512（KVCache/调度隔离） | `user_id_*` | probe 512/513/非法字符 |
 | `parallel_tool_calls` / `max_tool_calls` | P | **忽略**（并行工具调用始终开启；max_tool_calls 忽略） | `compat_parallel_tool_calls`、`compat_max_tool_calls` | probe compat-parallel-tool-calls / compat-max-tool-calls |
 | 输入 item 细节 | C/M | message 角色 user/assistant/system/developer（developer 视同 user）；`input_image` 仅允许在 user/developer 消息与 function_call_output/custom_tool_call_output 的 output 中（system/assistant 含图 400）；文件输入不支持；`reasoning` item 支持明文 content，summary/encrypted_content 不支持；`call_id` 非空唯一且需成对 | `input`/图像/tool 闭环类 | 无 |
 | 明确不支持 | P | `previous_response_id`、`conversation`、`store`（响应恒 store:false）、`background`、`metadata`、`include`、`prompt`、`truncation`（超上下文 400）、`service_tier`、`safety_identifier`、`prompt_cache_key`、`prompt_cache_retention`、`context_management`、`stream_options` | 每条都有 `compat_*` 用例 | 默认 `responses:prompt_cache_key` + probe 全部 14 个 compat 字段（实测均 accepted） |
-| 流式事件 | C | `response.created` / `in_progress` / `output_item.*` / `content_part.*` / `reasoning_text.*` / `output_text.*` / `function_call_arguments.*` / `custom_tool_call_input.*`，末事件 `response.completed` / `response.incomplete` / `response.failed`（无 `[DONE]`） | `basic_True`、`intentional_truncation`、`invalid_stream_type` | 默认 `responses:stream-usage` |
+| 流式事件 | C | `response.created` / `in_progress` / `output_item.*` / `content_part.*` / `reasoning_text.*` / `output_text.*` / `function_call_arguments.*` / `custom_tool_call_input.*`，末事件 `response.completed` / `response.incomplete` / `response.failed`（无 `[DONE]`） | `basic_True`、`intentional_truncation`、`invalid_stream_type` | 默认 `responses:stream-usage`；probe `stream` 非法类型 → 422 |
 
 ## 4. Anthropic Messages 参数（POST /v1/messages，base_url .../anthropic）
 
@@ -79,15 +79,15 @@
 | `model` | C | 映射 DeepSeek 模型；`claude-opus*`→v4-pro，`claude-haiku*`/`claude-sonnet*`→flash，未知模型名→flash | `unknown_model` 等 | 默认全部 |
 | `max_tokens` | C | 完全支持 | `zero_output_limit`、`negative_output_limit` | probe `max_tokens=0`（实测 400） |
 | `system` | C | 完全支持 | `system_instruction_*` | 默认 `messages:system` |
-| `stop_sequences` | C | 完全支持 | `stop_sequence` | probe 16 / 17 |
-| `stream` | C | 完全支持 | `basic_True`、`intentional_truncation` | 默认 `messages:stream-usage` |
-| `temperature` | C | 完全支持，范围 **[0.0 ~ 2.0]**（注意不是 Anthropic 默认的 [0,1]）；思考模式下不生效 | `temperature_0/2/-0.1/2.1` | probe 0 / 1 / -0.1 / 1.1（实测 1.1 accepted，符合 [0,2]） |
-| `top_p` | C | 仅思考模式下生效（下限 0.95）；非思考恒 1.0 | `top_p_0.5/1.1/zero` | probe 0 / 1 / 1.1 |
-| `thinking` | M | 支持，`budget_tokens` 被忽略 | `default_thinking`、`thinking_disabled_only_*`、`ignored_budget`、`thinking_required_tool` | 默认 `messages:thinking` + probe disabled/enabled/budget-ignored（facts `reasoning_present`）；cache/bench `--reasoning-effort none`→`{"type":"disabled"}` |
-| `output_config` | M | 仅支持 `effort`（low/high/max） | `effort_*` | probe low/high/max/invalid（facts `reasoning_present`） |
+| `stop_sequences` | C | 完全支持 | `stop_sequence` | probe 16 / 17 / 单元素 |
+| `stream` | C | 完全支持 | `basic_True`、`intentional_truncation` | 默认 `messages:stream-usage`；probe `stream` 非法类型 → 422 |
+| `temperature` | C | 完全支持，范围 **[0.0 ~ 2.0]**（注意不是 Anthropic 默认的 [0,1]）；思考模式下不生效 | `temperature_0/2/-0.1/2.1` | probe 0 / 1 / -0.1 / 1.1 / 2 / 2.1（1.1、2 accepted；2.1 rejected 400，符合 [0,2]） |
+| `top_p` | C | 仅思考模式下生效（下限 0.95）；非思考恒 1.0 | `top_p_0.5/1.1/zero` | probe 0 / 1 / 1.1 / 0.5 |
+| `thinking` | M | 支持，`budget_tokens` 被忽略 | `default_thinking`、`thinking_disabled_only_*`、`ignored_budget`、`thinking_required_tool` | 默认 `messages:thinking` + probe disabled/enabled/default/budget-ignored（facts `reasoning_present`）；cache/bench `--reasoning-effort none`→`{"type":"disabled"}` |
+| `output_config` | M | 仅支持 `effort`（low/high/max） | `effort_*` | probe low/high/max/minimal/medium/xhigh/ultra/invalid（facts `reasoning_present`） |
 | `metadata` | C | 支持 `user_id`，其他字段忽略 | `user_id_*`、`metadata` 相关 | probe user_id / 非法 user_id / other |
 | `tools` | M | `name`/`input_schema`/`description` 完全支持；工具 `cache_control` 忽略 | `tool_*`、`multi_tool_*`、`tool_schema_*`、`compat_tool_cache_control` | 默认 `messages:tool-use` |
-| `tool_choice` | M | `none` 完全支持；`auto`/`any`/`tool` 支持（`disable_parallel_tool_use` 被忽略） | `tool_choice_*`、`compat_disable_parallel_tool_use` | probe none/any/named、disable_parallel（facts `tool_call_present`） |
+| `tool_choice` | M | `none` 完全支持；`auto`/`any`/`tool` 支持（`disable_parallel_tool_use` 被忽略） | `tool_choice_*`、`compat_disable_parallel_tool_use` | probe none/any/named、thinking+any tool、disable_parallel（facts `tool_call_present`） |
 | 忽略字段 | P | `container`、`mcp_servers`、`service_tier`、`top_k` | `compat_container`、`compat_mcp_servers`、`compat_service_tier`、`compat_top_k`、`ignored_compatibility_fields` | probe container/mcp_servers/service_tier/top_k + tool cache_control（实测 accepted） |
 | 内容块类型 | C/M | 支持：string、`text`（`cache_control`/`citations` 忽略）、`image`（`source.type` base64[`image/jpeg|png|gif|webp`] / url / file[需 beta header]）、`thinking`、`tool_use`（id/input/name；`cache_control` 忽略）、`tool_result`（tool_use_id/content；`cache_control`/`is_error` 忽略）、`server_tool_use`、`web_search_tool_result`；不支持：`document`、`search_result`、`redacted_thinking`、`code_execution_tool_result`、`mcp_tool_use`、`mcp_tool_result`、`container_upload` | `vision_*`、`compat_content_cache_control`、`tool_*` 等 | 默认 `messages:cache_control` 仅验证被接受 |
 | 流式事件 | C | `message_start` … `message_stop`（`stream-usage` 断言 message_stop 与 usage 一致） | `basic_True` 等 | 默认 `messages:stream-usage` |
@@ -102,7 +102,7 @@
 | `reasoning_content` / thinking 块 | chat 响应在 `reasoning_content` 返回思维链（与 `content` 同级）；responses 以 `reasoning` item 返回（summary 不生成）；messages 以 `thinking` 块返回 |
 | 多轮与工具 | 携带 `tools` 时：历史 `reasoning_content` 需回传并拼接进上下文；不携带 `tools` 时：`reasoning_content` 无需回传，传入也被忽略；思考 + 工具调用受支持 |
 | 参考包覆盖 | `effort_minimal/low/medium/high/xhigh/max/ultra/invalid`（三协议）、`default_thinking`、`thinking_disabled_only_*`、`thinking_required_tool`、`ignored_budget`、`tool_thinking_*`、`multiturn_*` |
-| 我们现状 | 能力 probe 覆盖三协议 thinking/effort 档位、非法值、summary、budget ignored（facts `reasoning_present`）；默认冒烟 + benchmark/cache `--reasoning-effort`；TTFT 口径已排除思维链 |
+| 我们现状 | 能力 probe 覆盖三协议 thinking/effort 档位与映射值（minimal/medium/xhigh/ultra）、默认思考、非法值、summary、budget ignored、思考+强制工具、chat reasoning_content 历史回传（带/不带 tools）（facts `reasoning_present` / `tool_call_present`）；默认冒烟 + benchmark/cache `--reasoning-effort`；TTFT 口径已排除思维链 |
 
 ## 6. 工具调用规则（跨协议）
 
@@ -114,7 +114,7 @@
 | 思考 + 工具 | 支持；历史 reasoning_content/thinking 需正确回传；`thinking_required_tool` 类场景在参考包中单独验证 |
 | 中途插入工具调用 | Anthropic（/messages）与 Responses 支持在对话中间插入工具调用与 system 消息；Chat 不支持中途插入工具调用（支持中途插入 system） |
 | 参考包覆盖 | `tool_{True,False}(_closure)`、`multi_tool_*`（含 distinct receipts）、`tool_choice_{none,required,named}`（含 stream/closure）、`tool_schema_{duplicate,empty,invalid_name,max128,overlong_name,strict}`、`tool_thinking_*`、`custom_apply_patch*`、`compat_disable_parallel_tool_use`、`compat_parallel_tool_calls`、`compat_max_tool_calls`、`tool_missing_output`、`tool_orphan_output` |
-| 我们现状 | 每协议 1 条基础工具闭环 + 能力 probe（tool_choice 模式、name/schema 边界、strict、multi-tool、custom/builtin、thinking+tool、messages disable_parallel/cache_control）；仍缺 distinct receipts / strict 输出校验 / 思考+工具完整闭环 |
+| 我们现状 | 每协议 1 条基础工具闭环 + 能力 probe（tool_choice 模式、thinking+强制工具、chat 思考历史回传、name/schema 边界、strict、multi-tool、custom/builtin、thinking+tool、messages disable_parallel/cache_control）；仍缺 distinct receipts / strict 输出校验 / 思考+工具完整闭环 |
 
 ## 7. 多模态（图像理解，仅 deepseek-flash）
 
@@ -144,23 +144,23 @@
 
 ## 9. 覆盖对照与缺口汇总
 
-更新：2026-12-18 能力 + 视觉 probe 落地后（35 默认 + 163 probe：31 采样边界 + 93 能力 + 39 视觉）。
+更新：2026-12-18 模型参数补齐后（35 默认 + 194 probe：44 采样边界 + 111 能力 + 39 视觉）。
 
-| 能力域 | 参考包（356 启用素材） | 我们（35 默认 + 163 probe） | 剩余缺口 / 后续 |
+| 能力域 | 参考包（356 启用素材） | 我们（35 默认 + 194 probe） | 剩余缺口 / 后续 |
 |---|---|---|---|
-| 采样/通用参数 | temperature 0/2/-0.1/2.1、top_p 0/0.5/1.1、stop 16/17/too_many、logprobs/top_logprobs 0/20/21、user_id 9/512/513、penalties ignored | **已覆盖**：三协议 temperature 边界、top_p 0/1/1.1、stop 16/17、logprobs 0/20/21、max tokens 0/-1、user_id/user 512/513/非法字符、penalties | top_p 0.5 语义感受、stop 单字符串、长上下文/上限档位 |
-| 思考/推理 | effort 全档位 + invalid + default/disabled + budget ignored + thinking_required_tool + tool_thinking | **已覆盖**：chat `reasoning_effort` none/low/high/max/minimal/invalid + `thinking` 开关；responses `reasoning.effort` + `summary` + default + invalid；messages `thinking` 开关/`budget_tokens` ignored + `output_config.effort` low/high/max/invalid；facts `reasoning_present`；默认用例含 thinking/reasoning 冒烟 | 语义断言（effort 档位是否改变 reasoning 长度/质量）、多轮 reasoning 回传规则 |
-| 工具调用 | tool_choice 三模式、multi_tool、schema 5 种边界、strict、custom apply_patch、并行字段忽略、缺失/孤儿 output | **已覆盖**：三协议 tool_choice 模式、tool name 128/129/非法/重名、空 schema、strict、multi-tool、responses custom apply_patch / 未知 custom、builtin web_search、chat thinking+tool、messages disable_parallel / tool cache_control；facts `tool_call_present`；默认工具闭环 | 多工具 distinct receipts、strict 输出校验、思考模式工具历史回传的完整闭环 |
-| 结构化输出/解码 | json True/False、json_escape、invalid_response_format、responses text、verbosity | **已覆盖**：chat `response_format` json_object/json_schema/invalid；responses `text.format` text/json_object/json_schema/invalid + verbosity + top_logprobs 0/20/21；max token 边界 | JSON 合法性/转义断言（官方 doc 提到 json_object 可能空 content，暂不 assert）、截断结束状态 |
+| 采样/通用参数 | temperature 0/2/-0.1/2.1、top_p 0/0.5/1.1、stop 16/17/too_many、logprobs/top_logprobs 0/20/21、user_id 9/512/513、penalties ignored | **已覆盖**：三协议 temperature 边界、top_p 0/1/1.1/0.5、stop 16/17/单值、logprobs 0/20/21、max tokens 0/-1 与 chat 上限 393216/393217、user_id/user 512/513/非法字符、penalties、stream/stream_options 校验 | temperature/top_p 分布语义、长上下文/上限档位 |
+| 思考/推理 | effort 全档位 + invalid + default/disabled + budget ignored + thinking_required_tool + tool_thinking | **已覆盖**：三协议 effort 档位与映射值（minimal/medium/xhigh/ultra）+ invalid、默认思考、chat `thinking` 开关、messages `thinking`/`budget_tokens` ignored、responses `summary`、思考+强制工具、chat reasoning_content 历史回传（带/不带 tools）；facts `reasoning_present` / `tool_call_present`；默认用例含 thinking/reasoning 冒烟 | 语义断言（effort 档位是否改变 reasoning 长度/质量）、responses/messages 多轮历史形态 |
+| 工具调用 | tool_choice 三模式、multi_tool、schema 5 种边界、strict、custom apply_patch、并行字段忽略、缺失/孤儿 output | **已覆盖**：三协议 tool_choice 模式、thinking+强制工具、chat 思考历史回传、tool name 128/129/非法/重名、空 schema、strict、multi-tool、responses custom apply_patch / 未知 custom、builtin web_search、chat thinking+tool、messages disable_parallel / tool cache_control；facts `tool_call_present`；默认工具闭环 | 多工具 distinct receipts、strict 输出校验、思考模式工具历史回传的完整闭环 |
+| 结构化输出/解码 | json True/False、json_escape、invalid_response_format、responses text、verbosity | **已覆盖**：chat `response_format` json_object/json_schema/invalid；responses `text.format` text/json_object/json_schema/invalid + verbosity + top_logprobs 0/20/21；max token 边界 | JSON 转义断言、截断结束状态 |
 | 视觉 | 50+ 条（格式/尺寸/角色/工具输出/错误源） | **已覆盖**：39 条 vision probe（内联 PNG/JPEG/GIF/WebP、detail low/high/auto/invalid、MIME mismatch、chat file_data、responses developer role、两图、corrupt、system/assistant 角色、responses missing/two sources；facts `image_answer_ok`） | 外部 URL 下载、Files API `file_id`、尺寸/数量上限、document/音视频输入、视觉质量评分 |
 | 协议兼容字段 | responses `compat_*` 14 项、anthropic `compat_*` 7 项 + ignored 字段 | **已覆盖**：responses 14 个 compat 字段 probe；messages container/mcp_servers/service_tier/top_k/metadata user_id/other probe；默认冒烟 cache_control/prompt_cache_key 等 | anthropic 不支持 content block 类型、流式 custom tool call、mid-conversation system/tool 插入 |
-| 多轮/上下文 | multiturn、system 中途插入、工具中途插入、intentional_truncation、call_id 配对 | 默认 system/instructions + cache session 多轮（用途缓存）；无多轮契约 probe | 多轮契约、mid-conversation system/tool 插入、截断结束状态、1M 上下文档位 |
+| 多轮/上下文 | multiturn、system 中途插入、工具中途插入、intentional_truncation、call_id 配对 | 默认 system/instructions + cache session 多轮（用途缓存）；chat reasoning_content 历史回传 probe | 多轮契约、mid-conversation system/tool 插入、截断结束状态、1M 上下文档位 |
 | 端点/其他 | prefix_beta、Files API、models 列表等 | 无 | 视产品需要：prefix/FIM（需 /beta base_url）、Files API、unknown model 映射 |
 | 性能/容量 | 参考包明确不做 | latency / throughput / rate / soak；基线已录 latency 场景套件 + cache groups（throughput/soak 未跑） | 按准入需要补 throughput/soak |
 
 ## 10. 基线实测 vs 官方文档（2026-12-18，已知差异与注意点）
 
-2026-12-18 用 163 条 probe 对 DeepSeek 官方生成 `profiles/deepseek-flash.yaml`（118 accepted / 45 rejected）并回测 163/163 PASS；以下为与官方文档/通用预期的差异与实测确认：
+2026-12-18 用 194 条 probe 对 DeepSeek 官方生成 `profiles/deepseek-flash.yaml`（142 accepted / 52 rejected）并回测 194/194 PASS；以下为与官方文档/通用预期的差异与实测确认：
 
 1. **chat `max_completion_tokens` 被忽略**：官方字段是 `max_tokens`（1..393216）。实测：`max_completion_tokens` -1/0 → 200；`max_tokens` 0 → 400，-1 → 422。默认 `chat:invalid-param` 在官方基线为 FAIL（预期事实，不是工具故障）；`chat:probe-max-completion-tokens-0` accepted，`chat:probe-max-tokens-field-0` rejected 400 / `-field-below` rejected 422。
 2. **messages `temperature: 1.1` accepted**：符合 DeepSeek 官方 Anthropic 兼容表（[0,2]），不是通用 Anthropic 的 [0,1]；`-0.1` rejected。
@@ -175,4 +175,8 @@
 11. **思考模式默认开启**：temperature 探针在默认思考模式下接受/拒绝边界可能只是校验，不代表采样语义生效；能力 probe 使用显式 reasoning 控制字段。
 12. **视觉正例全部通过**：PNG/JPEG/GIF/WebP、detail low/high/auto、MIME mismatch（PNG 字节声明 image/jpeg，验证按内容识别）、chat `file_data`、responses `developer` role、两张图（答案 6）在三协议均 accepted 且 `image_answer_ok: true`；`detail: invalid_detail` rejected 422（chat/responses）；corrupt 图 rejected 400；responses `input_image` 缺 source rejected 400、双 source rejected 422。
 13. **视觉角色差异**：`system` role 图片在 chat/responses/messages 三协议均 **accepted 200**（responses 文档称 system/assistant 图片 400，但 system 实测 accepted；probe 记录 accepted，无 fact）；`assistant` role 图片三协议均 rejected 400。
+14. **思考档位映射值与默认思考**：三协议 `minimal`/`medium`/`xhigh`/`ultra` 均 accepted 且 `reasoning_present: true`（chat `reasoning_effort`、responses `reasoning.effort`、messages `output_config.effort`）；`ultra` 由 SRC-006 映射到 max，但接口枚举文档未列出（文档口径不齐，按基线实测记录为 accepted）；chat/messages 不传 thinking/reasoning 字段时默认思考开启（`reasoning_present: true`）。
+15. **思考 + 强制工具**：chat `thinking.enabled` + `tool_choice=required`、responses `reasoning.effort=high` + `tool_choice=required`、messages `thinking.enabled` + `tool_choice=any` 均 **accepted 200 且 `tool_call_present: true`**（参考包口径曾把思考模式强制工具列为不支持；以 2026-12-18 官方基线实测为准）。
+16. **chat reasoning_content 历史回传**：带 tools + thinking enabled + 历史 assistant `tool_calls` 且最后一条为 tool result 时，回传 `reasoning_content` accepted 200，缺失则 rejected 400（`The reasoning_content in the thinking mode must be passed back to the API.`）；不携带 tools 时历史 `reasoning_content` 被忽略（accepted 200）。spike 另观察到同一缺失历史若尾部再跟 user 消息则返回 200（该形态不触发校验；probe 采用 tool-result 续写形态）。
+17. **采样/协议边界确认**：messages `temperature` 2 accepted、2.1 rejected 400（范围 [0,2]；1.1 accepted 保持）；`top_p: 0.5` 三协议 accepted（未做分布断言）；chat `stop` 单字符串与 messages `stop_sequences` 单元素 accepted；`stream: "invalid"` 三协议 rejected 422；chat `stream_options` 无 `stream: true` rejected 400；chat `max_tokens` 393216 accepted / 393217 rejected 400（范围 [1, 393216]）。
 
