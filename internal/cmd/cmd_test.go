@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -89,10 +90,202 @@ func probeRangeReject(path string, raw map[string]json.RawMessage) (msg, param s
 	for _, key := range []string{"max_completion_tokens", "max_output_tokens", "max_tokens"} {
 		if v, ok := raw[key]; ok {
 			var n int
-			if json.Unmarshal(v, &n) == nil && n == 0 {
+			if json.Unmarshal(v, &n) == nil && n <= 0 {
 				return key + " must be positive", key
 			}
 		}
+	}
+	return "", ""
+}
+
+var (
+	probeToolNameRe   = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
+	probeReasoningSet = map[string]bool{"none": true, "low": true, "high": true, "max": true, "minimal": true, "medium": true, "xhigh": true, "ultra": true}
+)
+
+// rawStringValue decodes a string-valued member from a raw JSON object.
+func rawStringValue(raw map[string]json.RawMessage, key string) (string, bool) {
+	v, ok := raw[key]
+	if !ok {
+		return "", false
+	}
+	var s string
+	if json.Unmarshal(v, &s) != nil {
+		return "", false
+	}
+	return s, true
+}
+
+// rawObjectValue decodes an object-valued member from a raw JSON object.
+func rawObjectValue(raw map[string]json.RawMessage, key string) (map[string]json.RawMessage, bool) {
+	v, ok := raw[key]
+	if !ok {
+		return nil, false
+	}
+	var m map[string]json.RawMessage
+	if json.Unmarshal(v, &m) != nil {
+		return nil, false
+	}
+	return m, true
+}
+
+// jsonWithout re-encodes raw with the named keys removed.
+func jsonWithout(raw map[string]json.RawMessage, keys ...string) []byte {
+	out := map[string]json.RawMessage{}
+	maps.Copy(out, raw)
+	for _, k := range keys {
+		delete(out, k)
+	}
+	data, _ := json.Marshal(out)
+	return data
+}
+
+// probeToolChoiceIsNone reports whether the raw tool_choice asks for no tool
+// call.
+func probeToolChoiceIsNone(raw map[string]json.RawMessage) bool {
+	if s, ok := rawStringValue(raw, "tool_choice"); ok {
+		return s == "none"
+	}
+	if tc, ok := rawObjectValue(raw, "tool_choice"); ok {
+		if typ, ok := rawStringValue(tc, "type"); ok {
+			return typ == "none"
+		}
+	}
+	return false
+}
+
+// probeChatReasoningOn reports whether the mock should include
+// reasoning_content for a chat request.
+func probeChatReasoningOn(raw map[string]json.RawMessage) bool {
+	if s, ok := rawStringValue(raw, "reasoning_effort"); ok && s != "" && s != "none" {
+		return true
+	}
+	if th, ok := rawObjectValue(raw, "thinking"); ok {
+		if typ, ok := rawStringValue(th, "type"); ok && typ == "enabled" {
+			return true
+		}
+	}
+	return false
+}
+
+// probeCapabilityReject applies capability parameter validation for the probe
+// matrix, returning the rejection message and param name when invalid.
+func probeCapabilityReject(path string, raw map[string]json.RawMessage) (msg, param string) {
+	if strings.HasSuffix(path, "/chat/completions") {
+		return chatCapabilityReject(raw)
+	}
+	if strings.HasSuffix(path, "/responses") {
+		return responsesCapabilityReject(raw)
+	}
+	if strings.HasSuffix(path, "/messages") {
+		return messagesCapabilityReject(raw)
+	}
+	return "", ""
+}
+
+// messagesCapabilityReject validates messages capability parameters.
+func messagesCapabilityReject(raw map[string]json.RawMessage) (msg, param string) {
+	if th, ok := rawObjectValue(raw, "thinking"); ok {
+		if typ, ok := rawStringValue(th, "type"); ok && typ != "enabled" && typ != "disabled" {
+			return "thinking type invalid", "thinking"
+		}
+	}
+	if oc, ok := rawObjectValue(raw, "output_config"); ok {
+		if eff, ok := rawStringValue(oc, "effort"); ok && eff != "low" && eff != "high" && eff != "max" {
+			return "output_config.effort invalid", "output_config"
+		}
+	}
+	if md, ok := rawObjectValue(raw, "metadata"); ok {
+		if uid, ok := rawStringValue(md, "user_id"); ok && (len(uid) > 512 || !probeToolNameRe.MatchString(uid)) {
+			return "metadata.user_id invalid", "metadata"
+		}
+	}
+	return "", ""
+}
+
+// probeResponsesReasoningOn reports whether the mock should include a
+// reasoning output item: reasoning absent (provider default) or effort != none.
+func probeResponsesReasoningOn(raw map[string]json.RawMessage) bool {
+	rs, ok := rawObjectValue(raw, "reasoning")
+	if !ok {
+		return true
+	}
+	effort, _ := rawStringValue(rs, "effort")
+	return effort != "none"
+}
+
+// responsesCapabilityReject validates responses capability parameters.
+func responsesCapabilityReject(raw map[string]json.RawMessage) (msg, param string) {
+	if rs, ok := rawObjectValue(raw, "reasoning"); ok {
+		if effort, ok := rawStringValue(rs, "effort"); ok && !probeReasoningSet[effort] {
+			return "reasoning.effort invalid", "reasoning"
+		}
+	}
+	if text, ok := rawObjectValue(raw, "text"); ok {
+		if format, ok := rawObjectValue(text, "format"); ok {
+			if typ, ok := rawStringValue(format, "type"); ok && typ != "text" && typ != "json_object" && typ != "json_schema" {
+				return "text.format.type invalid", "text"
+			}
+		}
+	}
+	if toolsRaw, ok := raw["tools"]; ok {
+		var tools []map[string]json.RawMessage
+		if json.Unmarshal(toolsRaw, &tools) == nil {
+			seen := map[string]bool{}
+			for _, tool := range tools {
+				typ, _ := rawStringValue(tool, "type")
+				name, _ := rawStringValue(tool, "name")
+				switch typ {
+				case "function":
+					if name == "" || len(name) > 128 || !probeToolNameRe.MatchString(name) || seen[name] {
+						return "tools invalid", "tools"
+					}
+					seen[name] = true
+				case "custom":
+					if name != "apply_patch" {
+						return "custom tool invalid", "tools"
+					}
+				}
+			}
+		}
+	}
+	if u, ok := rawStringValue(raw, "user"); ok && (len(u) > 512 || !probeToolNameRe.MatchString(u)) {
+		return "user invalid", "user"
+	}
+	return "", ""
+}
+
+// chatCapabilityReject validates chat capability parameters.
+func chatCapabilityReject(raw map[string]json.RawMessage) (msg, param string) {
+	if s, ok := rawStringValue(raw, "reasoning_effort"); ok && !probeReasoningSet[s] {
+		return "reasoning_effort invalid", "reasoning_effort"
+	}
+	if th, ok := rawObjectValue(raw, "thinking"); ok {
+		if typ, ok := rawStringValue(th, "type"); ok && typ != "enabled" && typ != "disabled" {
+			return "thinking type invalid", "thinking"
+		}
+	}
+	if toolsRaw, ok := raw["tools"]; ok {
+		var tools []map[string]json.RawMessage
+		if json.Unmarshal(toolsRaw, &tools) == nil {
+			seen := map[string]bool{}
+			for _, tool := range tools {
+				fn, _ := rawObjectValue(tool, "function")
+				name, _ := rawStringValue(fn, "name")
+				if name == "" || len(name) > 128 || !probeToolNameRe.MatchString(name) || seen[name] {
+					return "tools invalid", "tools"
+				}
+				seen[name] = true
+			}
+		}
+	}
+	if rf, ok := rawObjectValue(raw, "response_format"); ok {
+		if typ, ok := rawStringValue(rf, "type"); ok && typ != "text" && typ != "json_object" {
+			return "response_format invalid", "response_format"
+		}
+	}
+	if uid, ok := rawStringValue(raw, "user_id"); ok && (len(uid) > 512 || !probeToolNameRe.MatchString(uid)) {
+		return "user_id invalid", "user_id"
 	}
 	return "", ""
 }
@@ -183,10 +376,14 @@ func apiMockHandler(t *testing.T) http.HandlerFunc {
 		return ""
 	}
 
-	chatText := func(text string) payload {
+	chatText := func(text string, reasoning bool) payload {
 		ev, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"delta": map[string]any{"content": text}}}})
+		msg := map[string]any{"content": text}
+		if reasoning {
+			msg["reasoning_content"] = "thinking"
+		}
 		js, _ := json.Marshal(map[string]any{
-			"choices": []any{map[string]any{"message": map[string]any{"content": text}, "finish_reason": "stop"}},
+			"choices": []any{map[string]any{"message": msg, "finish_reason": "stop"}},
 			"usage":   map[string]any{"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15},
 		})
 		return payload{
@@ -227,7 +424,7 @@ func apiMockHandler(t *testing.T) http.HandlerFunc {
 	}
 
 	chatCacheTurns := 0
-	chatPayload := func(req *chat.Request) payload {
+	chatPayload := func(req *chat.Request, raw map[string]json.RawMessage) payload {
 		if len(req.Messages) > 0 {
 			if cached, _, ok := probeCached(req.Messages[0].Content); ok {
 				ev, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"delta": map[string]any{"content": "CACHE_OK"}}}})
@@ -243,7 +440,7 @@ func apiMockHandler(t *testing.T) http.HandlerFunc {
 		}
 		if len(req.Messages) > 0 {
 			if ans := scenarioAnswer(req.Messages[0].Content); ans != "" {
-				return chatText(ans)
+				return chatText(ans, false)
 			}
 		}
 		switch {
@@ -267,46 +464,66 @@ func apiMockHandler(t *testing.T) http.HandlerFunc {
 					}
 				}
 			}
+			if probeToolChoiceIsNone(raw) {
+				return chatText("pong", probeChatReasoningOn(raw))
+			}
+			toolName, args := "record", `{"code":"probe","count":1,"ok":true}`
+			if len(req.Tools) > 0 && req.Tools[0].Function.Name != "" {
+				toolName = req.Tools[0].Function.Name
+			}
+			if toolName == "get_weather" {
+				args = `{"location":"Shanghai"}`
+			}
+			toolCall := map[string]any{"id": "c1", "type": "function", "function": map[string]any{"name": toolName, "arguments": args}}
+			jsonOut, _ := json.Marshal(map[string]any{
+				"choices": []any{map[string]any{"message": map[string]any{"tool_calls": []any{toolCall}}, "finish_reason": "tool_calls"}},
+				"usage":   map[string]any{"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15},
+			})
+			delta, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"delta": map[string]any{
+				"tool_calls": []any{map[string]any{"index": 0, "id": "c1", "type": "function", "function": map[string]any{"name": toolName, "arguments": args}}},
+			}}}})
 			return payload{
 				events: []string{
-					`{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","type":"function","function":{"name":"get_weather","arguments":"{\"location\":\"Shanghai\"}"}}]}}]}`,
+					string(delta),
 					`{"choices":[{"delta":{},"finish_reason":"tool_calls"}]}`,
 					`{"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}`,
 					"[DONE]",
 				},
-				json: `{"choices":[{"message":{"tool_calls":[{"id":"c1","type":"function","function":{"name":"get_weather","arguments":"{\"location\":\"Shanghai\"}"}}]},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}`,
+				json: string(jsonOut),
 			}
 		case req.ResponseFormat != nil:
-			return payload{
-				events: []string{
-					`{"choices":[{"delta":{"content":"{\"name\":\"Alice\"}"}}]}`,
-					`{"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}`,
-					"[DONE]",
-				},
-				json: `{"choices":[{"message":{"content":"{\"name\":\"Alice\"}"},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}`,
-			}
+			return chatText(`{"name":"Alice"}`, probeChatReasoningOn(raw))
 		case len(req.Messages) > 0 && req.Messages[0].Role == "system":
-			return payload{
-				events: []string{
-					`{"choices":[{"delta":{"content":"hello"}}]}`,
-					`{"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}`,
-					"[DONE]",
-				},
-				json: `{"choices":[{"message":{"content":"hello"},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}`,
-			}
+			return chatText("hello", probeChatReasoningOn(raw))
 		default:
-			return payload{
-				events: []string{
-					`{"choices":[{"delta":{"content":"pong"}}]}`,
-					`{"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}`,
-					"[DONE]",
-				},
-				json: `{"choices":[{"message":{"content":"pong"},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}`,
-			}
+			return chatText("pong", probeChatReasoningOn(raw))
 		}
 	}
 	responsesCacheTurns := 0
-	responsesPayload := func(req *responses.Request) payload {
+	responsesPayload := func(req *responses.Request, raw map[string]json.RawMessage) payload {
+		textPayload := func(text string) payload {
+			output := []any{}
+			if probeResponsesReasoningOn(raw) {
+				output = append(output, map[string]any{
+					"type":    "reasoning",
+					"content": []any{map[string]any{"type": "reasoning_text", "text": "thinking"}},
+				})
+			}
+			output = append(output, map[string]any{
+				"type":    "message",
+				"content": []any{map[string]any{"type": "output_text", "text": text}},
+			})
+			ev, _ := json.Marshal(map[string]any{"type": "response.output_text.delta", "delta": text})
+			js, _ := json.Marshal(map[string]any{
+				"output": output,
+				"status": "completed",
+				"usage":  map[string]any{"input_tokens": 10, "output_tokens": 5},
+			})
+			return payload{
+				events: []string{string(ev), `{"type":"response.completed","response":{"usage":{"input_tokens":10,"output_tokens":5}}}`, "[DONE]"},
+				json:   string(js),
+			}
+		}
 		if s, ok := req.Input.(string); ok {
 			if cached, _, ok := probeCached(s); ok {
 				ev, _ := json.Marshal(map[string]any{"type": "response.output_text.delta", "delta": "CACHE_OK"})
@@ -353,45 +570,90 @@ func apiMockHandler(t *testing.T) http.HandlerFunc {
 					json: `{"output":[{"type":"message","content":[{"type":"output_text","text":"RCPT_91"}]}],"status":"completed","usage":{"input_tokens":10,"output_tokens":5}}`,
 				}
 			}
+			if probeToolChoiceIsNone(raw) {
+				return textPayload("pong")
+			}
+			toolName := ""
+			for _, tool := range req.Tools {
+				if tool.Type == "function" {
+					toolName = tool.Name
+					break
+				}
+			}
+			if toolName == "" {
+				return textPayload("pong")
+			}
+			args := `{"code":"probe","count":1,"ok":true}`
+			if toolName == "get_weather" {
+				args = `{"location":"Shanghai"}`
+			}
+			fnItem := map[string]any{
+				"type": "function_call", "id": "fc_1", "call_id": "call_1",
+				"name": toolName, "arguments": args,
+			}
+			doneEv, _ := json.Marshal(map[string]any{"type": "response.output_item.done", "item": fnItem})
+			js, _ := json.Marshal(map[string]any{
+				"output": []any{fnItem},
+				"status": "completed",
+				"usage":  map[string]any{"input_tokens": 10, "output_tokens": 5},
+			})
 			return payload{
 				events: []string{
-					`{"type":"response.output_item.done","item":{"type":"function_call","id":"fc_1","call_id":"call_1","name":"get_weather","arguments":"{\"location\":\"Shanghai\"}"}}`,
+					string(doneEv),
 					`{"type":"response.completed","response":{"status":"completed","usage":{"input_tokens":10,"output_tokens":5}}}`,
 					"[DONE]",
 				},
-				json: `{"output":[{"type":"function_call","id":"fc_1","call_id":"call_1","name":"get_weather","arguments":"{\"location\":\"Shanghai\"}"}],"status":"completed","usage":{"input_tokens":10,"output_tokens":5}}`,
+				json: string(js),
 			}
 		case req.Instructions != nil:
-			return payload{
-				events: []string{
-					`{"type":"response.output_text.delta","delta":"hello"}`,
-					`{"type":"response.completed","response":{"usage":{"input_tokens":10,"output_tokens":5}}}`,
-					"[DONE]",
-				},
-				json: `{"output":[{"type":"message","content":[{"type":"output_text","text":"hello"}]}],"status":"completed","usage":{"input_tokens":10,"output_tokens":5}}`,
-			}
+			return textPayload("hello")
 		case req.Text != nil && req.Text.Format != nil:
-			return payload{
-				events: []string{
-					`{"type":"response.output_text.delta","delta":"{\"name\":\"Alice\"}"}`,
-					`{"type":"response.completed","response":{"usage":{"input_tokens":10,"output_tokens":5}}}`,
-					"[DONE]",
-				},
-				json: `{"output":[{"type":"message","content":[{"type":"output_text","text":"{\"name\":\"Alice\"}"}]}],"status":"completed","usage":{"input_tokens":10,"output_tokens":5}}`,
-			}
+			return textPayload(`{"name":"Alice"}`)
 		default:
-			return payload{
-				events: []string{
-					`{"type":"response.output_text.delta","delta":"pong"}`,
-					`{"type":"response.completed","response":{"usage":{"input_tokens":10,"output_tokens":5}}}`,
-					"[DONE]",
-				},
-				json: `{"output":[{"type":"message","content":[{"type":"output_text","text":"pong"}]}],"status":"completed","usage":{"input_tokens":10,"output_tokens":5}}`,
-			}
+			return textPayload("pong")
 		}
 	}
 	msgCacheTurns := 0
-	messagesPayload := func(req *messages.Request) payload {
+	messagesPayload := func(req *messages.Request, raw map[string]json.RawMessage) payload {
+		thinkingOn := false
+		if th, ok := rawObjectValue(raw, "thinking"); ok {
+			if typ, _ := rawStringValue(th, "type"); typ == "enabled" {
+				thinkingOn = true
+			}
+		}
+		toolChoiceType := func() string {
+			if s, ok := rawStringValue(raw, "tool_choice"); ok {
+				return s
+			}
+			if tc, ok := rawObjectValue(raw, "tool_choice"); ok {
+				typ, _ := rawStringValue(tc, "type")
+				return typ
+			}
+			return ""
+		}
+		textPayload := func(text string) payload {
+			content := []any{}
+			if thinkingOn {
+				content = append(content, map[string]any{"type": "thinking", "thinking": "thinking"})
+			}
+			content = append(content, map[string]any{"type": "text", "text": text})
+			delta, _ := json.Marshal(map[string]any{"type": "content_block_delta", "delta": map[string]any{"type": "text_delta", "text": text}})
+			js, _ := json.Marshal(map[string]any{
+				"content":     content,
+				"stop_reason": "end_turn",
+				"usage":       map[string]any{"input_tokens": 10, "output_tokens": 5},
+			})
+			return payload{
+				events: []string{
+					`{"type":"content_block_start","content_block":{"type":"text","text":""}}`,
+					string(delta),
+					`{"type":"content_block_stop"}`,
+					`{"type":"message_delta","usage":{"input_tokens":10,"output_tokens":5}}`,
+					`{"type":"message_stop"}`,
+				},
+				json: string(js),
+			}
+		}
 		if len(req.Messages) > 0 {
 			if s := promptText(req.Messages[0].Content); s != "" {
 				if cached, write, ok := probeCached(s); ok {
@@ -448,39 +710,48 @@ func apiMockHandler(t *testing.T) http.HandlerFunc {
 					}
 				}
 			}
+			if toolChoiceType() == "none" {
+				return textPayload("pong")
+			}
+			toolName := "record"
+			if len(req.Tools) > 0 && req.Tools[0].Name != "" {
+				toolName = req.Tools[0].Name
+			}
+			input := map[string]any{"code": "probe", "count": 1, "ok": true}
+			if toolName == "get_weather" {
+				input = map[string]any{"location": "Shanghai"}
+			}
+			inputJSON, _ := json.Marshal(input)
+			startEv, _ := json.Marshal(map[string]any{
+				"type": "content_block_start", "index": 0,
+				"content_block": map[string]any{"type": "tool_use", "id": "tu1", "name": toolName, "input": map[string]any{}},
+			})
+			deltaEv, _ := json.Marshal(map[string]any{
+				"type": "content_block_delta", "index": 0,
+				"delta": map[string]any{"type": "input_json_delta", "partial_json": string(inputJSON)},
+			})
+			js, _ := json.Marshal(map[string]any{
+				"content": []any{map[string]any{
+					"type": "tool_use", "id": "tu1", "name": toolName, "input": input,
+				}},
+				"stop_reason": "tool_use",
+				"usage":       map[string]any{"input_tokens": 10, "output_tokens": 5},
+			})
 			return payload{
 				events: []string{
 					`{"type":"message_start","message":{"usage":{"input_tokens":10,"output_tokens":1}}}`,
-					`{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"tu1","name":"get_weather","input":{}}}`,
-					`{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"location\":\"Shanghai\"}"}}`,
+					string(startEv),
+					string(deltaEv),
 					`{"type":"content_block_stop","index":0}`,
 					`{"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":5}}`,
 					`{"type":"message_stop"}`,
 				},
-				json: `{"content":[{"type":"tool_use","id":"tu1","name":"get_weather","input":{"location":"Shanghai"}}],"stop_reason":"tool_use","usage":{"input_tokens":10,"output_tokens":5}}`,
+				json: string(js),
 			}
 		case len(req.System) > 0:
-			return payload{
-				events: []string{
-					`{"type":"content_block_start","content_block":{"type":"text","text":""}}`,
-					`{"type":"content_block_delta","delta":{"type":"text_delta","text":"hello"}}`,
-					`{"type":"content_block_stop"}`,
-					`{"type":"message_delta","usage":{"input_tokens":10,"output_tokens":5}}`,
-					`{"type":"message_stop"}`,
-				},
-				json: `{"content":[{"type":"text","text":"hello"}],"stop_reason":"end_turn","usage":{"input_tokens":10,"output_tokens":5}}`,
-			}
+			return textPayload("hello")
 		default:
-			return payload{
-				events: []string{
-					`{"type":"content_block_start","content_block":{"type":"text","text":""}}`,
-					`{"type":"content_block_delta","delta":{"type":"text_delta","text":"pong"}}`,
-					`{"type":"content_block_stop"}`,
-					`{"type":"message_delta","usage":{"input_tokens":10,"output_tokens":5}}`,
-					`{"type":"message_stop"}`,
-				},
-				json: `{"content":[{"type":"text","text":"pong"}],"stop_reason":"end_turn","usage":{"input_tokens":10,"output_tokens":5}}`,
-			}
+			return textPayload("pong")
 		}
 	}
 
@@ -538,6 +809,10 @@ func apiMockHandler(t *testing.T) http.HandlerFunc {
 			reject(http.StatusBadRequest, "invalid_request_error", param, msg)
 			return
 		}
+		if msg, param := probeCapabilityReject(r.URL.Path, raw); param != "" {
+			reject(http.StatusBadRequest, "invalid_request_error", param, msg)
+			return
+		}
 		if strings.HasSuffix(r.URL.Path, "/chat/completions") {
 			if lpRaw, ok := raw["logprobs"]; ok {
 				var logprobs bool
@@ -550,7 +825,7 @@ func apiMockHandler(t *testing.T) http.HandlerFunc {
 		switch {
 		case strings.HasSuffix(r.URL.Path, "/chat/completions"):
 			var req chat.Request
-			if err := json.Unmarshal(body, &req); err != nil {
+			if err := json.Unmarshal(jsonWithout(raw, "tool_choice"), &req); err != nil {
 				t.Fatalf("decode chat request: %v", err)
 			}
 			if len(req.Messages) == 0 {
@@ -561,10 +836,10 @@ func apiMockHandler(t *testing.T) http.HandlerFunc {
 				reject(http.StatusBadRequest, "invalid_request_error", "max_completion_tokens", "must be positive")
 				return
 			}
-			serve(w, req.Stream, chatPayload(&req))
+			serve(w, req.Stream, chatPayload(&req, raw))
 		case strings.HasSuffix(r.URL.Path, "/responses"):
 			var req responses.Request
-			if err := json.Unmarshal(body, &req); err != nil {
+			if err := json.Unmarshal(jsonWithout(raw, "tool_choice"), &req); err != nil {
 				t.Fatalf("decode responses request: %v", err)
 			}
 			if _, ok := raw["input"]; !ok && req.Instructions == nil {
@@ -575,7 +850,7 @@ func apiMockHandler(t *testing.T) http.HandlerFunc {
 				reject(http.StatusBadRequest, "invalid_request_error", "max_output_tokens", "must be positive")
 				return
 			}
-			serve(w, req.Stream, responsesPayload(&req))
+			serve(w, req.Stream, responsesPayload(&req, raw))
 		case strings.HasSuffix(r.URL.Path, "/messages"):
 			var req messages.Request
 			if err := json.Unmarshal(body, &req); err != nil {
@@ -589,7 +864,7 @@ func apiMockHandler(t *testing.T) http.HandlerFunc {
 				reject(http.StatusBadRequest, "invalid_request_error", "max_tokens", "must be positive")
 				return
 			}
-			serve(w, req.Stream, messagesPayload(&req))
+			serve(w, req.Stream, messagesPayload(&req, raw))
 		}
 	}
 }

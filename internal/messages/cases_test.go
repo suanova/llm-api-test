@@ -362,6 +362,15 @@ func TestFormat(t *testing.T) {
 		"messages:probe-top_p-0", "messages:probe-top_p-1", "messages:probe-top_p-above",
 		"messages:probe-stop-16", "messages:probe-stop-17",
 		"messages:probe-max-tokens-0",
+		"messages:probe-thinking-disabled", "messages:probe-thinking-enabled", "messages:probe-thinking-budget-ignored",
+		"messages:probe-output-config-effort-low", "messages:probe-output-config-effort-high", "messages:probe-output-config-effort-max",
+		"messages:probe-output-config-effort-invalid",
+		"messages:probe-tool-choice-none", "messages:probe-tool-choice-any", "messages:probe-tool-choice-named",
+		"messages:probe-tool-disable-parallel", "messages:probe-tool-cache-control",
+		"messages:probe-compat-container", "messages:probe-compat-mcp-servers", "messages:probe-compat-service-tier",
+		"messages:probe-compat-top-k", "messages:probe-compat-metadata-user-id",
+		"messages:probe-compat-metadata-user-id-invalid", "messages:probe-compat-metadata-other",
+		"messages:probe-max-tokens-below",
 		"messages:auth-invalid", "messages:auth-missing", "messages:missing-model", "messages:missing-required", "messages:invalid-param"}
 	if len(cases) != len(want) {
 		t.Fatalf("got %d cases, want %d", len(cases), len(want))

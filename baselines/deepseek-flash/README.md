@@ -8,8 +8,10 @@ Baseline standard reference for supplier admission (cuberouter): a supplier of
   - Anthropic-style: `https://api.deepseek.com/anthropic` (messages)
 - Model: `deepseek-flash` (DeepSeek-V4.1-Flash)
 - Baseline date: 2026-12-18
-- Tool: `llm-api-test 01fe705` (main after PR #28)
-- Profile: `profiles/deepseek-flash.yaml` (31 probes: chat 13 + responses 8 + messages 10; `reviewed: 2026-12-18`)
+- Tool: `llm-api-test` at `2fbcca1` (capability-probe branch; profile and self-check evidence
+  regenerated with this build; default compat and latency/cache evidence were produced earlier
+  at `01fe705`)
+- Profile: `profiles/deepseek-flash.yaml` (124 probes: chat 42 + responses 52 + messages 30 — 31 sampling-boundary + 93 capability probes; 89 accepted / 35 rejected; `reviewed: 2026-12-18`)
 - Official contract: `official-contract.md` (DeepSeek docs frozen snapshot 2026-09-24 + coverage/gap analysis)
 - Local configs (gitignored, hold the API key): `upstream.config/config.deepseek.yaml`,
   `upstream.config/config.deepseek.anthropic.yaml` (same key, base_url `.../anthropic`)
@@ -19,10 +21,10 @@ Baseline standard reference for supplier admission (cuberouter): a supplier of
 | File | What |
 |---|---|
 | `compat-{chat,responses,messages}.json` | default compatibility runs (35 cases across 3 formats; full evidence) |
-| `compat-{chat,responses,messages}-profile.json` | self-check with `--profile` (default cases + 31 probes; all probes matched) |
+| `compat-{chat,responses,messages}-profile.json` | self-check with `--profile` (default cases + 124 probes; all probes matched) |
 | `latency-{chat,responses,messages}.json` | `--scenario all`: short / long-input / long-output, 20×1 serial, fresh connection, reasoning-effort none |
 | `cache-groups-{chat,responses,messages}.json` | `--design groups`: 8 groups × 4 phases, cache-wait 3s, reasoning-effort none; messages ran with `--messages-total-input exclusive` |
-| `../../profiles/deepseek-flash.yaml` | reviewed compatibility probe baseline (31 probes) |
+| `../../profiles/deepseek-flash.yaml` | reviewed compatibility probe baseline (124 probes) |
 | `official-contract.md` | official parameter contract, reference-package coverage, gaps, doc-vs-baseline differences |
 
 Text reports and progress logs are not stored; JSON artifacts carry the same
@@ -41,9 +43,9 @@ data (`-o` output) and the tables below summarize them.
 - **Cache** — run `--design groups --groups 8 --cache-wait 3s --reasoning-effort none` per format
   (messages adds `--messages-total-input exclusive`); compare warm hit rate, token coverage,
   cold pollution, and the signed paired warm−cold TTFT median.
-- **Not in this baseline yet**: throughput, soak, vision inputs, capability-parameter probes
-  (thinking/effort, tools matrix, structured output, protocol compat fields) — see
-  `official-contract.md` §9 for the coverage gaps.
+- **Not in this baseline yet**: throughput, soak, vision inputs, and the remaining gaps listed in
+  `official-contract.md` §9 (semantic assertions, multi-turn/context contract probes,
+  Files/prefix/FIM).
 
 ## Results
 
@@ -56,15 +58,48 @@ Default cases (35): chat 10/11 PASS, responses 13/13 PASS, messages 11/11 PASS.
   `max_tokens: -1` → 422, `max_tokens: 0` → 400 (`valid range of max_tokens is [1, 393216]`);
   non-streamed re-check also 200.
 
-Profile probes (31; self-check 31/31 PASS on all 3 formats): 15 accepted / 16 rejected.
+Profile probes (124; self-check 124/124 PASS on all 3 formats): 89 accepted / 35 rejected.
+
+Sampling boundaries:
 
 - `top_p: 0` rejected (400) on all formats; `top_p: 1` accepted.
-- max tokens 0: chat accepted (200; ignored `max_completion_tokens`), responses rejected
-  (`max_output_tokens: 0`, 400), messages rejected (`max_tokens: 0`, 400).
-- `stop` 16 accepted / 17 rejected (chat, messages); `logprobs` 0 and 20 accepted
-  (`logprobs_present: true`), 21 rejected (chat).
+- max tokens 0: chat `max_completion_tokens: 0` accepted (200; field ignored),
+  chat `max_tokens: 0` rejected 400 / `-1` rejected 422; responses
+  `max_output_tokens: 0` rejected 400 / `-1` rejected 422; messages
+  `max_tokens: 0` rejected 400 / `-1` rejected 422.
+- `stop` / `stop_sequences` 16 accepted / 17 rejected (chat, messages);
+  `logprobs` 0 and 20 accepted (`logprobs_present: true`), 21 rejected (chat);
+  responses `top_logprobs` 0/20 accepted, 21 rejected.
 - chat / responses temperature: 0 and 2 accepted, -0.1 and 2.1 rejected.
 - messages temperature: 0, 1, **1.1 accepted** (official Anthropic-compat range [0,2]); -0.1 rejected.
+- `user_id` / `user`: length 512 accepted, 513 rejected (400); invalid characters
+  (`"bad user@id"`) **accepted** on chat, responses and messages metadata (see Findings).
+
+Capability probes:
+
+- chat (29): `reasoning_effort` none/low/high/max/minimal accepted with
+  `reasoning_present` false only for `none`; `invalid_effort` rejected 422;
+  `thinking` disabled/enabled toggles `reasoning_present`; `tool_choice`
+  none/required/named and multi-tool/thinking+tools accepted with
+  `tool_call_present` false only for `none`; tool name 128 accepted,
+  129/invalid/duplicate rejected 400; empty schema and `strict` accepted;
+  `response_format` json_object and **json_schema accepted**, invalid rejected
+  422; `frequency_penalty` / `presence_penalty` accepted (ignored).
+- responses (44): `reasoning.effort` none/low/high/max and default accepted with
+  `reasoning_present` (false only for `none`), invalid rejected 422;
+  `reasoning.summary` accepted; `text.format` text/json_object/json_schema
+  accepted, invalid rejected 422; `text.verbosity` accepted; `tool_choice`
+  none/required/named and multi-tool accepted with `tool_call_present`;
+  tool name 128 accepted, 129/invalid/duplicate rejected; custom `apply_patch`
+  and builtin `web_search` accepted, unknown custom rejected 400; all 14
+  protocol-compat fields **accepted** (200); `user` 512 accepted / 513 rejected.
+- messages (20): `thinking` disabled/enabled and `budget_tokens: 1` accepted with
+  `reasoning_present` (false only when disabled); `output_config.effort`
+  low/high/max accepted (reasoning present), invalid rejected 422;
+  `tool_choice` none/any/named accepted with `tool_call_present` false only for
+  none; `disable_parallel_tool_use` and tool `cache_control` accepted;
+  compat fields (`container`, `mcp_servers`, `service_tier`, `top_k`,
+  `metadata.user_id` valid/invalid/other) accepted; `max_tokens: -1` rejected 422.
 
 ### Latency (20×1 serial, fresh connection, reasoning-effort none; p50/p90 in ms)
 
@@ -97,7 +132,7 @@ messages warm `input_tokens≈138`, `cached≈2432`, total ≈ 2570 (exclusive).
 ## Findings / known baseline deviations
 
 1. **`chat:invalid-param` FAIL is expected on official DeepSeek**: it ignores `max_completion_tokens`
-   (the documented chat field is `max_tokens`); probes record `chat:probe-max-tokens-0: accepted`.
+   (the documented chat field is `max_tokens`); probes record `chat:probe-max-completion-tokens-0: accepted`.
    A DeepSeek-compatible supplier likely shows the same. Do not "fix" the baseline by hiding it.
 2. **messages is served by the same key at `https://api.deepseek.com/anthropic`** (x-api-key,
    anthropic-version ignored); `config.deepseek.yaml` alone covers chat + responses only.
@@ -111,9 +146,13 @@ messages warm `input_tokens≈138`, `cached≈2432`, total ≈ 2570 (exclusive).
 6. **Profiles spanning two configs were merged manually**: `profile` runs per `--api-format` (no
    comma list; `--api-format all` fails the messages preflight on an OpenAI-style config).
    Three `profile` runs → merge `probes` maps into `profiles/deepseek-flash.yaml` → stamp `reviewed`.
-7. **Doc vs baseline**: `seed`, `prompt_cache_key`, `cache_control`, `text.verbosity`,
-   `reasoning.summary` are accepted although the official field docs do not list them or mark them
-   ignored/no-op; see `official-contract.md` §10.
+7. **Doc vs baseline** (2026-12-18 capability run): `seed`, `prompt_cache_key`,
+   `cache_control`, `text.verbosity`, `reasoning.summary` are accepted although the official
+   field docs do not list them or mark them ignored/no-op; chat `response_format: json_schema`
+   and `user_id`/`user` invalid characters are accepted despite documented constraints; all 14
+   responses compat fields and messages compat fields are accepted (200) although docs mark them
+   unsupported/ignored; messages `metadata.user_id` invalid characters are accepted. See
+   `official-contract.md` §10 for the full list.
 
 ## Reproduce
 

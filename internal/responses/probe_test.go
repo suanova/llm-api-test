@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -13,6 +14,39 @@ import (
 	"llm-api-test/internal/registry"
 )
 
+var responsesProbeToolName = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
+
+var responsesProbeReasoningEfforts = map[string]bool{
+	"none": true, "low": true, "high": true, "max": true,
+	"minimal": true, "medium": true, "xhigh": true, "ultra": true,
+}
+
+// responsesToolChoiceNone reports whether the raw tool_choice asks for no tool
+// call.
+func responsesToolChoiceNone(body map[string]any) bool {
+	switch v := body["tool_choice"].(type) {
+	case string:
+		return v == "none"
+	case map[string]any:
+		t, _ := v["type"].(string)
+		return t == "none"
+	}
+	return false
+}
+
+// responsesReasoningOn reports whether the mock should emit a reasoning item:
+// reasoning absent (provider default) or effort != none.
+func responsesReasoningOn(body map[string]any) bool {
+	r, ok := body["reasoning"].(map[string]any)
+	if !ok {
+		return true
+	}
+	effort, _ := r["effort"].(string)
+	return effort != "none"
+}
+
+// newResponsesProbeServer applies responses probe acceptance rules and emits
+// reasoning items and function_call outputs.
 func newResponsesProbeServer(t *testing.T) *httptest.Server {
 	t.Helper()
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -33,21 +67,123 @@ func newResponsesProbeServer(t *testing.T) *httptest.Server {
 			reject("top_p")
 			return
 		}
-		if v, ok := body["max_output_tokens"].(float64); ok && v == 0 {
+		if v, ok := body["top_logprobs"].(float64); ok && (v < 0 || v > 20) {
+			reject("top_logprobs")
+			return
+		}
+		if v, ok := body["max_output_tokens"].(float64); ok && v <= 0 {
 			reject("max_output_tokens")
 			return
 		}
+		if rs, ok := body["reasoning"].(map[string]any); ok {
+			if effort, ok := rs["effort"].(string); ok && !responsesProbeReasoningEfforts[effort] {
+				reject("reasoning")
+				return
+			}
+		}
+		if text, ok := body["text"].(map[string]any); ok {
+			if format, ok := text["format"].(map[string]any); ok {
+				typ, _ := format["type"].(string)
+				if typ != "text" && typ != "json_object" && typ != "json_schema" {
+					reject("text")
+					return
+				}
+			}
+		}
+		if tools, ok := body["tools"].([]any); ok {
+			seen := map[string]bool{}
+			for _, raw := range tools {
+				tm, _ := raw.(map[string]any)
+				typ, _ := tm["type"].(string)
+				name, _ := tm["name"].(string)
+				switch typ {
+				case "function":
+					if name == "" || len(name) > 128 || !responsesProbeToolName.MatchString(name) || seen[name] {
+						reject("tools")
+						return
+					}
+					seen[name] = true
+				case "custom":
+					if name != "apply_patch" {
+						reject("tools")
+						return
+					}
+				}
+			}
+		}
+		if u, ok := body["user"].(string); ok && (len(u) > 512 || !responsesProbeToolName.MatchString(u)) {
+			reject("user")
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
-		io.WriteString(w, `{"output":[{"type":"message","content":[{"type":"output_text","text":"pong"}]}],"status":"completed","usage":{"input_tokens":10,"output_tokens":5}}`)
+		output := []any{}
+		if responsesReasoningOn(body) {
+			output = append(output, map[string]any{
+				"type":    "reasoning",
+				"content": []any{map[string]any{"type": "reasoning_text", "text": "thinking"}},
+			})
+		}
+		toolName := ""
+		if tools, ok := body["tools"].([]any); ok && !responsesToolChoiceNone(body) {
+			for _, raw := range tools {
+				tm, _ := raw.(map[string]any)
+				if typ, _ := tm["type"].(string); typ == "function" {
+					toolName, _ = tm["name"].(string)
+					break
+				}
+			}
+		}
+		if toolName != "" {
+			args := `{"code":"probe","count":1,"ok":true}`
+			if toolName == "get_weather" {
+				args = `{"location":"Shanghai"}`
+			}
+			output = append(output, map[string]any{
+				"type": "function_call", "id": "fc_1", "call_id": "call_1",
+				"name": toolName, "arguments": args,
+			})
+		} else {
+			output = append(output, map[string]any{
+				"type":    "message",
+				"content": []any{map[string]any{"type": "output_text", "text": "pong"}},
+			})
+		}
+		out, _ := json.Marshal(map[string]any{
+			"output": output,
+			"status": "completed",
+			"usage":  map[string]any{"input_tokens": 10, "output_tokens": 5},
+		})
+		w.Write(out)
 	}))
 }
 
 func responsesProbeProfile() *profile.Profile {
 	rejected := map[string]bool{
-		"responses:probe-temperature-below": true,
-		"responses:probe-temperature-above": true,
-		"responses:probe-top_p-above":       true,
-		"responses:probe-max-tokens-0":      true,
+		"responses:probe-temperature-below":        true,
+		"responses:probe-temperature-above":        true,
+		"responses:probe-top_p-above":              true,
+		"responses:probe-max-tokens-0":             true,
+		"responses:probe-reasoning-effort-invalid": true,
+		"responses:probe-text-format-invalid":      true,
+		"responses:probe-tool-name-129":            true,
+		"responses:probe-tool-name-invalid":        true,
+		"responses:probe-tool-name-duplicate":      true,
+		"responses:probe-custom-unknown":           true,
+		"responses:probe-max-tokens-below":         true,
+		"responses:probe-user-513":                 true,
+		"responses:probe-user-invalid":             true,
+		"responses:probe-top-logprobs-21":          true,
+	}
+	facts := map[string]map[string]string{
+		"responses:probe-reasoning-effort-none": {"reasoning_present": "false"},
+		"responses:probe-reasoning-effort-low":  {"reasoning_present": "true"},
+		"responses:probe-reasoning-effort-high": {"reasoning_present": "true"},
+		"responses:probe-reasoning-effort-max":  {"reasoning_present": "true"},
+		"responses:probe-reasoning-default":     {"reasoning_present": "true"},
+		"responses:probe-tool-choice-none":      {"tool_call_present": "false"},
+		"responses:probe-tool-choice-required":  {"tool_call_present": "true"},
+		"responses:probe-tool-choice-named":     {"tool_call_present": "true"},
+		"responses:probe-multi-tool":            {"tool_call_present": "true"},
 	}
 	probes := map[string]profile.ProbeObservation{}
 	for _, c := range probeCases(New("http://unused", "k", nil, false), nil) {
@@ -55,6 +191,9 @@ func responsesProbeProfile() *profile.Profile {
 		if rejected[c.ID()] {
 			obs.Outcome = profile.OutcomeRejected
 			obs.HTTPStatus = 400
+		}
+		if f, ok := facts[c.ID()]; ok {
+			obs.Facts = f
 		}
 		probes[c.ID()] = obs
 	}
@@ -66,8 +205,8 @@ func TestResponsesProbesMatchProfile(t *testing.T) {
 	defer server.Close()
 	serverClient := New(server.URL, "test-key", nil, false)
 	probes := probeCases(serverClient, responsesProbeProfile())
-	if len(probes) != 8 {
-		t.Fatalf("probes = %d, want 8", len(probes))
+	if len(probes) != 52 {
+		t.Fatalf("probes = %d, want 52", len(probes))
 	}
 	for _, c := range probes {
 		if c.Intent() != registry.IntentProbe {
@@ -101,6 +240,57 @@ func TestResponsesProbeRequestShapes(t *testing.T) {
 		"responses:probe-top_p-1":           func(t *testing.T, b map[string]any) { assertProbeFloat(t, b, "top_p", 1) },
 		"responses:probe-top_p-above":       func(t *testing.T, b map[string]any) { assertProbeFloat(t, b, "top_p", 1.1) },
 		"responses:probe-max-tokens-0":      func(t *testing.T, b map[string]any) { assertProbeFloat(t, b, "max_output_tokens", 0) },
+		"responses:probe-reasoning-effort-low": func(t *testing.T, b map[string]any) {
+			rs, _ := b["reasoning"].(map[string]any)
+			if rs["effort"] != "low" {
+				t.Errorf("reasoning = %#v, want effort low", b["reasoning"])
+			}
+		},
+		"responses:probe-reasoning-default": func(t *testing.T, b map[string]any) {
+			if _, ok := b["reasoning"]; ok {
+				t.Errorf("reasoning = %#v, want omitted", b["reasoning"])
+			}
+		},
+		"responses:probe-reasoning-summary-auto": func(t *testing.T, b map[string]any) {
+			rs, _ := b["reasoning"].(map[string]any)
+			if rs["summary"] != "auto" {
+				t.Errorf("reasoning = %#v, want summary auto", b["reasoning"])
+			}
+		},
+		"responses:probe-text-format-json-schema": func(t *testing.T, b map[string]any) {
+			text, _ := b["text"].(map[string]any)
+			format, _ := text["format"].(map[string]any)
+			if format["type"] != "json_schema" || format["name"] != "probe" {
+				t.Errorf("text = %#v, want json_schema probe", b["text"])
+			}
+		},
+		"responses:probe-tool-choice-named": func(t *testing.T, b map[string]any) {
+			tc, _ := b["tool_choice"].(map[string]any)
+			if tc["type"] != "function" || tc["name"] != "record" {
+				t.Errorf("tool_choice = %#v, want function record", b["tool_choice"])
+			}
+		},
+		"responses:probe-compat-previous-response-id": func(t *testing.T, b map[string]any) {
+			if b["previous_response_id"] != "resp_nonexistent_probe" {
+				t.Errorf("previous_response_id = %v", b["previous_response_id"])
+			}
+		},
+		"responses:probe-custom-apply-patch": func(t *testing.T, b map[string]any) {
+			tools, _ := b["tools"].([]any)
+			var tool map[string]any
+			if len(tools) > 0 {
+				tool, _ = tools[0].(map[string]any)
+			}
+			if tool["type"] != "custom" || tool["name"] != "apply_patch" {
+				t.Errorf("tools = %#v, want custom apply_patch", b["tools"])
+			}
+		},
+		"responses:probe-user-512": func(t *testing.T, b map[string]any) {
+			if s, _ := b["user"].(string); len(s) != 512 {
+				t.Errorf("user len = %d, want 512", len(s))
+			}
+		},
+		"responses:probe-max-tokens-below": func(t *testing.T, b map[string]any) { assertProbeFloat(t, b, "max_output_tokens", -1) },
 	}
 	byID := map[string]registry.CompatCase{}
 	for _, c := range probeCases(client, nil) {
@@ -147,4 +337,25 @@ func TestResponsesProbeObservationOnly(t *testing.T) {
 	if rejected.Verdict != registry.VerdictInconclusive || !strings.Contains(rejected.Detail, "observed rejected") {
 		t.Errorf("rejected observation = %+v, want INCONCLUSIVE observed rejected", rejected)
 	}
+}
+
+func TestResponsesProbeReasoningFactMismatch(t *testing.T) {
+	// Server accepts the request but never returns a reasoning output item.
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"output":[{"type":"message","content":[{"type":"output_text","text":"pong"}]}],"status":"completed","usage":{"input_tokens":10,"output_tokens":5}}`)
+	}))
+	defer server.Close()
+	client := New(server.URL, "test-key", nil, false)
+	for _, c := range probeCases(client, responsesProbeProfile()) {
+		if c.ID() != "responses:probe-reasoning-effort-high" {
+			continue
+		}
+		res := c.Run(context.Background(), "m")
+		if res.Verdict != registry.VerdictFail || !strings.Contains(res.Detail, "fact reasoning_present") {
+			t.Errorf("res = %+v, want FAIL fact reasoning_present", res)
+		}
+		return
+	}
+	t.Fatal("responses:probe-reasoning-effort-high not found")
 }

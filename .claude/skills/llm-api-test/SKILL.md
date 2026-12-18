@@ -26,7 +26,7 @@ probes; only the five types below):
 
 | Type | What it answers | API formats | Cost |
 |---|---|---|---|
-| `compatibility` | does the API implement the feature surface and protocol contract? (35 default cases: positive, tool closure, stream/usage, 15 negative; plus 31 opt-in sampling probes judged against a reviewed baseline profile) | chat, responses, messages | cheap |
+| `compatibility` | does the API implement the feature surface and protocol contract? (35 default cases: positive, tool closure, stream/usage, 15 negative; plus 124 opt-in probes — 31 sampling-boundary + 93 capability probes — judged against a reviewed baseline profile) | chat, responses, messages | cheap |
 | `latency` | how fast is a short request (TTFB/TTFT/Total)? (`--scenario` adds three deterministic workloads with answer checks) | chat, responses, messages | cheap |
 | `throughput` | how fast does it generate (tokens/s, long prompt)? | chat, responses, messages | **expensive — opt-in** |
 | `cache` | does prompt caching actually hit in a session (or the controlled groups cold/warm A/B design)? | chat, responses, messages | ~1-2 min (session); ~2-4 min (groups) |
@@ -113,7 +113,7 @@ exceed 4096 tokens/request and take minutes.
 ./llm-api-test compatibility -c <config> seed            # every case named seed
 ./llm-api-test compatibility -c <config> --profile profiles/model.yaml  # probes vs reviewed baseline profile
 ./llm-api-test profile -c <baseline-config> -o profiles/model.yaml     # generate a baseline profile snapshot
-./llm-api-test list                                       # available cases (35 default + 31 probes)
+./llm-api-test list                                       # available cases (35 default + 124 probes)
 ```
 
 Requests stream by default; `--no-stream` disables. `-o report.json` writes
@@ -127,24 +127,38 @@ when every case is `PASS`; a non-`PASS` basic case gates the format's rest to
 selected case is `basic`. Negative cases pass when the endpoint rejects the
 request with a 4xx and an error object.
 
-**Probe matrix and baseline profile.** The 31 sampling probes
-(`<format>:probe-*`, intent `probe`) are opt-in: a default compatibility run
-is still the 35 cases; probes run with `--profile` or an explicit probe
-selector. Without a profile they are observation-only (`INCONCLUSIVE`, detail
-`observed ...`). To compare a supplier against a baseline:
+**Probe matrix and baseline profile.** The 124 probes (`<format>:probe-*`,
+intent `probe`; chat 42 / responses 52 / messages 30) are opt-in: a default
+compatibility run is still the 35 cases; probes run with `--profile` or an
+explicit probe selector. Without a profile they are observation-only
+(`INCONCLUSIVE`, detail `observed ...`). Probes cover 31 sampling boundaries
+(`temperature`, `top_p`, `stop`, `logprobs`, output budgets, `user_id`/`user`
+bounds) and 93 capability parameters: thinking/reasoning effort levels and
+invalid/compat values, `tool_choice` modes, tool name/schema boundaries,
+`strict`, multi-tool, custom/builtin tools, thinking+tools,
+`response_format`/`text.format`/verbosity/top_logprobs, responses
+protocol-compat fields, messages `container`/`mcp_servers`/`service_tier`/
+`top_k`/metadata, chat penalties. Some probes record facts on 2xx responses
+(`reasoning_present`, `tool_call_present`, `logprobs_present`).
+
+To compare a supplier against a baseline:
 
 1. Generate the profile from the baseline config (exactly one model):
    `llm-api-test profile -c baseline.yaml -o profiles/<model>.yaml`
    (`-o` required; non-streamed per-format `basic` preflight must pass; aborts
    without writing if any probe is inconclusive/unexpected; refuses to
-   overwrite unless `profile --force`).
+   overwrite unless `profile --force`). When a provider has separate
+   OpenAI-style and Anthropic-style configs, generate per `--api-format` and
+   merge the `probes` maps into one `profiles/<model>.yaml`.
 2. Review the snapshot and set `reviewed: <date>` in the YAML — an unreviewed
    profile is refused (exit 2).
 3. Run `compatibility -c supplier.yaml --profile profiles/<model>.yaml`:
    `PASS` when a probe's accept/reject outcome and recorded facts match the
    profile, `FAIL` on mismatch, `NOT_RUN` (`probe not in profile`) when the
-   profile has no entry. The `-o` JSON adds `profile` metadata and probe
-   evidence (`facts` for logprobs presence) for skill-side baseline diffs.
+   profile has no entry. If `profile.model` differs from the configured model
+   (supplier deployment names often differ, e.g. `deepseek-v4-flash`), the text
+   report prints a warning and continues. The `-o` JSON adds `profile` metadata
+   and probe evidence (`facts`) for skill-side baseline diffs.
 
 ### Benchmark
 

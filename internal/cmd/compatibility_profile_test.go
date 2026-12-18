@@ -52,6 +52,9 @@ func TestCompatibilityProfileMatch(t *testing.T) {
 	if !strings.Contains(out, "profile: m1 (reviewed 2026-12-17)") {
 		t.Errorf("output missing profile header line:\n%s", out)
 	}
+	if strings.Contains(out, "warning: profile model") {
+		t.Errorf("matching profile run printed mismatch warning:\n%s", out)
+	}
 	data, err := os.ReadFile(reportPath)
 	if err != nil {
 		t.Fatal(err)
@@ -76,11 +79,31 @@ func TestCompatibilityProfileMatch(t *testing.T) {
 			}
 		}
 	}
-	if total != 66 {
-		t.Errorf("total cases = %d, want 66 (35 + 31 probes)", total)
+	if total != 159 {
+		t.Errorf("total cases = %d, want 159 (35 + 124 probes)", total)
 	}
-	if probeCases != 31 {
-		t.Errorf("probe cases = %d, want 31", probeCases)
+	if probeCases != 124 {
+		t.Errorf("probe cases = %d, want 124", probeCases)
+	}
+}
+
+func TestCompatibilityProfileModelWarning(t *testing.T) {
+	server := httptest.NewServer(apiMockHandler(t))
+	defer server.Close()
+	cfg := writeConfig(t, t.TempDir(), server.URL)
+	profPath := generateProfile(t, cfg)
+	reviewProfile(t, profPath)
+	supplierCfg := writeModelsConfig(t, t.TempDir(), server.URL, "supplier-deploy")
+
+	code, out := runRoot(t, "--config", supplierCfg, "compatibility", "--profile", profPath)
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0\noutput:\n%s", code, out)
+	}
+	if !strings.Contains(out, "warning: profile model m1 does not match configured model supplier-deploy") {
+		t.Errorf("output missing model mismatch warning:\n%s", out)
+	}
+	if !lineHas(out, "chat:probe-temperature-2", "PASS") {
+		t.Errorf("probe cases did not run/pass with warning:\n%s", out)
 	}
 }
 
@@ -151,6 +174,37 @@ func TestCompatibilityProfileMissingProbe(t *testing.T) {
 	}
 	if !strings.Contains(out, "NOT_RUN") || !strings.Contains(out, "probe not in profile") {
 		t.Errorf("output missing NOT_RUN probe:\n%s", out)
+	}
+}
+
+func TestCompatibilityOldProfileProbeNotRun(t *testing.T) {
+	server := httptest.NewServer(apiMockHandler(t))
+	defer server.Close()
+	cfg := writeConfig(t, t.TempDir(), server.URL)
+	profPath := filepath.Join(t.TempDir(), "old.yaml")
+	p := &profile.Profile{
+		Version:   profile.Version,
+		Model:     "m1",
+		Source:    "baseline-snapshot",
+		Generated: "2026-12-18T00:00:00Z",
+		Reviewed:  "2026-12-18",
+		Probes: map[string]profile.ProbeObservation{
+			"chat:probe-max-tokens-0": {Outcome: profile.OutcomeAccepted, HTTPStatus: 200},
+		},
+	}
+	if err := profile.Save(profPath, p); err != nil {
+		t.Fatal(err)
+	}
+
+	code, out := runRoot(t, "--config", cfg, "compatibility", "--profile", profPath, "chat:probe-max-completion-tokens-0")
+	if code != 1 {
+		t.Fatalf("exit code = %d, want 1\noutput:\n%s", code, out)
+	}
+	if !strings.Contains(out, "NOT_RUN") || !strings.Contains(out, "probe not in profile") {
+		t.Errorf("output missing NOT_RUN probe:\n%s", out)
+	}
+	if strings.Contains(out, "FAIL") {
+		t.Errorf("old profile should not produce FAIL:\n%s", out)
 	}
 }
 
