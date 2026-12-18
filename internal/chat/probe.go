@@ -131,6 +131,51 @@ func chatRecordTool(name string) map[string]any {
 	}
 }
 
+func chatImageURLBlock(dataURL, detail string) map[string]any {
+	return map[string]any{
+		"type":      "image_url",
+		"image_url": map[string]any{"url": dataURL, "detail": detail},
+	}
+}
+
+func chatFileImageBlock(dataURL, filename string) map[string]any {
+	return map[string]any{
+		"type":      "file",
+		"file_data": dataURL,
+		"filename":  filename,
+	}
+}
+
+func chatVisionBody(messages []any) func(string) map[string]any {
+	return func(model string) map[string]any {
+		b := chatCapabilityBody(model, "")
+		b["messages"] = messages
+		b["reasoning_effort"] = "none"
+		return b
+	}
+}
+
+// chatVisionUser builds a single user message with a text prompt followed by
+// the supplied content blocks.
+func chatVisionUser(prompt string, blocks ...any) []any {
+	content := []any{map[string]any{"type": "text", "text": prompt}}
+	content = append(content, blocks...)
+	return []any{map[string]any{"role": "user", "content": content}}
+}
+
+func chatImageAnswerOK(want int) func(*Result) map[string]string {
+	return func(res *Result) map[string]string {
+		if res == nil || res.Exchange.HTTPStatus < 200 || res.Exchange.HTTPStatus >= 300 {
+			return nil
+		}
+		v := "false"
+		if cases.VisionAnswerOK(res.Content, want) {
+			v = "true"
+		}
+		return map[string]string{"image_answer_ok": v}
+	}
+}
+
 // probeCases are the sampling and capability probes for the chat format.
 func probeCases(client *Client, prof *profile.Profile) []registry.CompatCase {
 	base := chatBaseBody
@@ -301,5 +346,61 @@ func probeCases(client *Client, prof *profile.Profile) []registry.CompatCase {
 			capWith(chatProbePrompt, both(off, func(b map[string]any) { b["frequency_penalty"] = 0.5 })), nil),
 		mk("probe-presence-penalty", "POST /v1/chat/completions probe presence_penalty=0.5",
 			capWith(chatProbePrompt, both(off, func(b map[string]any) { b["presence_penalty"] = 0.5 })), nil),
+
+		// Vision.
+		mk("probe-image-png", "POST /v1/chat/completions probe inline PNG image",
+			chatVisionBody(chatVisionUser(cases.VisionSinglePrompt, chatImageURLBlock(cases.VisionImageDataURL("png"), "original"))),
+			chatImageAnswerOK(cases.VisionRedSquares)),
+		mk("probe-image-jpeg", "POST /v1/chat/completions probe inline JPEG image",
+			chatVisionBody(chatVisionUser(cases.VisionSinglePrompt, chatImageURLBlock(cases.VisionImageDataURL("jpeg"), "original"))),
+			chatImageAnswerOK(cases.VisionRedSquares)),
+		mk("probe-image-gif", "POST /v1/chat/completions probe inline GIF image",
+			chatVisionBody(chatVisionUser(cases.VisionSinglePrompt, chatImageURLBlock(cases.VisionImageDataURL("gif"), "original"))),
+			chatImageAnswerOK(cases.VisionRedSquares)),
+		mk("probe-image-webp", "POST /v1/chat/completions probe inline WebP image",
+			chatVisionBody(chatVisionUser(cases.VisionSinglePrompt, chatImageURLBlock(cases.VisionImageDataURL("webp"), "original"))),
+			chatImageAnswerOK(cases.VisionRedSquares)),
+		mk("probe-image-detail-low", "POST /v1/chat/completions probe image detail=low",
+			chatVisionBody(chatVisionUser(cases.VisionSinglePrompt, chatImageURLBlock(cases.VisionImageDataURL("png"), "low"))),
+			chatImageAnswerOK(cases.VisionRedSquares)),
+		mk("probe-image-detail-high", "POST /v1/chat/completions probe image detail=high",
+			chatVisionBody(chatVisionUser(cases.VisionSinglePrompt, chatImageURLBlock(cases.VisionImageDataURL("png"), "high"))),
+			chatImageAnswerOK(cases.VisionRedSquares)),
+		mk("probe-image-detail-auto", "POST /v1/chat/completions probe image detail=auto",
+			chatVisionBody(chatVisionUser(cases.VisionSinglePrompt, chatImageURLBlock(cases.VisionImageDataURL("png"), "auto"))),
+			chatImageAnswerOK(cases.VisionRedSquares)),
+		mk("probe-image-detail-invalid", "POST /v1/chat/completions probe image detail=invalid_detail",
+			chatVisionBody(chatVisionUser(cases.VisionSinglePrompt, chatImageURLBlock(cases.VisionImageDataURL("png"), "invalid_detail"))),
+			nil),
+		mk("probe-image-mime-mismatch", "POST /v1/chat/completions probe PNG bytes declared as image/jpeg",
+			chatVisionBody(chatVisionUser(cases.VisionSinglePrompt, chatImageURLBlock(cases.VisionPNGDeclaredAsJPEGDataURL(), "original"))),
+			chatImageAnswerOK(cases.VisionRedSquares)),
+		mk("probe-image-file-data", "POST /v1/chat/completions probe inline file_data image",
+			chatVisionBody(chatVisionUser(cases.VisionSinglePrompt, chatFileImageBlock(cases.VisionImageDataURL("png"), "probe.png"))),
+			chatImageAnswerOK(cases.VisionRedSquares)),
+		mk("probe-two-images", "POST /v1/chat/completions probe two inline images",
+			chatVisionBody(chatVisionUser(cases.VisionTwoPrompt,
+				chatImageURLBlock(cases.VisionImageDataURL("png"), "original"),
+				chatImageURLBlock(cases.VisionImageDataURL("png"), "original"))),
+			chatImageAnswerOK(cases.VisionTwoImagesTotal)),
+		mk("probe-image-corrupt", "POST /v1/chat/completions probe corrupt image data",
+			chatVisionBody(chatVisionUser(cases.VisionSinglePrompt, chatImageURLBlock(cases.VisionCorruptDataURL(), "original"))),
+			nil),
+		mk("probe-image-role-system", "POST /v1/chat/completions probe image in system message",
+			chatVisionBody([]any{
+				map[string]any{"role": "system", "content": []any{
+					map[string]any{"type": "text", "text": cases.VisionSinglePrompt},
+					chatImageURLBlock(cases.VisionImageDataURL("png"), "original"),
+				}},
+				map[string]any{"role": "user", "content": "Reply with OK."},
+			}), nil),
+		mk("probe-image-role-assistant", "POST /v1/chat/completions probe image in assistant message",
+			chatVisionBody([]any{
+				map[string]any{"role": "user", "content": "Reply with OK."},
+				map[string]any{"role": "assistant", "content": []any{
+					map[string]any{"type": "text", "text": cases.VisionSinglePrompt},
+					chatImageURLBlock(cases.VisionImageDataURL("png"), "original"),
+				}},
+			}), nil),
 	}
 }

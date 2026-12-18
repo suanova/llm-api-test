@@ -385,6 +385,11 @@ func TestFormat(t *testing.T) {
 		"chat:probe-max-tokens-field-0", "chat:probe-max-tokens-field-below",
 		"chat:probe-user-id-512", "chat:probe-user-id-513", "chat:probe-user-id-invalid",
 		"chat:probe-frequency-penalty", "chat:probe-presence-penalty",
+		"chat:probe-image-png", "chat:probe-image-jpeg", "chat:probe-image-gif", "chat:probe-image-webp",
+		"chat:probe-image-detail-low", "chat:probe-image-detail-high", "chat:probe-image-detail-auto",
+		"chat:probe-image-detail-invalid", "chat:probe-image-mime-mismatch", "chat:probe-image-file-data",
+		"chat:probe-two-images", "chat:probe-image-corrupt",
+		"chat:probe-image-role-system", "chat:probe-image-role-assistant",
 		"chat:auth-invalid", "chat:auth-missing", "chat:missing-model", "chat:missing-required", "chat:invalid-param"}
 	if len(cases) != len(want) {
 		t.Fatalf("got %d cases, want %d", len(cases), len(want))
