@@ -47,8 +47,12 @@ shared across models.
   addition to accept/reject.
 - Keep the profile schema (`version: 1`), `profile` / `compatibility` CLI and the
   supplier comparison flow unchanged.
-- Make `--profile` reject a model mismatch (profile model must match every
-  configured model).
+- Surface a `--profile` model-name mismatch as a warning instead of an error:
+  baseline models (`deepseek-flash`) and supplier deployment names
+  (`deepseek-v4.1-flash-1214`, `deepseek-v4-flash`, `deepseek-v4-flash-0731-a`,
+  Claude aliases, ...) routinely differ, so the same official profile applies to
+  those deployments; the report JSON already carries both `profile.model` and
+  `model`.
 - Regenerate the `deepseek-flash` baseline profile and refresh the baseline docs
   and evidence.
 
@@ -93,7 +97,9 @@ shared across models.
   the shared matrix; other models simply record their own accepted/rejected
   outcome.
 - Vision is excluded from this slice.
-- `--profile` must validate `profile.model` against the configured model(s).
+- `--profile` model check: mismatch between `profile.model` and a configured
+  model prints a warning and continues (user decision 2026-12-18); no hard
+  failure because supplier deployment names differ from the official model name.
 
 ## Probe conventions
 
@@ -101,8 +107,11 @@ shared across models.
   protocol-level (no model names).
 - Existing 31 probes keep their request bodies and outcomes, with one rename:
   `chat:probe-max-tokens-0` (which actually sends `max_completion_tokens: 0`)
-  becomes `chat:probe-max-completion-tokens-0`; a new
-  `chat:probe-max-tokens-0` sends the official `max_tokens: 0`.
+  becomes `chat:probe-max-completion-tokens-0`. The new official `max_tokens`
+  probes use distinct IDs (`chat:probe-max-tokens-field-0`,
+  `chat:probe-max-tokens-field-below`) so an old profile's retired
+  `chat:probe-max-tokens-0` entry is ignored and new IDs report `NOT_RUN`
+  rather than being judged against a different request.
 - Capability probes use a minimal base body per format with a 256-token cap:
   - chat: `{model, messages:[{role:user, content: <prompt>}], max_tokens: 256}`
   - responses: `{model, input: <prompt>, max_output_tokens: 256}`
@@ -130,7 +139,7 @@ shared across models.
 
 ## Probe inventory
 
-### Chat (13 existing + 28 new = 41)
+### Chat (13 existing + 29 new = 42)
 
 Existing stays unchanged except the `probe-max-completion-tokens-0` rename.
 
@@ -167,18 +176,19 @@ Structured output / max tokens (5):
 | `probe-response-format-json-object` | response_format `{type:json_object}` + JSON prompt | — |
 | `probe-response-format-json-schema` | response_format `{type:json_schema, json_schema:{name:"probe", schema:{...}}}` | — |
 | `probe-response-format-invalid` | response_format `{type:invalid}` | — |
-| `probe-max-tokens-0` | `max_tokens: 0` | — |
-| `probe-max-tokens-below` | `max_tokens: -1` | — |
+| `probe-max-tokens-field-0` | `max_tokens: 0` | — |
+| `probe-max-tokens-field-below` | `max_tokens: -1` | — |
 
 Sampling / protocol additions (4):
 | Probe | Request delta | Facts |
 |---|---|---|
 | `probe-user-id-512` | `user_id`: 512 `u`s | — |
 | `probe-user-id-513` | `user_id`: 513 `u`s | — |
+| `probe-user-id-invalid` | `user_id`: `"bad user@id"` | — |
 | `probe-frequency-penalty` | `frequency_penalty: 0.5` | — |
 | `probe-presence-penalty` | `presence_penalty: 0.5` | — |
 
-### Responses (8 existing + 42 new = 50)
+### Responses (8 existing + 44 new = 52)
 
 Reasoning (7):
 | Probe | Request delta | Facts |
@@ -202,6 +212,7 @@ Structured output / decoding (8):
 | `probe-top-logprobs-0` | `top_logprobs: 0` | — |
 | `probe-top-logprobs-20` | `top_logprobs: 20` | — |
 | `probe-top-logprobs-21` | `top_logprobs: 21` | — |
+| `probe-max-tokens-below` | `max_output_tokens: -1` | — |
 
 Tools (11):
 | Probe | Request delta | Facts |
@@ -236,13 +247,14 @@ Compatibility fields (14, body delta is one field on the capability base):
 | `probe-compat-parallel-tool-calls` | `parallel_tool_calls: false` |
 | `probe-compat-max-tool-calls` | `max_tool_calls: 1` |
 
-User field (2):
+User field (3):
 | Probe | Field |
 |---|---|
 | `probe-user-512` | `user`: 512 `u`s |
 | `probe-user-513` | `user`: 513 `u`s |
+| `probe-user-invalid` | `user`: `"bad user@id"` |
 
-### Messages (10 existing + 18 new = 28)
+### Messages (10 existing + 20 new = 30)
 
 Thinking / effort (7):
 | Probe | Request delta | Facts |
@@ -272,9 +284,15 @@ Protocol compatibility fields (6):
 | `probe-compat-service-tier` | `service_tier: "auto"` |
 | `probe-compat-top-k` | `top_k: 3` |
 | `probe-compat-metadata-user-id` | `metadata: {user_id: "probe"}` |
+| `probe-compat-metadata-user-id-invalid` | `metadata: {user_id: "bad user@id"}` |
 | `probe-compat-metadata-other` | `metadata: {other: "probe"}` |
 
-Totals: 41 chat + 50 responses + 28 messages = 119 probes (31 existing + 88 new).
+Max tokens (1):
+| Probe | Request delta | Facts |
+|---|---|---|
+| `probe-max-tokens-below` | `max_tokens: -1` | — |
+
+Totals: 42 chat + 52 responses + 30 messages = 124 probes (31 existing + 93 new).
 
 ## Implementation map
 
@@ -285,9 +303,11 @@ Totals: 41 chat + 50 responses + 28 messages = 119 probes (31 existing + 88 new)
   `probeCase` (same pattern as chat), new probe cases, facts helpers.
 - `internal/messages/probe.go`: same facts callback addition as responses, new
   probe cases, facts helpers.
-- `internal/cmd/compatibility.go`: when `--profile` is loaded, verify
-  `prof.Model == model` for every configured model; mismatch prints a clear
-  error and returns exit 2.
+- `internal/cmd/compatibility.go`: when `--profile` is loaded and
+  `prof.Model != model` for a configured model, print a warning line in the text
+  output naming both models and continue (no exit-code change); the matching
+  case prints nothing. The JSON report already carries both `profile.model` and
+  `model`.
 - `internal/profile`: no schema change (v1). Profile command unchanged.
 - Docs: README probe matrix section (counts/lists), `docs/design.md` probe matrix
   section, `.claude/skills/llm-api-test/SKILL.md` probe counts/list,
@@ -311,8 +331,7 @@ Totals: 41 chat + 50 responses + 28 messages = 119 probes (31 existing + 88 new)
     bounds);
   - test facts extraction (`reasoning_present`, `tool_call_present`) from
     synthetic success responses and that rejected responses carry no facts;
-  - test profile mismatch fails and profile match passes in the probes-match
-    tests.
+  - probe match runs with matching profile model (no warning).
 - `internal/cmd/cmd_test.go` mock server: extend chat/responses/messages payload
   handling to return capability responses (reasoning content / reasoning items /
   thinking blocks, tool calls when tools/tool_choice require them) and to reject
@@ -320,10 +339,11 @@ Totals: 41 chat + 50 responses + 28 messages = 119 probes (31 existing + 88 new)
   duplicate tool name, max_tokens <= 0, user_id > 512, top_logprobs > 20,
   unknown custom tool, etc.) so `TestProfileGenerate` and other mock tests get
   deterministic mixed outcomes.
-- `internal/cmd/profile_test.go`: update expected probe count 31 -> 119; assert
+- `internal/cmd/profile_test.go`: update expected probe count 31 -> 124; assert
   representative new outcomes/facts in the generated profile.
-- `internal/cmd/compatibility_profile_test.go`: add model-mismatch test (exit 2,
-  message names both models) and keep matching test green.
+- `internal/cmd/compatibility_profile_test.go`: add model-mismatch test (same
+  exit code as matching run, warning text names both models, probes still
+  judged) and keep the matching test green (no warning).
 - Run `make verify` and `go test -count=1 ./...`.
 
 ## Risks / notes for the builder
@@ -338,8 +358,13 @@ Totals: 41 chat + 50 responses + 28 messages = 119 probes (31 existing + 88 new)
   and caps; if the real baseline shows an exception, drop the fact for that probe
   rather than loosening the matcher.
 - Existing 31-probe profiles lack new probes: `compatibility --profile` on an old
-  profile will report the new probes as `NOT_RUN` (`probe not in profile`). This
-  is expected; regenerate and review baseline profiles when upgrading.
+  profile will report the new probes as `NOT_RUN` (`probe not in profile`). The
+  retired ID `chat:probe-max-tokens-0` is absent from the new code and the new
+  `max_tokens` probes use distinct IDs, so old profile entries are ignored
+  rather than judged against a different request. This is expected; regenerate
+  and review baseline profiles when upgrading.
+- Supplier deployment model names differ from the official model name; the
+  model-mismatch warning is expected there and does not block comparison.
 - PR #29 (baseline docs) is open; this branch starts from its commit. Rebase onto
   `upstream/main` once #29 merges before opening the feature PR.
 
