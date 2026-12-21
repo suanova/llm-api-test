@@ -62,8 +62,12 @@ type Metrics struct {
 	TPOTs            []time.Duration // time between consecutive content chunks
 	CompletionTokens int
 	PromptTokens     int
-	CachedTokens     int // prompt tokens served from cache, when the provider reports them
-	ReasoningTokens  int // reasoning subset of CompletionTokens, when the provider reports it
+	CachedTokens     int  // prompt tokens served from cache, when the provider reports them
+	CacheWriteTokens int  // cache-write tokens (messages cache_creation_input_tokens), when reported
+	HitObserved      bool // provider reported a cache-hit field (a reported 0 counts as observed)
+	InputObserved    bool // provider reported an input-token field
+	Terminal         bool // stream reached a protocol terminal state (not a mid-stream cut)
+	ReasoningTokens  int  // reasoning subset of CompletionTokens, when the provider reports it
 	ContentBytes     int
 	Chunks           int
 	Err              error // non-nil when the request failed
@@ -91,6 +95,21 @@ type BenchmarkCase interface {
 	ID() string
 	Desc() string
 	Run(ctx context.Context, model, prompt string) *Metrics
+}
+
+// GatePrompt is one TTFT-gate request: a shared cacheable prefix and a
+// per-request unique tail.
+type GatePrompt struct {
+	Prefix string
+	Suffix string
+}
+
+// GateCase runs one streamed TTFT-gate request. Formats decide where the
+// cacheable prefix goes (messages uses a cached system block).
+type GateCase interface {
+	ID() string
+	Desc() string
+	RunGate(ctx context.Context, model string, p GatePrompt) *Metrics
 }
 
 // CacheTurn is the observation from one session turn.
@@ -213,6 +232,7 @@ type Format struct {
 	Desc        string
 	Cases       func(Params) []CompatCase // ordered: basic first
 	Benchmark   func(Params) BenchmarkCase
+	Gate        func(Params) GateCase       // nil when the format has no gate scenario
 	Cache       func(Params) CacheCase      // nil when the format has no cache test
 	CacheGroups func(Params) CacheGroupCase // nil when the format has no groups cache test
 	Soak        func(Params) SoakCase       // nil when the format has no soak test

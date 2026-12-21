@@ -19,7 +19,7 @@ fields, echoed in the `-o report.json` output.
 
 The rows are per default run: `chat` only, except for `compatibility`, which
 defaults to all three formats. `--api-format all` widens a benchmark or
-`cache` run to 3 formats and a `soak` run to 2 (each format is its own request
+`cache` run to 3 formats and a `soak` run to 3 (each format is its own request
 set or session, run in sequence), so multiply accordingly — and every model
 in the config multiplies again.
 
@@ -357,6 +357,8 @@ These flags shape the load:
   20 iterations × 1 concurrency (serial) per scenario per format unless
   `--iterations` / `--concurrency` are passed. `--scenario` cannot be combined
   with `--input-tokens`, `--prompt-salt`, or rate mode (`--rps`/`--duration`).
+  `--scenario gate` instead runs the supplier-onboarding TTFT gate scenario
+  described below.
 - `--fresh-connection` opens a new connection per request (keep-alive reuse
   disabled, HTTP/2 multiplexing off) so each request pays its own TCP/TLS
   setup; recorded in the report as `fresh_connection: true`. Default runs
@@ -374,6 +376,27 @@ are counted as *incomplete*.
 ```bash
 # sustained 20 req/s for 3 minutes (RPM-style capacity check)
 ./llm-api-test latency --rps 20 --duration 3m --input-tokens 1000 --max-output-tokens 10 --reasoning-effort none
+```
+
+A **TTFT gate scenario** (`latency --scenario gate`) implements the supplier
+onboarding standard's TTFT gate (appendix A.5.1/A.5.2): six input-length tiers
+(`lt6k`, `6-16k`, `16-32k`, `32-64k`, `64-128k`, `128-256k`) with thinking off,
+output capped at 1000 (`max_tokens` for chat/messages, `max_output_tokens` for
+responses), a shared cached prefix plus a short unique tail per request, a
+warmup phase at target rate (discarded), then a steady phase until >=100 valid
+samples and >=5 minutes. Per-tier defaults (sample input, RPM, in-flight cap,
+timeout, warmup and cap) follow A.5.2; `--declared-context`, `--declared-tpm`,
+`--declared-rpm`, `--declared-concurrency` apply the supplier-limit
+adjustments, and `--p99` runs each tier to >=300 valid samples for P99
+judgment. Cache-hit stability, completion-token p50 and valid-sample rules
+decide PASS/FAIL/INCONCLUSIVE/N/A per tier against the A.5.1 standard-minimum
+thresholds; `-o` writes a `GateJSONReport` array. This is a long run (tens of
+minutes per tier at the default rates).
+
+```bash
+# TTFT gate for one tier (supplier declared 128K context, 1M TPM)
+./llm-api-test latency --scenario gate --api-format chat --tier lt6k \
+  --declared-context 128000 --declared-tpm 1000000
 ```
 
 Both default to `--api-format chat` and run one format per invocation: the

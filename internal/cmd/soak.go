@@ -35,7 +35,7 @@ failure classification (stall, mid-stream cut, 5xx, 429, ...).`,
 			return nil
 		},
 	}
-	cmd.Flags().StringVar(&apiFormat, "api-format", "chat", "API format to test: all, chat, messages")
+	cmd.Flags().StringVar(&apiFormat, "api-format", "chat", "API format to test: all, chat, responses, messages")
 	cmd.Flags().DurationVar(&soakDuration, "duration", time.Hour, "total run duration")
 	cmd.Flags().DurationVar(&soakInterval, "interval", 30*time.Second, "time between turn starts")
 	cmd.Flags().DurationVar(&soakStall, "stall", time.Minute, "no-data window that marks a stream stalled")
@@ -84,7 +84,7 @@ func runSoak(cmd *cobra.Command, apiFormat string) int {
 		return 2
 	}
 	if apiFormat != "all" && formats[0].Soak == nil {
-		fmt.Fprintf(errOut, "api format %q has no soak test (v1: chat, messages)\n", apiFormat)
+		fmt.Fprintf(errOut, "api format %q has no soak test\n", apiFormat)
 		return 2
 	}
 
@@ -112,7 +112,7 @@ func runSoak(cmd *cobra.Command, apiFormat string) int {
 	code := 0
 	for _, f := range formats {
 		if f.Soak == nil {
-			continue // format has no soak test (responses); skip in "all" runs
+			continue // format has no soak test; skip in "all" runs
 		}
 		sc := f.Soak(p)
 		for mi, m := range cfg.Models {
@@ -142,7 +142,7 @@ func runSoak(cmd *cobra.Command, apiFormat string) int {
 }
 
 // soakSessions counts the sessions a run holds: one per model for each
-// selected format that has a soak test (responses has none).
+// selected format that has a soak test.
 func soakSessions(formats []registry.Format, models int) int {
 	n := 0
 	for _, f := range formats {

@@ -34,6 +34,10 @@ func Format() registry.Format {
 				reasoningEffort: p.ReasoningEffort,
 			}
 		},
+		Gate: func(p registry.Params) registry.GateCase {
+			client := New(p.Config.BaseURL, p.Config.APIKey, p.Debug, true) // always streamed
+			return &GateCase{BenchmarkCase: &BenchmarkCase{client: client, maxTokens: p.MaxOutputTokens, reasoningEffort: p.ReasoningEffort}}
+		},
 		Cache: func(p registry.Params) registry.CacheCase {
 			return &CacheCase{client: New(p.Config.BaseURL, p.Config.APIKey, p.Debug, false), reasoningEffort: p.ReasoningEffort} // always non-streamed
 		},

@@ -169,8 +169,20 @@ func (c *Client) sendStream(ctx context.Context, req *Request) (*Result, error) 
 				}
 			}
 		case "response.incomplete":
-			if e.Response != nil && e.Response.Status != "" {
-				res.Finish = e.Response.Status
+			if e.Response != nil {
+				if e.Response.Status != "" {
+					res.Finish = e.Response.Status
+				} else {
+					res.Finish = "incomplete"
+				}
+				if e.Response.Usage != nil {
+					res.Usage = e.Response.Usage
+					res.Metrics.PromptTokens = e.Response.Usage.InputTokens
+					res.Metrics.CompletionTokens = e.Response.Usage.OutputTokens
+				}
+				if respRaw := httpx.JSONMember(ev.Data, "response"); respRaw != nil {
+					res.Exchange.Usage = httpx.JSONMember(respRaw, "usage")
+				}
 			}
 		case "response.failed":
 			// A failed generation is reported in-band under an HTTP 200, so it
