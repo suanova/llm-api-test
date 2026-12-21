@@ -493,8 +493,8 @@ func Export(opts Options) (*Result, error) {
 	sc := Scorecard{
 		Version:     1,
 		GeneratedAt: generatedAt,
-		Supplier:    opts.Supplier,
-		Channel:     opts.Channel,
+		Supplier:    sanitizeString(opts.Supplier),
+		Channel:     sanitizeString(opts.Channel),
 	}
 	usedLayers := map[string]bool{}
 	usedRequests := map[string]bool{}
@@ -816,10 +816,13 @@ func Export(opts Options) (*Result, error) {
 	if err := writePlainJSON(filepath.Join(evidenceDir, "manifest.json"), manifest); err != nil {
 		return nil, err
 	}
-	if err := os.WriteFile(filepath.Join(opts.OutDir, "report.md"), []byte(renderReport(sc, diffs, len(files))), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(opts.OutDir, "report.md"), []byte(sanitizeString(renderReport(sc, diffs, len(files)))), 0o644); err != nil {
 		return nil, err
 	}
-	if err := os.WriteFile(filepath.Join(opts.OutDir, "decision-record.md"), []byte(renderDecisionRecord(sc, diffs)), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(opts.OutDir, "decision-record.md"), []byte(sanitizeString(renderDecisionRecord(sc, diffs))), 0o644); err != nil {
+		return nil, err
+	}
+	if _, err := packageZip(opts.OutDir, now); err != nil {
 		return nil, err
 	}
 	return &Result{OutDir: opts.OutDir, DiffRows: len(diffs), EvidenceFiles: len(files), Scorecard: sc}, nil

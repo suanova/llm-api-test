@@ -3,7 +3,6 @@ package cmd
 import (
 	"context"
 	"fmt"
-	"os"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -15,7 +14,6 @@ import (
 
 func newProfileCmd() *cobra.Command {
 	var apiFormat string
-	var force bool
 	cmd := &cobra.Command{
 		Use:   "profile",
 		Short: "Generate a baseline profile snapshot from the probe matrix",
@@ -25,28 +23,25 @@ write a baseline profile YAML (reviewed gate empty until a human reviews it):
   llm-api-test profile -c baseline.yaml -o profiles/model.yaml`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			exitCode = runProfile(cmd, apiFormat, force)
+			exitCode = runProfile(cmd, apiFormat)
 			return nil
 		},
 	}
 	cmd.Flags().StringVar(&apiFormat, "api-format", "all", "API format to probe: all, chat, responses, messages")
-	cmd.Flags().BoolVar(&force, "force", false, "overwrite an existing profile file")
 	return cmd
 }
 
 // runProfile runs a per-format basic preflight, then the probe matrix against
 // the configured baseline, and writes the profile snapshot.
-func runProfile(cmd *cobra.Command, apiFormat string, force bool) int {
+func runProfile(cmd *cobra.Command, apiFormat string) int {
 	out, errOut := cmd.OutOrStdout(), cmd.ErrOrStderr()
 	if outPath == "" {
 		fmt.Fprintln(errOut, "profile: -o <path> is required")
 		return 2
 	}
-	if !force {
-		if _, err := os.Stat(outPath); err == nil {
-			fmt.Fprintf(errOut, "profile %s already exists; use --force to overwrite\n", outPath)
-			return 2
-		}
+	if err := checkOutPath(); err != nil {
+		fmt.Fprintln(errOut, err)
+		return 2
 	}
 	cfg, err := loadConfig()
 	if err != nil {
@@ -65,6 +60,7 @@ func runProfile(cmd *cobra.Command, apiFormat string, force bool) int {
 	p := registry.Params{Config: cfg, Stream: false, Debug: debugWriter()}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
+	ctx = withGuard(ctx, cfg)
 
 	probes := map[string]profile.ProbeObservation{}
 	var failures []string

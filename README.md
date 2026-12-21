@@ -92,7 +92,53 @@ base_url: https://api.openai.com/v1    # /v1 is added automatically if missing
 models:
   - gpt-4o-mini
 api_key: sk-REPLACE_ME
+
+# Live-call gate: set true only after reviewing the provider's current API
+# contract; record sources, date and key changes in contract_review_note.
+contract_reviewed: true
+contract_review_note: "checked provider docs 2026-12-21; model/endpoint/fields unchanged"
+
+# Optional per-run budget/safety guardrails (0 or omitted disables each).
+limits:
+  max_requests: 950
+  timeout_seconds: 90
+  max_output_tokens: 4096
+  max_input_bytes: 100000
+  max_estimated_cost: 60        # in the provider's billing currency
+  input_cost_per_million: 8
+  output_cost_per_million: 28
 ```
+
+### Contract review gate and guardrails
+
+- **`contract_reviewed`** is mandatory for every command that sends requests
+  (`compatibility`, `profile`, `sanity`, `latency`, `throughput`, `cache`,
+  `soak`). With `false` or missing, the command exits `2` before any network
+  call. Review the provider's current contract first (model IDs, endpoints,
+  fields, defaults, limits) and record sources/date/key changes in
+  `contract_review_note`. `report`, `list` and `version` do not send requests
+  and do not need it.
+- **`limits`** is an optional per-command guard checked at the HTTP client
+  layer for every request:
+  - `max_requests` — hard cap on live HTTP requests in the run (including
+    negative probes and retries; once reached, further requests are refused
+    locally and recorded as failures with `guard: request limit reached`);
+  - `timeout_seconds` — per-request timeout (0–600; 0 disables). It bounds the
+    whole request including streamed reads;
+  - `max_output_tokens` — refuse requests whose explicit `max_tokens` /
+    `max_completion_tokens` / `max_output_tokens` exceeds the cap. Requests
+    that omit a generation cap are allowed (needed for protocol-default
+    probes); reserves `max_output_tokens` for them in the cost estimate;
+  - `max_input_bytes` — refuse request bodies larger than the cap;
+  - `max_estimated_cost` — cumulative upper-bound estimate; requires
+    `max_output_tokens` plus both per-million prices. Each request reserves
+    `body_bytes * input_price + output_cap * output_price` per million before
+    it is sent; once the next request would exceed the budget, it is refused
+    locally. The estimate is conservative (bytes are an input-token upper
+    bound) and is also charged for failed requests.
+- Guard refusals happen before any HTTP call; evidence already collected is
+  retained. A refusal in a compatibility/sanity case shows up as a failing
+  case with the `guard:` message.
 
 To test several models against the same endpoint, list them; each model runs
 the full case set in turn.
@@ -122,7 +168,8 @@ Common flags (all subcommands):
   -c, --config string        path to config file (default "config.yaml")
       --no-stream            disable streaming (default: requests are streamed)
       --http-debug           dump HTTP request/response to stderr (sensitive headers redacted)
-  -o, --out string           write the JSON report to this file; text report still goes to stdout
+  -o, --out string           write the JSON report to this file; text report still goes to stdout (refuses an existing file unless --force)
+      --force                overwrite an existing -o output file
   -v, --verbose              print raw response body on each case
 ```
 
@@ -684,9 +731,14 @@ not send requests itself and never overwrites an existing work directory.
   - `evidence/requests/` — per-case sanitized request/response/SSE evidence
   - `evidence/diffs/diffs.csv` — copy of the remediation table
   - `evidence/manifest.json` — sorted file list with byte sizes and SHA256
+  - `evidence.zip` — deterministic ZIP of the deliverables and `evidence/`
+    (sorted entries, fixed mtime = package time); packaging refuses any file
+    that still matches a credential-like pattern
+  - `evidence.zip.sha256` — `sha256sum`-compatible checksum of `evidence.zip`
 - sanitization redacts credential-like JSON keys (`api_key`, `authorization`,
   `x-api-key`, ...), `Bearer` tokens, `sk-...` tokens and URL credentials/query
-  secrets before anything enters the package.
+  secrets before anything enters the package; report/decision markdown and
+  supplier/channel metadata are sanitized too.
 
 ## Project layout
 
@@ -699,9 +751,10 @@ internal/messages/           # Anthropic Messages format: client, cases, benchma
 internal/openai/             # shared OpenAI HTTP plumbing (used by chat + responses)
 internal/registry/           # shared types: Format, CompatCase, BenchmarkCase, Metrics
 internal/runner/             # format-agnostic runner: RunCompat, RunBenchmark, reports
-internal/report/             # acceptance package export: sanitize, scorecard, E-4 CSV, manifest
+internal/report/             # acceptance package export: sanitize, scorecard, E-4 CSV, manifest, ZIP
+internal/guard/              # per-run request/timeout/output/cost guardrails
 internal/cases/              # shared helpers: Pass/Fail, MustJSON, benchmark prompts
-internal/config/             # config.yaml + env overrides
+internal/config/             # config.yaml + env overrides + contract-review gate
 internal/httpx/              # HTTP debug dump helpers
 internal/sse/                # minimal SSE event parser
 docs/design.md               # detailed design spec (CLI, JSON report schema)

@@ -120,7 +120,7 @@ func TestProfileRequiresSingleModel(t *testing.T) {
 	defer server.Close()
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.yaml")
-	content := fmt.Sprintf("base_url: %s\napi_key: test-key\nmodels: [m1, m2]\n", server.URL)
+	content := fmt.Sprintf("base_url: %s\napi_key: test-key\nmodels: [m1, m2]\ncontract_reviewed: true\n", server.URL)
 	if err := os.WriteFile(cfgPath, []byte(content), 0o644); err != nil {
 		t.Fatal(err)
 	}

@@ -6,6 +6,8 @@ import (
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"llm-api-test/internal/guard"
 )
 
 // Config holds endpoint + model settings for the test run.
@@ -13,6 +15,11 @@ type Config struct {
 	BaseURL string   `yaml:"base_url"`
 	Models  []string `yaml:"models"`
 	APIKey  string   `yaml:"api_key"`
+	// ContractReviewed is the live-call gate: requests are refused until the
+	// operator has checked the provider's current contract and recorded it.
+	ContractReviewed   bool         `yaml:"contract_reviewed"`
+	ContractReviewNote string       `yaml:"contract_review_note"`
+	Limits             guard.Limits `yaml:"limits"`
 }
 
 // Load reads config.yaml (if present) and applies env overrides.
@@ -58,6 +65,12 @@ func Load(path string) (*Config, error) {
 	}
 	if cfg.APIKey == "" {
 		return nil, fmt.Errorf("api_key is required (config.yaml or OPENAI_API_KEY)")
+	}
+	if !cfg.ContractReviewed {
+		return nil, fmt.Errorf("contract review not recorded: review the provider's current API contract and set contract_reviewed: true in config (record sources, date and key changes in contract_review_note)")
+	}
+	if err := cfg.Limits.Validate(); err != nil {
+		return nil, fmt.Errorf("config %w", err)
 	}
 
 	return cfg, nil

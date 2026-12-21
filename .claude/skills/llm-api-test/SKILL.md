@@ -35,8 +35,8 @@ probes; only the six types below):
 
 Types **combine freely** in one job: run the chosen subset as separate
 subcommands against the same config(s), each writing its own
-`-o <type>-<desc>.json` (a shared `-o` path would be overwritten), then
-merge all JSONs into the single report. Exact commands per type below;
+`-o <type>-<desc>.json` (an existing `-o` file is refused unless `--force`),
+then merge all JSONs into the single report. Exact commands per type below;
 token/wall-clock figures in "Cost of a default run".
 
 ## Decision flow (clarify what's unstated)
@@ -90,6 +90,28 @@ curl -fsSL https://raw.githubusercontent.com/suanova/llm-api-test/main/install.s
 `| bash -s -- v1.2.3` pins a version; on Windows, unpack the release `.zip`
 instead (no installer script there yet). The commands below write
 `./llm-api-test`; use whichever binary you installed.
+
+### Contract review gate and guardrails
+
+Every live command (`compatibility`, `profile`, `sanity`, `latency`,
+`throughput`, `cache`, `soak`) requires `contract_reviewed: true` in its
+config and exits 2 before sending any request when it is missing or false.
+For an onboarding acceptance run:
+
+1. Verify the provider's current API contract first (model IDs, endpoints,
+   fields, defaults, limits) and fill `contract_review_note` with sources,
+   date and key changes; only then set `contract_reviewed: true`. Never flip
+   it on the user's behalf without the review.
+2. Set the `limits` block to the authorized test budget/guardrails
+   (`max_requests`, `timeout_seconds`, `max_output_tokens`, `max_input_bytes`,
+   `max_estimated_cost`, `input_cost_per_million`, `output_cost_per_million`).
+   Limits are enforced at the HTTP client layer for every request; once a
+   limit is hit, further requests are refused locally with a `guard:` error
+   while collected evidence is retained. Report the refusal; do not raise the
+   limit without the user's approval.
+3. Never overwrite prior outputs: `-o` refuses an existing file unless
+   `--force`; for retests use a new work directory/new `-o` paths and a new
+   `report --out-dir` (never reuse old evidence).
 
 ### Cost of a default run
 
@@ -163,7 +185,7 @@ To compare a supplier against a baseline:
    `llm-api-test profile -c baseline.yaml -o profiles/<model>.yaml`
    (`-o` required; non-streamed per-format `basic` preflight must pass; aborts
    without writing if any probe is inconclusive/unexpected; refuses to
-   overwrite unless `profile --force`). When a provider has separate
+   overwrite unless `--force` is passed). When a provider has separate
    OpenAI-style and Anthropic-style configs, generate per `--api-format` and
    merge the `probes` maps into one `profiles/<model>.yaml`.
 2. Review the snapshot and set `reviewed: <date>` in the YAML — an unreviewed
@@ -483,17 +505,20 @@ refuses an existing `--out-dir`, so use a new work directory per run/retest):
   reports; the type is auto-detected. Pass baseline report files with
   `--baseline` so E-4 rows carry baseline results and `基线共有`.
 - The command writes `scorecard.json`, `report.md`, `decision-record.md`,
-  `diffs.csv` and `evidence/{layers,requests,diffs,manifest.json}` with
-  sanitized inputs, per-case evidence and SHA256 hashes. Never hand-edit the
-  JSON/CSV/evidence files; `report.md` and `decision-record.md` are drafts to
-  review and extend.
+  `diffs.csv`, `evidence/{layers,requests,diffs,manifest.json}` and
+  `evidence.zip` + `evidence.zip.sha256` with sanitized inputs, per-case
+  evidence and SHA256 hashes. Packaging refuses any file that still matches a
+  credential-like pattern. Never hand-edit the JSON/CSV/evidence files;
+  `report.md` and `decision-record.md` are drafts to review and extend.
 - Review the drafts against the standard: fill the E-1/E-2/E-3 declarations,
   frozen config and actual test time window (do not use package time as test
   time), commitment verification, billing reconciliation, exceptions/waivers
   and final signature/decision. Keep `INCONCLUSIVE`/`NOT_RUN`/`NO_BASELINE`
   explicit and state that the decision is preliminary or incomplete where
   declarations, billing (#2) or multimodal (#1) data is missing. Do not turn
-  `INCONCLUSIVE`/`NOT_RUN` into pass.
+  `INCONCLUSIVE`/`NOT_RUN` into pass. Before delivery, verify the package
+  checksum (`sha256sum -c evidence.zip.sha256` inside the out-dir, or compare
+  `evidence.zip` against the sidecar).
 
 ## Pitfalls (learned the hard way)
 

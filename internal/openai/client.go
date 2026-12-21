@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"strings"
 
+	"llm-api-test/internal/guard"
 	"llm-api-test/internal/httpx"
 	"llm-api-test/internal/registry"
 )
@@ -49,8 +50,15 @@ func (c *Client) Do(ctx context.Context, path string, body []byte) (*http.Respon
 // configured API key, AuthInvalid sends a wrong key, AuthMissing omits the
 // Authorization header.
 func (c *Client) DoAuth(ctx context.Context, path string, body []byte, auth registry.AuthMode) (*http.Response, error) {
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+path, bytes.NewReader(body))
+	gctx, release, err := guard.Begin(ctx, body)
 	if err != nil {
+		return nil, err
+	}
+	httpReq, err := http.NewRequestWithContext(gctx, http.MethodPost, c.BaseURL+path, bytes.NewReader(body))
+	if err != nil {
+		if release != nil {
+			release()
+		}
 		return nil, err
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
@@ -68,8 +76,12 @@ func (c *Client) DoAuth(ctx context.Context, path string, body []byte, auth regi
 
 	resp, err := c.HTTP.Do(httpReq)
 	if err != nil {
+		if release != nil {
+			release()
+		}
 		return nil, fmt.Errorf("http: %w", err)
 	}
+	resp.Body = guard.WrapBody(resp.Body, release)
 	return resp, nil
 }
 

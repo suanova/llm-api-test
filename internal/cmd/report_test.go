@@ -22,7 +22,7 @@ func TestReportCommand(t *testing.T) {
 	if !strings.Contains(out, "wrote ") || !strings.Contains(out, "1 rows") {
 		t.Errorf("output = %q, want wrote summary", out)
 	}
-	for _, name := range []string{"scorecard.json", "report.md", "decision-record.md", "diffs.csv", filepath.Join("evidence", "manifest.json")} {
+	for _, name := range []string{"scorecard.json", "report.md", "decision-record.md", "diffs.csv", "evidence.zip", "evidence.zip.sha256", filepath.Join("evidence", "manifest.json")} {
 		if _, err := os.Stat(filepath.Join(outDir, name)); err != nil {
 			t.Errorf("missing %s: %v", name, err)
 		}

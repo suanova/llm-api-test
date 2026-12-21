@@ -104,6 +104,10 @@ func runBenchmark(cmd *cobra.Command, o benchOpts) int {
 		fmt.Fprintln(errOut, "--prompt-salt requires --input-tokens")
 		return 2
 	}
+	if err := checkOutPath(); err != nil {
+		fmt.Fprintln(errOut, err)
+		return 2
+	}
 
 	var scenarios []cases.Scenario
 	if o.Scenario != "" {
@@ -174,6 +178,7 @@ func runBenchmark(cmd *cobra.Command, o benchOpts) int {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
+	ctx = withGuard(ctx, cfg)
 
 	freshSuffix := ""
 	if o.FreshConnection {

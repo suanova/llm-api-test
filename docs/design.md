@@ -19,7 +19,8 @@ current implementation.
   -c, --config string        path to config file (default "config.yaml")
       --no-stream            disable streaming (default: requests are streamed)
       --http-debug           dump HTTP request/response to stderr (sensitive headers redacted)
-  -o, --out string           write the JSON report to this file; text report still goes to stdout
+  -o, --out string           write the JSON report to this file; text report still goes to stdout (refuses an existing file unless --force)
+      --force                overwrite an existing -o output file
   -v, --verbose              print raw response body on each case
   -h, --help                 help
 ```
@@ -68,7 +69,7 @@ ordered test list plus its ID in `list` output — no new CLI surface.
 
 `report [report.json ...] --out-dir <dir>` is a no-network exporter that turns
 the `-o` JSON reports of one acceptance run into the standard deliverables
-(E-4/E-5):
+(E-4/E-5/E-6):
 
 - **Inputs are auto-detected** by schema: compatibility, sanity, benchmark,
   cache session/groups, gate tier, soak. Any report may contain multiple
@@ -98,6 +99,11 @@ the `-o` JSON reports of one acceptance run into the standard deliverables
   - `diffs/diffs.csv` — copy of the remediation table;
   - `manifest.json` — sorted `path`/`bytes`/`sha256` entries for every file
     in `evidence/` except the manifest itself.
+- **`evidence.zip` + `evidence.zip.sha256`** — deterministic ZIP of the
+  deliverables (`report.md`, `decision-record.md`, `diffs.csv`,
+  `scorecard.json`) and `evidence/` (entries sorted, fixed mtime = package
+  time), plus a `sha256sum`-compatible checksum sidecar. Packaging refuses any
+  file that still matches a credential-like pattern.
 - **Sanitization** runs recursively before any file is written: sensitive
   keys (`api_key`, `authorization`, `x-api-key`, `secret`, ...) become
   `[REDACTED]`; strings matching `Bearer ...`, `sk-...`, URL userinfo or
@@ -689,10 +695,47 @@ type Request struct {
 base_url: https://api.example.com
 api_key: sk-...
 models: [deepseek-chat]
+contract_reviewed: true
+contract_review_note: "checked provider docs 2026-12-21; ..."
+limits:
+  max_requests: 950
+  timeout_seconds: 90
+  max_output_tokens: 4096
+  max_input_bytes: 100000
+  max_estimated_cost: 60
+  input_cost_per_million: 8
+  output_cost_per_million: 28
 ```
 
 CLI flags override config: `--base-url`, `--api-key`, `--models`. Benchmark
 settings (`--iterations`, `--concurrency`) are CLI-only.
+
+### Contract gate and run guardrails
+
+- `contract_reviewed` is the live-call gate (reference-pack
+  `contract_reviewed`). `config.Load` refuses unreviewed configs with exit 2,
+  so no command reaches the network before the operator has verified the
+  provider contract and recorded sources/date/changes in
+  `contract_review_note`. `report`, `list` and `version` do not load config.
+- `limits` is enforced in `internal/guard` at the two HTTP client choke points
+  (`openai.Client.DoAuth`, `messages.Client.doAuth`) through a context value
+  attached by every live command, so compatibility, profile, sanity, benchmark,
+  gate, cache and soak requests all share one per-command budget:
+  - `max_requests` caps admitted live HTTP requests;
+  - `timeout_seconds` wraps each request context (released on response-body
+    close) with a per-request timeout;
+  - `max_output_tokens` refuses requests with an explicit `max_tokens` /
+    `max_completion_tokens` / `max_output_tokens` above the cap;
+  - `max_input_bytes` refuses oversized request bodies;
+  - `max_estimated_cost` reserves `body_bytes * input_cost_per_million +
+    output_tokens * output_cost_per_million` per million upfront (output_tokens
+    = explicit cap or `max_output_tokens`) and refuses requests that would
+    exceed the cumulative budget. Requires `max_output_tokens` and both prices.
+- All refused requests fail locally with a `guard:` error before any HTTP
+  call; evidence already collected stays intact.
+- `-o` outputs refuse to overwrite an existing file unless `--force` is set;
+  `report --out-dir` always requires a new work directory (retests never
+  overwrite prior evidence).
 
 ## Implementation
 
@@ -725,6 +768,7 @@ internal/
 ├── cases/                     shared helpers: Pass/Fail/FailRaw, MustJSON,
 │                              PongPrompt/LongPrompt
 ├── config/  sse/  httpx/      plumbing (kept)
+├── guard/                     per-run request/timeout/output/cost guardrails
 └── cmd/                       cobra root + compatibility/latency/throughput/list;
                                composition root (format list lives here)
 ```

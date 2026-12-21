@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"llm-api-test/internal/guard"
 	"llm-api-test/internal/httpx"
 	"llm-api-test/internal/registry"
 )
@@ -153,8 +154,15 @@ func (c *Client) do(ctx context.Context, body []byte) (*http.Response, error) {
 
 // doAuth posts the request with an explicit credential mode.
 func (c *Client) doAuth(ctx context.Context, body []byte, auth registry.AuthMode) (*http.Response, error) {
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/messages", bytes.NewReader(body))
+	gctx, release, err := guard.Begin(ctx, body)
 	if err != nil {
+		return nil, err
+	}
+	httpReq, err := http.NewRequestWithContext(gctx, http.MethodPost, c.baseURL+"/messages", bytes.NewReader(body))
+	if err != nil {
+		if release != nil {
+			release()
+		}
 		return nil, err
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
@@ -171,8 +179,12 @@ func (c *Client) doAuth(ctx context.Context, body []byte, auth registry.AuthMode
 	}
 	resp, err := c.http.Do(httpReq)
 	if err != nil {
+		if release != nil {
+			release()
+		}
 		return nil, fmt.Errorf("http: %w", err)
 	}
+	resp.Body = guard.WrapBody(resp.Body, release)
 	return resp, nil
 }
 

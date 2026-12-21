@@ -29,7 +29,7 @@ import (
 func writeConfig(t *testing.T, dir, baseURL string) string {
 	t.Helper()
 	path := filepath.Join(dir, "config.yaml")
-	content := fmt.Sprintf("base_url: %s\napi_key: test-key\nmodels: [m1]\n", baseURL)
+	content := fmt.Sprintf("base_url: %s\napi_key: test-key\nmodels: [m1]\ncontract_reviewed: true\n", baseURL)
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -2398,7 +2398,7 @@ func TestFreshConnectionFlag(t *testing.T) {
 func writeModelsConfig(t *testing.T, dir, baseURL string, models ...string) string {
 	t.Helper()
 	path := filepath.Join(dir, "config.yaml")
-	content := fmt.Sprintf("base_url: %s\napi_key: test-key\nmodels: [%s]\n", baseURL, strings.Join(models, ", "))
+	content := fmt.Sprintf("base_url: %s\napi_key: test-key\nmodels: [%s]\ncontract_reviewed: true\n", baseURL, strings.Join(models, ", "))
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 		t.Fatal(err)
 	}
