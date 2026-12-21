@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -60,10 +61,9 @@ func staticPrompt(s string) func() registry.BenchmarkPrompt {
 // every request its own prefix while plain runs reuse one shared prompt.
 func TestRunBenchmarkPromptSourcePerRequest(t *testing.T) {
 	bc := &promptRecordingCase{}
-	n := 0
+	var n atomic.Int64
 	promptOf := func() registry.BenchmarkPrompt {
-		n++
-		return registry.BenchmarkPrompt{Text: fmt.Sprintf("prompt-%d", n)}
+		return registry.BenchmarkPrompt{Text: fmt.Sprintf("prompt-%d", n.Add(1))}
 	}
 	RunBenchmark(context.Background(), bc, "m", promptOf, 2, 3, nil)
 	if got := bc.count(); got != 6 {
