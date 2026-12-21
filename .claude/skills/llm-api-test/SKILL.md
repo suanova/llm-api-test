@@ -466,6 +466,35 @@ Save as `reports/benchmark-YYMMDD-<desc>.html`, showing:
 Before writing the page, load the `artifact-design` skill to calibrate the
 design effort.
 
+### 3. Standard acceptance package
+
+For supplier admission, combine the selected `-o` JSON reports into a
+deterministic package with the `report` subcommand (no network requests; it
+refuses an existing `--out-dir`, so use a new work directory per run/retest):
+
+```bash
+./llm-api-test report --out-dir acceptance/<run> \
+  --supplier "<supplier>" --channel "<channel>" \
+  --baseline <baseline-compat.json> \
+  compat.json sanity.json gate.json cache.json
+```
+
+- Inputs can be any mix of compatibility/sanity/benchmark/cache/gate/soak
+  reports; the type is auto-detected. Pass baseline report files with
+  `--baseline` so E-4 rows carry baseline results and `基线共有`.
+- The command writes `scorecard.json`, `report.md`, `decision-record.md`,
+  `diffs.csv` and `evidence/{layers,requests,diffs,manifest.json}` with
+  sanitized inputs, per-case evidence and SHA256 hashes. Never hand-edit the
+  JSON/CSV/evidence files; `report.md` and `decision-record.md` are drafts to
+  review and extend.
+- Review the drafts against the standard: fill the E-1/E-2/E-3 declarations,
+  frozen config and actual test time window (do not use package time as test
+  time), commitment verification, billing reconciliation, exceptions/waivers
+  and final signature/decision. Keep `INCONCLUSIVE`/`NOT_RUN`/`NO_BASELINE`
+  explicit and state that the decision is preliminary or incomplete where
+  declarations, billing (#2) or multimodal (#1) data is missing. Do not turn
+  `INCONCLUSIVE`/`NOT_RUN` into pass.
+
 ## Pitfalls (learned the hard way)
 
 - **DeepSeek ignores `max_completion_tokens`** — benchmark caps are
