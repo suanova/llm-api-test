@@ -105,6 +105,81 @@ func TestCheckToolArgs(t *testing.T) {
 	}
 }
 
+func TestToolLocation(t *testing.T) {
+	loc, err := ToolLocation([]byte(`{"location":"Beijing"}`))
+	if err != nil || loc != "Beijing" {
+		t.Errorf("ToolLocation = %q, %v; want Beijing, nil", loc, err)
+	}
+	for _, raw := range []string{`{"location":1}`, `{"other":"x"}`, `[]`, `not json`} {
+		if _, err := ToolLocation([]byte(raw)); err == nil {
+			t.Errorf("ToolLocation(%s) error = nil, want error", raw)
+		}
+	}
+}
+
+func TestMultiToolHelpers(t *testing.T) {
+	for loc, want := range map[string]string{"Shanghai": MultiToolReceiptShanghai, "Beijing": MultiToolReceiptBeijing} {
+		got, ok := MultiToolReceipt(loc)
+		if !ok || got != want {
+			t.Errorf("MultiToolReceipt(%q) = %q, %v; want %q, true", loc, got, ok, want)
+		}
+	}
+	if _, ok := MultiToolReceipt("Shenzhen"); ok {
+		t.Error("MultiToolReceipt(Shenzhen) ok = true, want false")
+	}
+	if !CheckMultiToolAnswer(MultiToolReceiptShanghai + " " + MultiToolReceiptBeijing) {
+		t.Error("CheckMultiToolAnswer rejected both receipts")
+	}
+	if !CheckMultiToolAnswer(MultiToolReceiptBeijing + " " + MultiToolReceiptShanghai) {
+		t.Error("CheckMultiToolAnswer rejected reversed receipts")
+	}
+	if CheckMultiToolAnswer(MultiToolReceiptShanghai) {
+		t.Error("CheckMultiToolAnswer accepted one receipt")
+	}
+}
+
+func TestCheckRecordToolArgs(t *testing.T) {
+	for _, raw := range []string{
+		`{"code":"probe","count":1,"ok":true}`,
+		`{"code":"","count":0,"ok":false}`,
+	} {
+		if err := CheckRecordToolArgs([]byte(raw)); err != nil {
+			t.Errorf("CheckRecordToolArgs(%s) error = %v", raw, err)
+		}
+	}
+	for _, raw := range []string{
+		`{"code":"probe","count":1}`,
+		`{"code":"probe","count":1,"ok":true,"extra":1}`,
+		`{"code":1,"count":1,"ok":true}`,
+		`{"code":"probe","count":1.5,"ok":true}`,
+		`{"code":"probe","count":"1","ok":true}`,
+		`{"code":"probe","count":1,"ok":"true"}`,
+		`not json`,
+	} {
+		if err := CheckRecordToolArgs([]byte(raw)); err == nil {
+			t.Errorf("CheckRecordToolArgs(%s) error = nil, want error", raw)
+		}
+	}
+}
+
+func TestJSONEscapeOK(t *testing.T) {
+	if !JSONEscapeOK(JSONEscapeExpected) {
+		t.Error("JSONEscapeExpected rejected")
+	}
+	bad := []string{
+		`{"quote":""hi"","backslash":"C:\\temp","newline":"line1\nline2","unicode":"你好"}`,
+		`{"quote":"\"hi\"","backslash":"C:\temp","newline":"line1\nline2","unicode":"你好"}`,
+		`{"quote":"\"hi\"","backslash":"C:\\temp","newline":"line1\\nline2","unicode":"你好"}`,
+		`{"quote":"\"hi\"","backslash":"C:\\temp","newline":"line1\nline2","unicode":"caf\u00e9"}`,
+		"not json",
+	}
+	for _, content := range bad {
+		if JSONEscapeOK(content) {
+			t.Errorf("JSONEscapeOK(%q) = true, want false", content)
+		}
+	}
+}
+
 func TestClassifyExchange(t *testing.T) {
 	tests := []struct {
 		name       string

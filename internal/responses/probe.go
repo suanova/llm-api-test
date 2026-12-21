@@ -79,6 +79,34 @@ func responsesReasoningPresent(res *Result) map[string]string {
 	return map[string]string{"reasoning_present": v}
 }
 
+// responsesReasoningBudgetFacts records reasoning presence and whether a small
+// output budget ended with status incomplete.
+func responsesReasoningBudgetFacts(res *Result) map[string]string {
+	facts := responsesReasoningPresent(res)
+	if facts == nil {
+		return nil
+	}
+	exhausted := "false"
+	if res.Finish == "incomplete" {
+		exhausted = "true"
+	}
+	facts["budget_exhausted"] = exhausted
+	return facts
+}
+
+// responsesJSONEscapeFact records whether a JSON-mode response preserved
+// escaped quotes, backslashes, newlines and non-ASCII characters.
+func responsesJSONEscapeFact(res *Result) map[string]string {
+	if res == nil || res.Exchange.HTTPStatus < 200 || res.Exchange.HTTPStatus >= 300 {
+		return nil
+	}
+	v := "false"
+	if cases.JSONEscapeOK(res.Content) {
+		v = "true"
+	}
+	return map[string]string{"json_escape_ok": v}
+}
+
 // responsesToolCallPresent records function_call presence on a 2xx response.
 func responsesToolCallPresent(res *Result) map[string]string {
 	if res == nil || res.Exchange.HTTPStatus < 200 || res.Exchange.HTTPStatus >= 300 {
@@ -105,6 +133,22 @@ func responsesRecordTool(name string) map[string]any {
 				"ok":    map[string]any{"type": "boolean"},
 			},
 			"required": []any{"code", "count", "ok"},
+		},
+	}
+}
+
+// responsesWeatherTool builds the get_weather function tool fixture.
+func responsesWeatherTool() map[string]any {
+	return map[string]any{
+		"type":        "function",
+		"name":        "get_weather",
+		"description": "Get the weather for a location",
+		"parameters": map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"location": map[string]any{"type": "string"},
+			},
+			"required": []any{"location"},
 		},
 	}
 }
@@ -143,6 +187,91 @@ func responsesImageAnswerOK(want int) func(*Result) map[string]string {
 			v = "true"
 		}
 		return map[string]string{"image_answer_ok": v}
+	}
+}
+
+// responsesReasoningHistoryBody builds a multi-turn reasoning history probe
+// body. With tools the input ends in a function_call_output and the assistant
+// function_call history is preceded by a reasoning item when withReasoning is
+// true; without tools a plain assistant turn is preceded by a reasoning item.
+func responsesReasoningHistoryBody(prompt string, withTools, withReasoning bool) func(string) map[string]any {
+	return func(model string) map[string]any {
+		reasoningItem := map[string]any{
+			"type": "reasoning",
+			"content": []any{
+				map[string]any{"type": "reasoning_text", "text": "I will reply OK."},
+			},
+		}
+		if !withTools {
+			items := []any{map[string]any{"role": "user", "content": prompt}}
+			if withReasoning {
+				items = append(items, reasoningItem)
+			}
+			items = append(items,
+				map[string]any{"role": "assistant", "content": "OK"},
+				map[string]any{"role": "user", "content": prompt},
+			)
+			return map[string]any{
+				"model":             model,
+				"input":             items,
+				"reasoning":         map[string]any{"effort": "high"},
+				"max_output_tokens": 256,
+			}
+		}
+		items := []any{map[string]any{"role": "user", "content": prompt}}
+		if withReasoning {
+			items = append(items, reasoningItem)
+		}
+		items = append(items,
+			map[string]any{
+				"type":      "function_call",
+				"id":        "fc_probe_1",
+				"call_id":   "call_probe_1",
+				"name":      "record",
+				"arguments": `{"code":"probe","count":1,"ok":true}`,
+			},
+			map[string]any{
+				"type":    "function_call_output",
+				"call_id": "call_probe_1",
+				"output":  `{"receipt":"R1"}`,
+			},
+		)
+		return map[string]any{
+			"model":             model,
+			"input":             items,
+			"reasoning":         map[string]any{"effort": "high"},
+			"max_output_tokens": 256,
+			"tools":             []any{responsesRecordTool("record")},
+		}
+	}
+}
+
+// responsesToolHistoryContinuationBody builds a history with a completed
+// function call exchange in the middle, followed by another assistant/user
+// turn.
+func responsesToolHistoryContinuationBody(model string) map[string]any {
+	return map[string]any{
+		"model": model,
+		"input": []any{
+			map[string]any{"role": "user", "content": "What is the weather in Shanghai?"},
+			map[string]any{
+				"type":      "function_call",
+				"id":        "fc_hist_1",
+				"call_id":   "call_hist_1",
+				"name":      "get_weather",
+				"arguments": `{"location":"Shanghai"}`,
+			},
+			map[string]any{
+				"type":    "function_call_output",
+				"call_id": "call_hist_1",
+				"output":  `{"temperature_c":21}`,
+			},
+			map[string]any{"role": "assistant", "content": "It is 21C in Shanghai."},
+			map[string]any{"role": "user", "content": "Reply with exactly: OK"},
+		},
+		"reasoning":         map[string]any{"effort": "none"},
+		"max_output_tokens": 256,
+		"tools":             []any{responsesWeatherTool()},
 	}
 }
 
@@ -212,6 +341,11 @@ func probeCases(client *Client, prof *profile.Profile) []registry.CompatCase {
 			}), nil),
 		mk("probe-reasoning-default", "POST /responses probe default reasoning",
 			capWith(responsesProbePrompt, func(b map[string]any) { delete(b, "reasoning") }), responsesReasoningPresent),
+		mk("probe-thinking-budget", "POST /responses probe reasoning with a small output budget",
+			capWith(cases.TruncationPrompt, func(b map[string]any) {
+				b["reasoning"] = map[string]any{"effort": "high"}
+				b["max_output_tokens"] = cases.TruncationMaxTokens
+			}), responsesReasoningBudgetFacts),
 
 		// Structured output / decoding.
 		mk("probe-text-format-text", "POST /responses probe text.format=text",
@@ -230,6 +364,10 @@ func probeCases(client *Client, prof *profile.Profile) []registry.CompatCase {
 			capWith(responsesJSONPrompt, func(b map[string]any) {
 				b["text"] = map[string]any{"format": map[string]any{"type": "invalid"}}
 			}), nil),
+		mk("probe-json-escape", "POST /responses probe JSON output escaping",
+			capWith(cases.JSONEscapePrompt, func(b map[string]any) {
+				b["text"] = map[string]any{"format": map[string]any{"type": "json_object"}}
+			}), responsesJSONEscapeFact),
 		mk("probe-text-verbosity-low", "POST /responses probe text.verbosity=low",
 			capWith(responsesProbePrompt, func(b map[string]any) {
 				b["text"] = map[string]any{"verbosity": "low"}
@@ -286,6 +424,14 @@ func probeCases(client *Client, prof *profile.Profile) []registry.CompatCase {
 				b["tools"] = []any{responsesRecordTool("record"), responsesRecordTool("receipt")}
 				b["tool_choice"] = "required"
 			}), responsesToolCallPresent),
+		mk("probe-reasoning-history-tools", "POST /responses probe reasoning history with tools",
+			responsesReasoningHistoryBody(responsesToolPrompt, true, true), nil),
+		mk("probe-reasoning-history-tools-missing", "POST /responses probe reasoning history missing item",
+			responsesReasoningHistoryBody(responsesToolPrompt, true, false), nil),
+		mk("probe-reasoning-history-no-tools", "POST /responses probe reasoning history without tools",
+			responsesReasoningHistoryBody(responsesProbePrompt, false, true), nil),
+		mk("probe-tool-history-continuation", "POST /responses probe tool history continuation",
+			responsesToolHistoryContinuationBody, nil),
 		mk("probe-custom-apply-patch", "POST /responses probe custom apply_patch tool",
 			capWith(responsesProbePrompt, func(b map[string]any) {
 				b["tools"] = []any{map[string]any{"type": "custom", "name": "apply_patch"}}

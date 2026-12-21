@@ -54,6 +54,11 @@ type StreamOptions struct {
 	IncludeUsage bool `json:"include_usage"`
 }
 
+// Thinking configures extended thinking.
+type Thinking struct {
+	Type string `json:"type,omitempty"`
+}
+
 // Request is the Chat Completions request body.
 type Request struct {
 	Model               string          `json:"model"`
@@ -68,6 +73,7 @@ type Request struct {
 	MaxTokens           *int            `json:"max_tokens,omitempty"`
 	MaxCompletionTokens *int            `json:"max_completion_tokens,omitempty"`
 	ReasoningEffort     string          `json:"reasoning_effort,omitempty"`
+	Thinking            *Thinking       `json:"thinking,omitempty"`
 }
 
 // Usage holds token counts from the response.

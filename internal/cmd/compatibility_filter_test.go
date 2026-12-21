@@ -35,8 +35,8 @@ func TestFilterProbes(t *testing.T) {
 	if got := countProbes(filtered); got != 0 {
 		t.Errorf("default run probes = %d, want 0", got)
 	}
-	if len(filtered["chat"]) != 11 {
-		t.Errorf("default chat cases = %d, want 11", len(filtered["chat"]))
+	if len(filtered["chat"]) != 15 {
+		t.Errorf("default chat cases = %d, want 15", len(filtered["chat"]))
 	}
 
 	// Explicit ID keeps that probe only.
@@ -74,8 +74,8 @@ func TestFilterProbes(t *testing.T) {
 	if got := countProbes(filtered); got != 0 {
 		t.Errorf("format namespace probes = %d, want 0", got)
 	}
-	if len(filtered["chat"]) != 11 {
-		t.Errorf("format namespace chat cases = %d, want 11", len(filtered["chat"]))
+	if len(filtered["chat"]) != 15 {
+		t.Errorf("format namespace chat cases = %d, want 15", len(filtered["chat"]))
 	}
 
 	// With a profile (keepProbes) every probe is kept.
@@ -84,10 +84,10 @@ func TestFilterProbes(t *testing.T) {
 		t.Fatal(err)
 	}
 	kept := filterProbes(sel, true, nil)
-	if got := countProbes(kept); got != 194 {
-		t.Errorf("keepProbes probes = %d, want 194", got)
+	if got := countProbes(kept); got != 208 {
+		t.Errorf("keepProbes probes = %d, want 208", got)
 	}
-	if len(kept["chat"]) != 80 {
-		t.Errorf("keepProbes chat cases = %d, want 80", len(kept["chat"]))
+	if len(kept["chat"]) != 87 {
+		t.Errorf("keepProbes chat cases = %d, want 87", len(kept["chat"]))
 	}
 }

@@ -89,6 +89,21 @@ func messagesReasoningPresent(res *Result) map[string]string {
 	return map[string]string{"reasoning_present": v}
 }
 
+// messagesReasoningBudgetFacts records thinking presence and whether a small
+// output budget ended with stop_reason=max_tokens.
+func messagesReasoningBudgetFacts(res *Result) map[string]string {
+	facts := messagesReasoningPresent(res)
+	if facts == nil {
+		return nil
+	}
+	exhausted := "false"
+	if res.Finish == "max_tokens" {
+		exhausted = "true"
+	}
+	facts["budget_exhausted"] = exhausted
+	return facts
+}
+
 // messagesToolCallPresent records tool_use presence on a 2xx response.
 func messagesToolCallPresent(res *Result) map[string]string {
 	if res == nil || res.Exchange.HTTPStatus < 200 || res.Exchange.HTTPStatus >= 300 {
@@ -114,6 +129,21 @@ func messagesRecordTool(name string) map[string]any {
 				"ok":    map[string]any{"type": "boolean"},
 			},
 			"required": []any{"code", "count", "ok"},
+		},
+	}
+}
+
+// messagesWeatherTool builds the get_weather tool fixture.
+func messagesWeatherTool() map[string]any {
+	return map[string]any{
+		"name":        "get_weather",
+		"description": "Get the weather for a location",
+		"input_schema": map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"location": map[string]any{"type": "string"},
+			},
+			"required": []any{"location"},
 		},
 	}
 }
@@ -159,6 +189,82 @@ func messagesImageAnswerOK(want int) func(*Result) map[string]string {
 			v = "true"
 		}
 		return map[string]string{"image_answer_ok": v}
+	}
+}
+
+// messagesReasoningHistoryBody builds a multi-turn thinking history probe
+// body. With tools the last message is a tool_result and the assistant
+// tool_use history carries a thinking block when withReasoning is true;
+// without tools a plain assistant turn carries thinking plus text.
+func messagesReasoningHistoryBody(prompt string, withTools, withReasoning bool) func(string) map[string]any {
+	return func(model string) map[string]any {
+		thinkingBlock := map[string]any{
+			"type":      "thinking",
+			"thinking":  "I will reply OK.",
+			"signature": "00000000-0000-4000-8000-000000000001",
+		}
+		if !withTools {
+			blocks := []any{}
+			if withReasoning {
+				blocks = append(blocks, thinkingBlock)
+			}
+			blocks = append(blocks, map[string]any{"type": "text", "text": "OK"})
+			return map[string]any{
+				"model":      model,
+				"max_tokens": 256,
+				"messages": []any{
+					map[string]any{"role": "user", "content": prompt},
+					map[string]any{"role": "assistant", "content": blocks},
+					map[string]any{"role": "user", "content": prompt},
+				},
+				"thinking": map[string]any{"type": "enabled"},
+			}
+		}
+		blocks := []any{}
+		if withReasoning {
+			blocks = append(blocks, thinkingBlock)
+		}
+		blocks = append(blocks, map[string]any{
+			"type":  "tool_use",
+			"id":    "call_probe_1",
+			"name":  "record",
+			"input": map[string]any{"code": "probe", "count": 1, "ok": true},
+		})
+		return map[string]any{
+			"model":      model,
+			"max_tokens": 256,
+			"messages": []any{
+				map[string]any{"role": "user", "content": prompt},
+				map[string]any{"role": "assistant", "content": blocks},
+				map[string]any{"role": "user", "content": []any{
+					map[string]any{"type": "tool_result", "tool_use_id": "call_probe_1", "content": `{"receipt":"R1"}`},
+				}},
+			},
+			"thinking": map[string]any{"type": "enabled"},
+			"tools":    []any{messagesRecordTool("record")},
+		}
+	}
+}
+
+// messagesToolHistoryContinuationBody builds a history with a completed tool
+// exchange in the middle, followed by another assistant/user turn.
+func messagesToolHistoryContinuationBody(model string) map[string]any {
+	return map[string]any{
+		"model":      model,
+		"max_tokens": 256,
+		"messages": []any{
+			map[string]any{"role": "user", "content": "What is the weather in Shanghai?"},
+			map[string]any{"role": "assistant", "content": []any{
+				map[string]any{"type": "tool_use", "id": "call_hist_1", "name": "get_weather", "input": map[string]any{"location": "Shanghai"}},
+			}},
+			map[string]any{"role": "user", "content": []any{
+				map[string]any{"type": "tool_result", "tool_use_id": "call_hist_1", "content": `{"temperature_c":21}`},
+			}},
+			map[string]any{"role": "assistant", "content": "It is 21C in Shanghai."},
+			map[string]any{"role": "user", "content": "Reply with exactly: OK"},
+		},
+		"thinking": map[string]any{"type": "disabled"},
+		"tools":    []any{messagesWeatherTool()},
 	}
 }
 
@@ -214,6 +320,11 @@ func probeCases(client *Client, prof *profile.Profile) []registry.CompatCase {
 			capWith(messagesProbePrompt, func(b map[string]any) {
 				b["thinking"] = map[string]any{"type": "enabled", "budget_tokens": 1}
 			}), messagesReasoningPresent),
+		mk("probe-thinking-budget", "POST /v1/messages probe thinking with a small output budget",
+			capWith(cases.TruncationPrompt, func(b map[string]any) {
+				thinkingEnabled(b)
+				b["max_tokens"] = cases.TruncationMaxTokens
+			}), messagesReasoningBudgetFacts),
 		mk("probe-output-config-effort-low", "POST /v1/messages probe output_config.effort=low",
 			capWith(messagesProbePrompt, func(b map[string]any) {
 				thinkingEnabled(b)
@@ -288,6 +399,14 @@ func probeCases(client *Client, prof *profile.Profile) []registry.CompatCase {
 				b["tools"] = []any{messagesRecordTool("record")}
 				b["tool_choice"] = map[string]any{"type": "any"}
 			}), messagesToolCallPresent),
+		mk("probe-reasoning-history-tools", "POST /v1/messages probe thinking history with tools",
+			messagesReasoningHistoryBody(messagesToolPrompt, true, true), nil),
+		mk("probe-reasoning-history-tools-missing", "POST /v1/messages probe thinking history missing block",
+			messagesReasoningHistoryBody(messagesToolPrompt, true, false), nil),
+		mk("probe-reasoning-history-no-tools", "POST /v1/messages probe thinking history without tools",
+			messagesReasoningHistoryBody(messagesProbePrompt, false, true), nil),
+		mk("probe-tool-history-continuation", "POST /v1/messages probe tool history continuation",
+			messagesToolHistoryContinuationBody, nil),
 
 		// Protocol compatibility fields.
 		mk("probe-compat-container", "POST /v1/messages probe container",

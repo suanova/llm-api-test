@@ -1,6 +1,6 @@
 ---
 name: llm-api-test
-description: Run LLM provider API tests with this repo's llm-api-test CLI and generate comparison reports (markdown + static HTML page with charts). The CLI has five runnable test types — compatibility (兼容性), latency (延迟), throughput (吞吐), cache hit-rate (缓存), soak stability (稳定性/长稳) — combinable in any subset in one job. Use whenever the user asks to test LLM API compatibility, benchmark latency/throughput (延迟/吞吐), measure prompt-cache hits (缓存), run soak/stability checks, compare multiple providers or endpoints (对比/哪个快/差距), or generate a test/benchmark report — even if they don't name the tool. Covers both OpenAI-style endpoints (chat/responses) and Anthropic-style endpoints (messages), including proxies (Astraflow, Cuberouter) and official APIs (DeepSeek).
+description: Run LLM provider API tests with this repo's llm-api-test CLI and generate comparison reports (markdown + static HTML page with charts). The CLI has six runnable test types — compatibility (兼容性), quality sanity (质量小题), latency (延迟), throughput (吞吐), cache hit-rate (缓存), soak stability (稳定性/长稳) — combinable in any subset in one job. Use whenever the user asks to test LLM API compatibility, run basic output-quality sanity checks, benchmark latency/throughput (延迟/吞吐), measure prompt-cache hits (缓存), run soak/stability checks, compare multiple providers or endpoints (对比/哪个快/差距), or generate a test/benchmark report — even if they don't name the tool. Covers both OpenAI-style endpoints (chat/responses) and Anthropic-style endpoints (messages), including proxies (Astraflow, Cuberouter) and official APIs (DeepSeek).
 ---
 
 # llm-api-test: provider compatibility & benchmark reports
@@ -8,7 +8,7 @@ description: Run LLM provider API tests with this repo's llm-api-test CLI and ge
 Run the repo's CLI against one or more provider configs, then produce a
 report the user can share. Two typical jobs:
 
-1. **Single provider**: run one or more of the five test types (below),
+1. **Single provider**: run one or more of the six test types (below),
    output one report.
 2. **Multi-provider comparison**: run the SAME test types on several configs,
    compare side by side, output a comparison report + chart page.
@@ -18,15 +18,16 @@ is fine) rather than guessing — especially test types, providers, and load.
 
 ## What you can run — present the full menu
 
-The CLI runs exactly five test types, one subcommand each. When the user
+The CLI runs exactly six test types, one subcommand each. When the user
 hasn't named the type(s), your reply must present this menu and ask which to
 run — never silently narrow to one type, and never invent tests the CLI
 can't run (it has no auth-failure, malformed-request, or error-mapping
-probes; only the five types below):
+probes; only the six types below):
 
 | Type | What it answers | API formats | Cost |
 |---|---|---|---|
-| `compatibility` | does the API implement the feature surface and protocol contract? (35 default cases: positive, tool closure, stream/usage, 15 negative; plus 194 opt-in probes — 44 sampling-boundary + 111 capability + 39 vision probes — judged against a reviewed baseline profile) | chat, responses, messages | cheap |
+| `compatibility` | does the API implement the feature surface and protocol contract? (47 default cases: positive, multi-turn, truncation, multi-tool, thinking-tool closure, stream/usage, 15 negative; plus 208 opt-in probes — 44 sampling-boundary + 125 capability + 39 vision probes — judged against a reviewed baseline profile) | chat, responses, messages | cheap |
+| `sanity` | basic output quality sanity: 18 deterministic short questions across arithmetic/logic/code/SQL/extraction/instruction following, exact/JSON graded (sanity-v1, not a benchmark) | chat, responses, messages | cheap |
 | `latency` | how fast is a short request (TTFB/TTFT/Total)? (`--scenario` adds three deterministic workloads with answer checks, or the long-running `gate` TTFT gate scenario) | chat, responses, messages | cheap (gate: long) |
 | `throughput` | how fast does it generate (tokens/s, long prompt)? | chat, responses, messages | **expensive — opt-in** |
 | `cache` | does prompt caching actually hit in a session (or the controlled groups cold/warm A/B design)? | chat, responses, messages | ~1-2 min (session); ~2-4 min (groups) |
@@ -45,6 +46,10 @@ token/wall-clock figures in "Cost of a default run".
    silently.
    - compatibility: default `--api-format all`. A provider's compatibility
      result is the whole point — run all formats unless told otherwise.
+   - sanity: default `--api-format all`; cheap (18 short non-streamed
+     questions per format, thinking disabled). Use it when asked for basic
+     output-quality smoke/sanity or when the onboarding standard's quality
+     sanity check is requested; it is not a capability benchmark.
    - benchmark: default `--api-format chat`. **Throughput is opt-in and
      expensive** — never run the `throughput` command unless the user asked
      for it. `latency` is cheap; offer it freely.
@@ -94,6 +99,7 @@ full table and caveats.
 
 | Command | Default load | Est. tokens | Wall clock |
 |---|---|---|---|
+| `sanity` | 18 short questions × 3 formats (54 non-streamed requests) | ~1-2k tokens per format | seconds |
 | `latency` | 10×5 = 50 short req (or `--scenario all`: 3 × 20 serial per format) | ~1k total default; scenario suite ~30k input + ~7k output per format | seconds (scenario suite: ~1-3 min) |
 | `throughput` | 3×3 = 9 long req | ~40-60k **output** | ~3-5 min |
 | `cache` | 8-turn session (or `--design groups`: 8 groups × 4 phases per format) | ~50k input, mostly cache-hit on warm turns; groups ~48k input + ~5k output per format | ~1-2 min (session); ~2-4 min (groups) |
@@ -113,7 +119,7 @@ exceed 4096 tokens/request and take minutes.
 ./llm-api-test compatibility -c <config> seed            # every case named seed
 ./llm-api-test compatibility -c <config> --profile profiles/model.yaml  # probes vs reviewed baseline profile
 ./llm-api-test profile -c <baseline-config> -o profiles/model.yaml     # generate a baseline profile snapshot
-./llm-api-test list                                       # available cases (35 default + 194 probes)
+./llm-api-test list                                       # available cases (47 default + 208 probes)
 ```
 
 Requests stream by default; `--no-stream` disables. `-o report.json` writes
@@ -127,17 +133,19 @@ when every case is `PASS`; a non-`PASS` basic case gates the format's rest to
 selected case is `basic`. Negative cases pass when the endpoint rejects the
 request with a 4xx and an error object.
 
-**Probe matrix and baseline profile.** The 194 probes (`<format>:probe-*`,
-intent `probe`; chat 69 / responses 75 / messages 50) are opt-in: a default
-compatibility run is still the 35 cases; probes run with `--profile` or an
+**Probe matrix and baseline profile.** The 208 probes (`<format>:probe-*`,
+intent `probe`; chat 72 / responses 81 / messages 55) are opt-in: a default
+compatibility run is still the 47 cases; probes run with `--profile` or an
 explicit probe selector. Without a profile they are observation-only
 (`INCONCLUSIVE`, detail `observed ...`). Probes cover 44 sampling boundaries
 (`temperature` including messages 2 / 2.1, `top_p` including 0.5, single
 `stop`/`stop_sequences` values, `stream`/`stream_options` validation,
 `logprobs`, output budgets including chat `max_tokens` 393216/393217),
-111 capability parameters (thinking/reasoning effort levels and mapping
-values `minimal`/`medium`/`xhigh`/`ultra`, default thinking, chat reasoning
-history passback with/without tools, `tool_choice` modes, thinking+forced
+125 capability parameters (thinking/reasoning effort levels and mapping
+values `minimal`/`medium`/`xhigh`/`ultra`, default thinking, thinking with a
+small output budget, reasoning/thinking history passback with/without tools
+across all three formats, completed tool history continuation, JSON output
+escaping, `tool_choice` modes, thinking+forced
 tool, tool name/schema boundaries, `strict`, multi-tool, custom/builtin
 tools, `response_format`/`text.format`/verbosity/top_logprobs, responses
 protocol-compat fields, messages `container`/`mcp_servers`/`service_tier`/
@@ -167,6 +175,27 @@ To compare a supplier against a baseline:
    (supplier deployment names often differ, e.g. `deepseek-v4-flash`), the text
    report prints a warning and continues. The `-o` JSON adds `profile` metadata
    and probe evidence (`facts`) for skill-side baseline diffs.
+
+### Quality sanity
+
+```bash
+./llm-api-test sanity -c <config>                    # all three formats
+./llm-api-test sanity -c <config> --api-format chat  # one format
+./llm-api-test sanity -c <config> -o sanity.json     # JSON with per-question evidence
+```
+
+- Runs the frozen `sanity-v1` set: 18 deterministic short questions, three
+  each across arithmetic, logic, code, SQL, extraction, and instruction
+  following (IDs `sanity:<domain>-NN`). It is a basic output-quality smoke
+  check, not a capability benchmark or leaderboard.
+- Each request is non-streamed (even without `--no-stream`), thinking is
+  disabled (`reasoning_effort` none / `reasoning.effort` none / messages
+  `thinking: disabled`), and the output cap is 2048 tokens. All 18 must pass:
+  scalar answers are trimmed and compared exactly; JSON answers are parsed and
+  compared structurally. Any failure exits 1 and prints `expected …, got …`.
+- Text output prints one line per question plus per-domain counts and
+  `sanity: N/18 PASS`; `-o` writes `[]SanityJSONReport` including prompt,
+  expected, grade, verdict, actual, detail and the exchange evidence.
 
 ### Benchmark
 
@@ -325,7 +354,8 @@ To compare a supplier against a baseline:
   compare `http_status`, `error`, `finish`, `terminal`, `usage`/`usage_issues`
   and `timing_ms` per case across two runs.
 - Compatibility exact-match cases (`chat:system-message`,
-  `responses:instructions`, `messages:system`, the `name` field in
+  `responses:instructions`, `messages:system`, the follow-up turn in
+  `*:multiturn`, the `name` field in
   `response_format`/`text.format`) assert exact model output and can flake
   even at temperature 0 on reasoning models. If one fails while its siblings
   pass, re-run that case once before reporting it as a failure.

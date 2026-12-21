@@ -1,4 +1,4 @@
-# deepseek-flash official baseline (2026-12-18)
+# deepseek-flash official baseline (2026-12-21)
 
 Baseline standard reference for supplier admission (cuberouter): a supplier of
 `deepseek-flash` is compared against these results.
@@ -7,11 +7,14 @@ Baseline standard reference for supplier admission (cuberouter): a supplier of
   - OpenAI-style: `https://api.deepseek.com` (chat + responses)
   - Anthropic-style: `https://api.deepseek.com/anthropic` (messages)
 - Model: `deepseek-flash` (DeepSeek-V4.1-Flash)
-- Baseline date: 2026-12-18
-- Tool: `llm-api-test` at `59d529c` (model-parameter probes branch; profile and self-check evidence
-  regenerated with this build; default compat and latency/cache evidence were produced earlier
-  at `01fe705`)
-- Profile: `profiles/deepseek-flash.yaml` (194 probes: chat 69 + responses 75 + messages 50 — 44 sampling-boundary + 111 capability + 39 vision probes; 142 accepted / 52 rejected; `reviewed: 2026-12-18`)
+- Baseline date: 2026-12-21 compatibility + profile refresh (latency/cache tables remain the
+  2026-12-18 runs)
+- Tool: `llm-api-test` on the `feat/quality-sanity` working tree (base `1d5111a`; multi-turn,
+  truncation, multi-tool and thinking-tool cases + probe-gap additions; compatibility artifacts
+  refreshed 2026-12-21)
+- Profile: `profiles/deepseek-flash.yaml` (208 probes: chat 72 + responses 81 + messages 55 —
+  44 sampling-boundary + 125 capability + 39 vision probes; 154 accepted / 54 rejected;
+  `reviewed: 2026-12-21`)
 - Official contract: `official-contract.md` (DeepSeek docs frozen snapshot 2026-09-24 + coverage/gap analysis)
 - Local configs (gitignored, hold the API key): `upstream.config/config.deepseek.yaml`,
   `upstream.config/config.deepseek.anthropic.yaml` (same key, base_url `.../anthropic`)
@@ -20,11 +23,11 @@ Baseline standard reference for supplier admission (cuberouter): a supplier of
 
 | File | What |
 |---|---|
-| `compat-{chat,responses,messages}.json` | default compatibility runs (35 cases across 3 formats; full evidence) |
-| `compat-{chat,responses,messages}-profile.json` | self-check with `--profile` (default cases + 194 probes; all probes matched) |
-| `latency-{chat,responses,messages}.json` | `--scenario all`: short / long-input / long-output, 20×1 serial, fresh connection, reasoning-effort none |
-| `cache-groups-{chat,responses,messages}.json` | `--design groups`: 8 groups × 4 phases, cache-wait 3s, reasoning-effort none; messages ran with `--messages-total-input exclusive` |
-| `../../profiles/deepseek-flash.yaml` | reviewed compatibility probe baseline (194 probes) |
+| `compat-{chat,responses,messages}.json` | default compatibility runs (47 cases across 3 formats; full evidence; chat has the expected `chat:invalid-param` FAIL) |
+| `compat-{chat,responses,messages}-profile.json` | self-check with `--profile` (47 default cases + 208 probes; all probes matched) |
+| `latency-{chat,responses,messages}.json` | 2026-12-18: `--scenario all`: short / long-input / long-output, 20×1 serial, fresh connection, reasoning-effort none |
+| `cache-groups-{chat,responses,messages}.json` | 2026-12-18: `--design groups`: 8 groups × 4 phases, cache-wait 3s, reasoning-effort none; messages ran with `--messages-total-input exclusive` |
+| `../../profiles/deepseek-flash.yaml` | reviewed compatibility probe baseline (208 probes) |
 | `official-contract.md` | official parameter contract, reference-package coverage, gaps, doc-vs-baseline differences |
 
 Text reports and progress logs are not stored; JSON artifacts carry the same
@@ -44,21 +47,23 @@ data (`-o` output) and the tables below summarize them.
   (messages adds `--messages-total-input exclusive`); compare warm hit rate, token coverage,
   cold pollution, and the signed paired warm−cold TTFT median.
 - **Not in this baseline yet**: throughput, soak, and the remaining gaps listed in
-  `official-contract.md` §9 (external image URLs, Files API `file_id`, image size/dimension
-  limits, semantic assertions, multi-turn/context contract probes, Files/prefix/FIM).
+  `official-contract.md` §9 (semantic assertions, mid-conversation system/tool insertion,
+  unsupported messages content block types, streaming custom tool call, external image URLs /
+  Files API `file_id` / image size-count limits, Files/prefix/FIM).
 
 ## Results
 
 ### Compatibility
 
-Default cases (35): chat 10/11 PASS, responses 13/13 PASS, messages 11/11 PASS.
+Default cases (47): chat 14/15 PASS, responses 17/17 PASS, messages 15/15 PASS.
+New default cases (`multiturn`, `truncation`, `multi-tool`, `thinking-tool-*` ×3) all PASS.
 
 - `chat:invalid-param` **FAIL: expected rejection, got HTTP 200** — official DeepSeek ignores
   `max_completion_tokens: -1`. Verified: `max_completion_tokens: -1` → 200,
   `max_tokens: -1` → 422, `max_tokens: 0` → 400 (`valid range of max_tokens is [1, 393216]`);
   non-streamed re-check also 200.
 
-Profile probes (194; self-check 194/194 PASS on all 3 formats): 142 accepted / 52 rejected.
+Profile probes (208; self-check 208/208 PASS on all 3 formats): 154 accepted / 54 rejected.
 
 Sampling boundaries:
 
@@ -85,31 +90,44 @@ Sampling boundaries:
 
 Capability probes:
 
-- chat (36): `reasoning_effort` none/low/high/max/minimal/medium/xhigh/ultra
+- chat (39): `reasoning_effort` none/low/high/max/minimal/medium/xhigh/ultra
   accepted with `reasoning_present` false only for `none`; `invalid_effort`
   rejected 422; default thinking (no fields) accepted with `reasoning_present:
-  true`; `thinking` disabled/enabled toggles `reasoning_present`; reasoning
-  history with tools: assistant `reasoning_content` present accepted, missing
-  `reasoning_content` with tool-result continuation rejected 400; no tools
-  history with `reasoning_content` accepted; `tool_choice` none/required/named
-  and multi-tool/thinking+tools accepted with `tool_call_present` false only
-  for `none`; tool name 128 accepted, 129/invalid/duplicate rejected 400;
-  empty schema and `strict` accepted; `response_format` json_object and
-  **json_schema accepted**, invalid rejected 422; `frequency_penalty` /
-  `presence_penalty` accepted (ignored).
-- responses (49): `reasoning.effort` none/low/high/max/minimal/medium/xhigh/ultra
+  true`; `thinking` disabled/enabled toggles `reasoning_present`; thinking with a
+  32-token output budget accepted with `reasoning_present: true` and
+  `budget_exhausted: true`; reasoning history with tools: assistant
+  `reasoning_content` present accepted, missing `reasoning_content` with
+  tool-result continuation rejected 400; no tools history with
+  `reasoning_content` accepted; tool history continuation accepted 200;
+  `tool_choice` none/required/named and
+  multi-tool/thinking+tools accepted with `tool_call_present` false only for
+  `none`; tool name 128 accepted, 129/invalid/duplicate rejected 400; empty
+  schema accepted; strict with a forced record tool accepted with
+  `tool_args_schema_ok: true`; `response_format` json_object and
+  **json_schema accepted**, invalid rejected 422; JSON escaping accepted with
+  `json_escape_ok: true`; `frequency_penalty` / `presence_penalty` accepted
+  (ignored).
+- responses (55): `reasoning.effort` none/low/high/max/minimal/medium/xhigh/ultra
   and default accepted with `reasoning_present` (false only for `none`),
   invalid rejected 422; `reasoning.summary` accepted; thinking+required tool
-  accepted with `tool_call_present: true`; `text.format`
-  text/json_object/json_schema accepted, invalid rejected 422;
-  `text.verbosity` accepted; `tool_choice` none/required/named and multi-tool
-  accepted with `tool_call_present`; tool name 128 accepted,
-  129/invalid/duplicate rejected; custom `apply_patch` and builtin
-  `web_search` accepted, unknown custom rejected 400; all 14 protocol-compat
-  fields **accepted** (200); `user` 512 accepted / 513 rejected.
-- messages (26): `thinking` disabled/enabled and `budget_tokens: 1` accepted
+  accepted with `tool_call_present: true`; thinking with a small output budget
+  accepted with `reasoning_present: true` and `budget_exhausted: true`;
+  reasoning history: tools with reasoning item accepted, missing item rejected
+  400, no-tools history accepted; tool history continuation accepted 200;
+  `text.format`
+  text/json_object/json_schema accepted, invalid rejected 422; JSON escaping
+  accepted with `json_escape_ok: true`; `text.verbosity` accepted; `tool_choice`
+  none/required/named and multi-tool accepted with `tool_call_present`; tool
+  name 128 accepted, 129/invalid/duplicate rejected; custom `apply_patch` and
+  builtin `web_search` accepted, unknown custom rejected 400; all 14
+  protocol-compat fields **accepted** (200); `user` 512 accepted / 513 rejected.
+- messages (31): `thinking` disabled/enabled and `budget_tokens: 1` accepted
   with `reasoning_present` (false only when disabled); default thinking (no
-  `thinking` field) accepted with `reasoning_present: true`;
+  `thinking` field) accepted with `reasoning_present: true`; thinking with a
+  small output budget accepted with `reasoning_present: true` and
+  `budget_exhausted: true`; thinking history: tools with thinking block
+  accepted, missing block rejected 400, no-tools history accepted; tool
+  history continuation accepted 200;
   `output_config.effort` low/high/max/minimal/medium/xhigh/ultra accepted
   (reasoning present), invalid rejected 422; `tool_choice` none/any/named
   accepted with `tool_call_present` false only for none; thinking+any tool
@@ -197,6 +215,18 @@ messages warm `input_tokens≈138`, `cached≈2432`, total ≈ 2570 (exclusive).
    `max_tokens` range is [1,393216] (393216 accepted, 393217 rejected 400); `stream: "invalid"`
    is rejected 422 on all formats and chat `stream_options` without `stream: true` is rejected
    400; `top_p: 0.5` is accepted on all formats (clamping to 0.95 is not distribution-tested).
+9. **Probe-gap additions** (2026-12-21):
+   - Default `multiturn`, `truncation`, `multi-tool` (distinct IDs/receipts) and
+     `thinking-tool-*` (explicit thinking/ reasoning mode closure) all PASS on all three formats.
+   - Reasoning/thinking history with tools: responses/messages now mirror chat — present
+     reasoning item / thinking block accepted, missing rejected 400, no-tools history accepted.
+   - Completed tool history in the middle of a conversation followed by another turn
+     (chat/responses/messages) accepted 200.
+   - Thinking output budget: all three formats accepted with `reasoning_present: true` and
+     `budget_exhausted: true` (reasoning is counted against the output cap).
+   - JSON escaping (chat/responses) accepted with `json_escape_ok: true`; note the probe
+     prompt was tightened to remove an ambiguous `quote` wording before the reviewed refresh.
+   - Chat strict mode with a forced record tool call accepted with `tool_args_schema_ok: true`.
 
 ## Reproduce
 

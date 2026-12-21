@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"llm-api-test/internal/cases"
 	"llm-api-test/internal/chat"
 	"llm-api-test/internal/messages"
 	"llm-api-test/internal/responses"
@@ -280,6 +281,103 @@ func probeCapabilityReject(path string, raw map[string]json.RawMessage) (msg, pa
 	return "", ""
 }
 
+// probeResponsesMissingReasoningHistory reports whether a tool history input
+// carries a function_call with its output but no reasoning item.
+func probeResponsesMissingReasoningHistory(raw map[string]json.RawMessage) bool {
+	rs, ok := rawObjectValue(raw, "reasoning")
+	if !ok {
+		return false
+	}
+	if effort, _ := rawStringValue(rs, "effort"); effort == "none" {
+		return false
+	}
+	toolsRaw, ok := raw["tools"]
+	if !ok {
+		return false
+	}
+	var tools []json.RawMessage
+	if json.Unmarshal(toolsRaw, &tools) != nil || len(tools) == 0 {
+		return false
+	}
+	inputRaw, ok := raw["input"]
+	if !ok {
+		return false
+	}
+	var items []map[string]json.RawMessage
+	if json.Unmarshal(inputRaw, &items) != nil {
+		return false
+	}
+	hasCall, hasOutput, hasReasoning := false, false, false
+	for _, item := range items {
+		typ, _ := rawStringValue(item, "type")
+		switch typ {
+		case "reasoning":
+			hasReasoning = true
+		case "function_call":
+			hasCall = true
+		case "function_call_output":
+			hasOutput = true
+		}
+	}
+	return hasCall && hasOutput && !hasReasoning
+}
+
+// probeMessagesMissingReasoningHistory reports whether a thinking-on tool
+// history carries tool_use/tool_result blocks without a thinking block.
+func probeMessagesMissingReasoningHistory(raw map[string]json.RawMessage) bool {
+	th, ok := rawObjectValue(raw, "thinking")
+	if !ok {
+		return false
+	}
+	if typ, _ := rawStringValue(th, "type"); typ != "enabled" {
+		return false
+	}
+	toolsRaw, ok := raw["tools"]
+	if !ok {
+		return false
+	}
+	var tools []json.RawMessage
+	if json.Unmarshal(toolsRaw, &tools) != nil || len(tools) == 0 {
+		return false
+	}
+	if th, ok := rawObjectValue(raw, "thinking"); ok {
+		if typ, _ := rawStringValue(th, "type"); typ == "disabled" {
+			return false
+		}
+	}
+	msgsRaw, ok := raw["messages"]
+	if !ok {
+		return false
+	}
+	var msgs []map[string]json.RawMessage
+	if json.Unmarshal(msgsRaw, &msgs) != nil {
+		return false
+	}
+	hasThinking, hasToolUse, hasToolResult := false, false, false
+	for _, msg := range msgs {
+		blocksRaw, ok := msg["content"]
+		if !ok {
+			continue
+		}
+		var blocks []map[string]json.RawMessage
+		if json.Unmarshal(blocksRaw, &blocks) != nil {
+			continue
+		}
+		for _, block := range blocks {
+			typ, _ := rawStringValue(block, "type")
+			switch typ {
+			case "thinking":
+				hasThinking = true
+			case "tool_use":
+				hasToolUse = true
+			case "tool_result":
+				hasToolResult = true
+			}
+		}
+	}
+	return hasToolUse && hasToolResult && !hasThinking
+}
+
 // messagesCapabilityReject validates messages capability parameters.
 func messagesCapabilityReject(raw map[string]json.RawMessage) (msg, param string) {
 	if th, ok := rawObjectValue(raw, "thinking"); ok {
@@ -296,6 +394,9 @@ func messagesCapabilityReject(raw map[string]json.RawMessage) (msg, param string
 		if uid, ok := rawStringValue(md, "user_id"); ok && (len(uid) > 512 || !probeToolNameRe.MatchString(uid)) {
 			return "metadata.user_id invalid", "metadata"
 		}
+	}
+	if probeMessagesMissingReasoningHistory(raw) {
+		return "thinking block must be passed back", "messages"
 	}
 	return "", ""
 }
@@ -348,6 +449,9 @@ func responsesCapabilityReject(raw map[string]json.RawMessage) (msg, param strin
 	}
 	if u, ok := rawStringValue(raw, "user"); ok && (len(u) > 512 || !probeToolNameRe.MatchString(u)) {
 		return "user invalid", "user"
+	}
+	if probeResponsesMissingReasoningHistory(raw) {
+		return "reasoning item must be passed back", "input"
 	}
 	return "", ""
 }
@@ -551,12 +655,12 @@ func sse(w http.ResponseWriter, payload string) {
 
 // allCaseIDs are the compatibility tests across all three formats.
 var allCaseIDs = []string{
-	"chat:basic", "chat:system-message", "chat:response_format", "chat:seed", "chat:tool-call", "chat:stream-usage",
+	"chat:basic", "chat:system-message", "chat:multiturn", "chat:response_format", "chat:seed", "chat:tool-call", "chat:multi-tool", "chat:thinking-tool-call", "chat:stream-usage", "chat:truncation",
 	"chat:auth-invalid", "chat:auth-missing", "chat:missing-model", "chat:missing-required", "chat:invalid-param",
-	"responses:basic", "responses:instructions", "responses:reasoning", "responses:text.format",
-	"responses:text.verbosity", "responses:prompt_cache_key", "responses:tool-call", "responses:stream-usage",
+	"responses:basic", "responses:instructions", "responses:multiturn", "responses:reasoning", "responses:text.format",
+	"responses:text.verbosity", "responses:prompt_cache_key", "responses:tool-call", "responses:multi-tool", "responses:thinking-tool-call", "responses:stream-usage", "responses:truncation",
 	"responses:auth-invalid", "responses:auth-missing", "responses:missing-model", "responses:missing-required", "responses:invalid-param",
-	"messages:basic", "messages:system", "messages:thinking", "messages:cache_control", "messages:tool-use", "messages:stream-usage",
+	"messages:basic", "messages:system", "messages:multiturn", "messages:thinking", "messages:cache_control", "messages:tool-use", "messages:multi-tool", "messages:thinking-tool-use", "messages:stream-usage", "messages:truncation",
 	"messages:auth-invalid", "messages:auth-missing", "messages:missing-model", "messages:missing-required", "messages:invalid-param",
 }
 
@@ -681,8 +785,59 @@ func apiMockHandler(t *testing.T) http.HandlerFunc {
 			}
 		}
 		if len(req.Messages) > 0 {
+			if req.Messages[len(req.Messages)-1].Content == cases.JSONEscapePrompt {
+				return chatText(cases.JSONEscapeExpected, probeChatReasoningOn(raw))
+			}
+		}
+		if len(req.Messages) > 0 {
 			if ans := scenarioAnswer(req.Messages[0].Content); ans != "" {
 				return chatText(ans, false)
+			}
+		}
+		if len(req.Messages) > 0 {
+			switch req.Messages[len(req.Messages)-1].Content {
+			case cases.MultiturnRememberPrompt:
+				return chatText(cases.MultiturnAssistantReply, probeChatReasoningOn(raw))
+			case cases.MultiturnRecallPrompt:
+				return chatText(cases.MultiturnAnswer, probeChatReasoningOn(raw))
+			case cases.TruncationPrompt:
+				return payload{
+					events: []string{
+						`{"choices":[{"delta":{"content":"1 2 3"}}]}`,
+						`{"choices":[{"delta":{},"finish_reason":"length"}]}`,
+						`{"usage":{"prompt_tokens":10,"completion_tokens":32,"total_tokens":42}}`,
+						"[DONE]",
+					},
+					json: `{"choices":[{"message":{"content":"1 2 3"},"finish_reason":"length"}],"usage":{"prompt_tokens":10,"completion_tokens":32,"total_tokens":42}}`,
+				}
+			}
+		}
+		if len(req.Messages) > 0 && req.Messages[0].Content == cases.MultiToolPrompt {
+			for _, m := range req.Messages {
+				if m.Role == "tool" {
+					return chatText(cases.MultiToolReceiptShanghai+" "+cases.MultiToolReceiptBeijing, probeChatReasoningOn(raw))
+				}
+			}
+			call1 := map[string]any{"id": "c1", "type": "function", "function": map[string]any{"name": "get_weather", "arguments": `{"location":"Shanghai"}`}}
+			call2 := map[string]any{"id": "c2", "type": "function", "function": map[string]any{"name": "get_weather", "arguments": `{"location":"Beijing"}`}}
+			delta1, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"delta": map[string]any{
+				"tool_calls": []any{map[string]any{"index": 0, "id": "c1", "type": "function", "function": map[string]any{"name": "get_weather", "arguments": `{"location":"Shanghai"}`}}},
+			}}}})
+			delta2, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"delta": map[string]any{
+				"tool_calls": []any{map[string]any{"index": 1, "id": "c2", "type": "function", "function": map[string]any{"name": "get_weather", "arguments": `{"location":"Beijing"}`}}},
+			}}}})
+			jsonOut, _ := json.Marshal(map[string]any{
+				"choices": []any{map[string]any{"message": map[string]any{"tool_calls": []any{call1, call2}}, "finish_reason": "tool_calls"}},
+				"usage":   map[string]any{"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15},
+			})
+			return payload{
+				events: []string{
+					string(delta1), string(delta2),
+					`{"choices":[{"delta":{},"finish_reason":"tool_calls"}]}`,
+					`{"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}`,
+					"[DONE]",
+				},
+				json: string(jsonOut),
 			}
 		}
 		if st := probeVisionStatsFromBody(raw); st.Images > 0 {
@@ -720,21 +875,31 @@ func apiMockHandler(t *testing.T) http.HandlerFunc {
 				args = `{"location":"Shanghai"}`
 			}
 			toolCall := map[string]any{"id": "c1", "type": "function", "function": map[string]any{"name": toolName, "arguments": args}}
+			reasoningOn := probeChatReasoningOn(raw)
+			msg := map[string]any{"tool_calls": []any{toolCall}}
+			if reasoningOn {
+				msg["reasoning_content"] = "thinking"
+			}
 			jsonOut, _ := json.Marshal(map[string]any{
-				"choices": []any{map[string]any{"message": map[string]any{"tool_calls": []any{toolCall}}, "finish_reason": "tool_calls"}},
+				"choices": []any{map[string]any{"message": msg, "finish_reason": "tool_calls"}},
 				"usage":   map[string]any{"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15},
 			})
 			delta, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"delta": map[string]any{
 				"tool_calls": []any{map[string]any{"index": 0, "id": "c1", "type": "function", "function": map[string]any{"name": toolName, "arguments": args}}},
 			}}}})
+			events := []string{}
+			if reasoningOn {
+				events = append(events, `{"choices":[{"delta":{"reasoning_content":"thinking"}}]}`)
+			}
+			events = append(events,
+				string(delta),
+				`{"choices":[{"delta":{},"finish_reason":"tool_calls"}]}`,
+				`{"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}`,
+				"[DONE]",
+			)
 			return payload{
-				events: []string{
-					string(delta),
-					`{"choices":[{"delta":{},"finish_reason":"tool_calls"}]}`,
-					`{"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}`,
-					"[DONE]",
-				},
-				json: string(jsonOut),
+				events: events,
+				json:   string(jsonOut),
 			}
 		case req.ResponseFormat != nil:
 			return chatText(`{"name":"Alice"}`, probeChatReasoningOn(raw))
@@ -785,12 +950,51 @@ func apiMockHandler(t *testing.T) http.HandlerFunc {
 			}
 		}
 		if s, ok := req.Input.(string); ok {
+			if s == cases.JSONEscapePrompt {
+				return responsesText(cases.JSONEscapeExpected)
+			}
 			if ans := scenarioAnswer(s); ans != "" {
 				return responsesText(ans)
+			}
+			if s == cases.MultiturnRememberPrompt {
+				return responsesText(cases.MultiturnAssistantReply)
+			}
+			if s == cases.TruncationPrompt {
+				return payload{
+					events: []string{
+						`{"type":"response.output_text.delta","delta":"1 2 3"}`,
+						`{"type":"response.incomplete","response":{"status":"incomplete","usage":{"input_tokens":10,"output_tokens":32}}}`,
+					},
+					json: `{"output":[{"type":"message","content":[{"type":"output_text","text":"1 2 3"}]}],"status":"incomplete","usage":{"input_tokens":10,"output_tokens":32}}`,
+				}
+			}
+		}
+		if items, ok := req.Input.([]any); ok && len(items) > 0 {
+			if last, ok := items[len(items)-1].(map[string]any); ok && last["content"] == cases.MultiturnRecallPrompt {
+				return responsesText(cases.MultiturnAnswer)
 			}
 		}
 		if st := probeVisionStatsFromBody(raw); st.Images > 0 {
 			return textPayload(fmt.Sprintf(`{"red_squares": %d}`, 3*st.Images))
+		}
+		if s, ok := req.Input.(string); ok && s == cases.MultiToolPrompt && len(req.Tools) > 0 {
+			fn1 := map[string]any{"type": "function_call", "id": "fc_m1", "call_id": "call_m1", "name": "get_weather", "arguments": `{"location":"Shanghai"}`}
+			fn2 := map[string]any{"type": "function_call", "id": "fc_m2", "call_id": "call_m2", "name": "get_weather", "arguments": `{"location":"Beijing"}`}
+			ev1, _ := json.Marshal(map[string]any{"type": "response.output_item.done", "item": fn1})
+			ev2, _ := json.Marshal(map[string]any{"type": "response.output_item.done", "item": fn2})
+			js, _ := json.Marshal(map[string]any{
+				"output": []any{fn1, fn2},
+				"status": "completed",
+				"usage":  map[string]any{"input_tokens": 10, "output_tokens": 5},
+			})
+			return payload{
+				events: []string{
+					string(ev1), string(ev2),
+					`{"type":"response.completed","response":{"status":"completed","usage":{"input_tokens":10,"output_tokens":5}}}`,
+					"[DONE]",
+				},
+				json: string(js),
+			}
 		}
 		switch {
 		case req.Instructions != nil && len(req.Tools) > 0:
@@ -801,21 +1005,39 @@ func apiMockHandler(t *testing.T) http.HandlerFunc {
 			return payload{json: `{"output":[{"type":"message","content":[{"type":"output_text","text":"answer"}]}],"status":"completed","usage":{"input_tokens":5030,"output_tokens":20,"input_tokens_details":{"cached_tokens":4970}}}`}
 		case len(req.Tools) > 0:
 			closure := false
+			multiTool := false
 			if items, ok := req.Input.([]any); ok {
 				for _, it := range items {
-					if m, ok := it.(map[string]any); ok && m["type"] == "function_call_output" {
+					m, ok := it.(map[string]any)
+					if !ok {
+						continue
+					}
+					if m["type"] == "function_call_output" {
 						closure = true
+					}
+					if m["content"] == cases.MultiToolPrompt {
+						multiTool = true
 					}
 				}
 			}
 			if closure {
+				answer := cases.ToolReceipt
+				if multiTool {
+					answer = cases.MultiToolReceiptShanghai + " " + cases.MultiToolReceiptBeijing
+				}
+				ev, _ := json.Marshal(map[string]any{"type": "response.output_text.delta", "delta": answer})
+				js, _ := json.Marshal(map[string]any{
+					"output": []any{map[string]any{"type": "message", "content": []any{map[string]any{"type": "output_text", "text": answer}}}},
+					"status": "completed",
+					"usage":  map[string]any{"input_tokens": 10, "output_tokens": 5},
+				})
 				return payload{
 					events: []string{
-						`{"type":"response.output_text.delta","delta":"RCPT_91"}`,
+						string(ev),
 						`{"type":"response.completed","response":{"status":"completed","usage":{"input_tokens":10,"output_tokens":5}}}`,
 						"[DONE]",
 					},
-					json: `{"output":[{"type":"message","content":[{"type":"output_text","text":"RCPT_91"}]}],"status":"completed","usage":{"input_tokens":10,"output_tokens":5}}`,
+					json: string(js),
 				}
 			}
 			if probeToolChoiceIsNone(raw) {
@@ -839,19 +1061,32 @@ func apiMockHandler(t *testing.T) http.HandlerFunc {
 				"type": "function_call", "id": "fc_1", "call_id": "call_1",
 				"name": toolName, "arguments": args,
 			}
+			output := []any{}
+			events := []string{}
+			if probeResponsesReasoningOn(raw) {
+				reasonItem := map[string]any{
+					"type":    "reasoning",
+					"content": []any{map[string]any{"type": "reasoning_text", "text": "thinking"}},
+				}
+				output = append(output, reasonItem)
+				reasonEv, _ := json.Marshal(map[string]any{"type": "response.output_item.done", "item": reasonItem})
+				events = append(events, string(reasonEv))
+			}
+			output = append(output, fnItem)
 			doneEv, _ := json.Marshal(map[string]any{"type": "response.output_item.done", "item": fnItem})
+			events = append(events,
+				string(doneEv),
+				`{"type":"response.completed","response":{"status":"completed","usage":{"input_tokens":10,"output_tokens":5}}}`,
+				"[DONE]",
+			)
 			js, _ := json.Marshal(map[string]any{
-				"output": []any{fnItem},
+				"output": output,
 				"status": "completed",
 				"usage":  map[string]any{"input_tokens": 10, "output_tokens": 5},
 			})
 			return payload{
-				events: []string{
-					string(doneEv),
-					`{"type":"response.completed","response":{"status":"completed","usage":{"input_tokens":10,"output_tokens":5}}}`,
-					"[DONE]",
-				},
-				json: string(js),
+				events: events,
+				json:   string(js),
 			}
 		case req.Instructions != nil:
 			return textPayload("hello")
@@ -930,8 +1165,71 @@ func apiMockHandler(t *testing.T) http.HandlerFunc {
 				}
 			}
 		}
+		if len(req.Messages) > 0 {
+			if s, ok := req.Messages[len(req.Messages)-1].Content.(string); ok {
+				switch s {
+				case cases.MultiturnRememberPrompt:
+					return textPayload(cases.MultiturnAssistantReply)
+				case cases.MultiturnRecallPrompt:
+					return textPayload(cases.MultiturnAnswer)
+				case cases.TruncationPrompt:
+					return payload{
+						events: []string{
+							`{"type":"message_start","message":{"usage":{"input_tokens":10,"output_tokens":0}}}`,
+							`{"type":"content_block_start","content_block":{"type":"text","text":""}}`,
+							`{"type":"content_block_delta","delta":{"type":"text_delta","text":"1 2 3"}}`,
+							`{"type":"content_block_stop"}`,
+							`{"type":"message_delta","delta":{"stop_reason":"max_tokens"},"usage":{"input_tokens":10,"output_tokens":32}}`,
+							`{"type":"message_stop"}`,
+						},
+						json: `{"content":[{"type":"text","text":"1 2 3"}],"stop_reason":"max_tokens","usage":{"input_tokens":10,"output_tokens":32}}`,
+					}
+				}
+			}
+		}
 		if st := probeVisionStatsFromBody(raw); st.Images > 0 {
 			return textPayload(fmt.Sprintf(`{"red_squares": %d}`, 3*st.Images))
+		}
+		if len(req.Messages) > 0 {
+			if s, ok := req.Messages[0].Content.(string); ok && s == cases.MultiToolPrompt {
+				hasToolResult := false
+				for _, m := range req.Messages {
+					if blocks, ok := m.Content.([]any); ok {
+						for _, b := range blocks {
+							if bm, ok := b.(map[string]any); ok && bm["type"] == "tool_result" {
+								hasToolResult = true
+							}
+						}
+					}
+				}
+				if hasToolResult {
+					return textPayload(cases.MultiToolReceiptShanghai + " " + cases.MultiToolReceiptBeijing)
+				}
+				input1, _ := json.Marshal(map[string]any{"location": "Shanghai"})
+				input2, _ := json.Marshal(map[string]any{"location": "Beijing"})
+				start1, _ := json.Marshal(map[string]any{"type": "content_block_start", "index": 0, "content_block": map[string]any{"type": "tool_use", "id": "tu1", "name": "get_weather", "input": map[string]any{}}})
+				delta1, _ := json.Marshal(map[string]any{"type": "content_block_delta", "index": 0, "delta": map[string]any{"type": "input_json_delta", "partial_json": string(input1)}})
+				start2, _ := json.Marshal(map[string]any{"type": "content_block_start", "index": 1, "content_block": map[string]any{"type": "tool_use", "id": "tu2", "name": "get_weather", "input": map[string]any{}}})
+				delta2, _ := json.Marshal(map[string]any{"type": "content_block_delta", "index": 1, "delta": map[string]any{"type": "input_json_delta", "partial_json": string(input2)}})
+				js, _ := json.Marshal(map[string]any{
+					"content": []any{
+						map[string]any{"type": "tool_use", "id": "tu1", "name": "get_weather", "input": map[string]any{"location": "Shanghai"}},
+						map[string]any{"type": "tool_use", "id": "tu2", "name": "get_weather", "input": map[string]any{"location": "Beijing"}},
+					},
+					"stop_reason": "tool_use",
+					"usage":       map[string]any{"input_tokens": 10, "output_tokens": 5},
+				})
+				return payload{
+					events: []string{
+						`{"type":"message_start","message":{"usage":{"input_tokens":10,"output_tokens":1}}}`,
+						string(start1), string(delta1), `{"type":"content_block_stop","index":0}`,
+						string(start2), string(delta2), `{"type":"content_block_stop","index":1}`,
+						`{"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":5}}`,
+						`{"type":"message_stop"}`,
+					},
+					json: string(js),
+				}
+			}
 		}
 		switch {
 		case len(req.System) > 0 && len(req.Tools) > 0:
@@ -973,31 +1271,45 @@ func apiMockHandler(t *testing.T) http.HandlerFunc {
 				input = map[string]any{"location": "Shanghai"}
 			}
 			inputJSON, _ := json.Marshal(input)
+			toolIndex := 0
+			events := []string{`{"type":"message_start","message":{"usage":{"input_tokens":10,"output_tokens":1}}}`}
+			content := []any{}
+			if thinkingOn {
+				events = append(events,
+					`{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":""}}`,
+					`{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"thinking"}}`,
+					`{"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"sig1"}}`,
+					`{"type":"content_block_stop","index":0}`,
+				)
+				content = append(content, map[string]any{"type": "thinking", "thinking": "thinking", "signature": "sig1"})
+				toolIndex = 1
+			}
 			startEv, _ := json.Marshal(map[string]any{
-				"type": "content_block_start", "index": 0,
+				"type": "content_block_start", "index": toolIndex,
 				"content_block": map[string]any{"type": "tool_use", "id": "tu1", "name": toolName, "input": map[string]any{}},
 			})
 			deltaEv, _ := json.Marshal(map[string]any{
-				"type": "content_block_delta", "index": 0,
+				"type": "content_block_delta", "index": toolIndex,
 				"delta": map[string]any{"type": "input_json_delta", "partial_json": string(inputJSON)},
 			})
+			content = append(content, map[string]any{
+				"type": "tool_use", "id": "tu1", "name": toolName, "input": input,
+			})
+			events = append(events,
+				string(startEv),
+				string(deltaEv),
+				fmt.Sprintf(`{"type":"content_block_stop","index":%d}`, toolIndex),
+				`{"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":5}}`,
+				`{"type":"message_stop"}`,
+			)
 			js, _ := json.Marshal(map[string]any{
-				"content": []any{map[string]any{
-					"type": "tool_use", "id": "tu1", "name": toolName, "input": input,
-				}},
+				"content":     content,
 				"stop_reason": "tool_use",
 				"usage":       map[string]any{"input_tokens": 10, "output_tokens": 5},
 			})
 			return payload{
-				events: []string{
-					`{"type":"message_start","message":{"usage":{"input_tokens":10,"output_tokens":1}}}`,
-					string(startEv),
-					string(deltaEv),
-					`{"type":"content_block_stop","index":0}`,
-					`{"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":5}}`,
-					`{"type":"message_stop"}`,
-				},
-				json: string(js),
+				events: events,
+				json:   string(js),
 			}
 		case len(req.System) > 0:
 			return textPayload("hello")
@@ -1144,7 +1456,7 @@ func TestCompatibilityAllPass(t *testing.T) {
 	}
 }
 
-// The --no-stream mode runs the same 35 cases against plain JSON responses.
+// The --no-stream mode runs the same 47 cases against plain JSON responses.
 func TestCompatibilityNoStreamAllPass(t *testing.T) {
 	server := httptest.NewServer(apiMockHandler(t))
 	defer server.Close()

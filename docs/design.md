@@ -35,6 +35,7 @@ Notes:
 
 - `compatibility [tests...]` — run compatibility tests (selection rules below)
 - `profile` — generate a baseline profile snapshot from the probe matrix (`-o <path>` required, `--api-format`, `--force`)
+- `sanity` — run deterministic quality sanity questions (sanity-v1), all formats by default
 - `latency` — run latency benchmarks (short pong prompt)
 - `throughput` — run throughput benchmarks (long prompt)
 - `cache` — run cache hit-rate tests (session-shaped; chat/messages)
@@ -48,9 +49,9 @@ Notes:
 Each compatibility test has a stable ID: `<format>:<name>`, e.g. `chat:seed`,
 `responses:text.format`, `messages:cache_control`.
 
-- chat (11):      `basic`, `system-message`, `response_format`, `seed`, `tool-call`, `stream-usage`, `auth-invalid`, `auth-missing`, `missing-model`, `missing-required`, `invalid-param`
-- responses (13): `basic`, `instructions`, `reasoning`, `text.format`, `text.verbosity`, `prompt_cache_key`, `tool-call`, `stream-usage`, `auth-invalid`, `auth-missing`, `missing-model`, `missing-required`, `invalid-param`
-- messages (11):  `basic`, `system`, `thinking`, `cache_control`, `tool-use`, `stream-usage`, `auth-invalid`, `auth-missing`, `missing-model`, `missing-required`, `invalid-param`
+- chat (15):      `basic`, `system-message`, `multiturn`, `response_format`, `seed`, `tool-call`, `multi-tool`, `thinking-tool-call`, `stream-usage`, `truncation`, `auth-invalid`, `auth-missing`, `missing-model`, `missing-required`, `invalid-param`
+- responses (17): `basic`, `instructions`, `multiturn`, `reasoning`, `text.format`, `text.verbosity`, `prompt_cache_key`, `tool-call`, `multi-tool`, `thinking-tool-call`, `stream-usage`, `truncation`, `auth-invalid`, `auth-missing`, `missing-model`, `missing-required`, `invalid-param`
+- messages (15):  `basic`, `system`, `multiturn`, `thinking`, `cache_control`, `tool-use`, `multi-tool`, `thinking-tool-use`, `stream-usage`, `truncation`, `auth-invalid`, `auth-missing`, `missing-model`, `missing-required`, `invalid-param`
 
 `compatibility [tests...]` selection rules:
 
@@ -73,7 +74,7 @@ Flags:
 By default all formats are tested; `--api-format chat` limits to one format.
 
 Per format, tests run in order: basic → body fields → tool closure →
-stream-usage → probe matrix → negative cases. If the first selected case is
+stream-usage → truncation → probe matrix → negative cases. If the first selected case is
 `basic` and not `PASS`, the remaining tests are reported as `NOT_RUN` with
 detail `skipped: basic failed`; probe-only and non-basic subsets execute every
 selected case.
@@ -92,8 +93,8 @@ Case results are four-state and carry an intent:
 - Verdicts: `PASS`, `FAIL`, `INCONCLUSIVE` (no capability verdict: no HTTP
   response, or a read error / timeout before the response completed),
   `NOT_RUN` (gated behind a non-`PASS` basic case, or `probe not in profile`).
-- Intents: `positive`, `negative`, `probe` (194 probes: 44 sampling-boundary +
-  111 capability + 39 vision probes).
+- Intents: `positive`, `negative`, `probe` (208 probes: 44 sampling-boundary +
+  125 capability + 39 vision probes).
 - Negative cases pass when the endpoint rejects the request with a 4xx
   (except 408/429) containing a top-level `error` member; 2xx/3xx/5xx or a
   4xx without an error object fail; 408/429 and transport errors are
@@ -103,6 +104,20 @@ Case results are four-state and carry an intent:
   receipt `RCPT_91` back keyed by the real call ID (replaying the assistant
   turn natively, including reasoning/thinking history), and assert the final
   answer is `RCPT_91`.
+- Multi-tool cases call `get_weather` for Shanghai and Beijing in one turn,
+  assert two distinct call IDs, return distinct receipts keyed by each ID, and
+  assert the final answer carries both receipts.
+- Thinking-tool cases explicitly enable thinking (`thinking.enabled` /
+  `reasoning.effort: high`), assert the first response carries
+  `reasoning_content` / a reasoning item / a thinking block together with the
+  tool call, replay that history in the closure, and assert `RCPT_91`.
+- Multi-turn cases send two requests: remember `ALPHA-7` in turn 1, replay the
+  assistant reply as history and ask for the code in turn 2, and assert the
+  follow-up answer is `ALPHA-7`.
+- Truncation cases cap the output at 32 tokens on a long-list prompt and
+  assert the protocol's truncated terminal state (`finish_reason: "length"`,
+  `status: "incomplete"` streamed as `response.incomplete`,
+  `stop_reason: "max_tokens"`).
 - `stream-usage` asserts the protocol completion marker (`[DONE]`/
   `finish_reason` for chat, `response.completed` for responses,
   `message_stop` for messages) and usage field presence/consistency
@@ -112,26 +127,32 @@ Case results are four-state and carry an intent:
   object, timing and raw response.
 - Exit code is 0 only when every case is `PASS`; the JSON report's `support`
   uses the same rule.
-- Probe matrix: 194 fixed probes (chat 69, responses 75, messages 50) —
+- Probe matrix: 208 fixed probes (chat 72, responses 81, messages 55) —
   44 sampling-boundary probes over `temperature`, `top_p` (including 0.5),
   `stop`/`stop_sequences` (including single values), `logprobs`/`top_logprobs`,
   output budgets (including chat `max_tokens` 393216/393217), and
-  `stream`/`stream_options` validation; 111 capability probes:
+  `stream`/`stream_options` validation; 125 capability probes:
   thinking/reasoning effort levels and mapping values
-  (`minimal`/`medium`/`xhigh`/`ultra`), default thinking, chat reasoning
-  history passback with/without tools, tool choice modes, thinking+forced
-  tool, tool name/schema boundaries, `strict`, multi-tool, custom/builtin
-  tools, structured output (`response_format`/`text.format`/
-  verbosity/top_logprobs/max-token boundaries), protocol compatibility fields
-  (responses `compat_*`, messages `container`/`mcp_servers`/`service_tier`/
-  `top_k`/metadata), chat penalties, and `user_id`/`user` bounds; and 39
+  (`minimal`/`medium`/`xhigh`/`ultra`), default thinking, thinking with a
+  small output budget (`budget_exhausted`), reasoning/thinking history
+  passback with/without tools across all three formats, completed tool history
+  continuation with a follow-up turn, tool choice modes,
+  thinking+forced tool, tool name/schema boundaries, `strict` schema output
+  assertion (`tool_args_schema_ok`), multi-tool,
+  custom/builtin tools, structured output
+  (`response_format`/`text.format`/verbosity/top_logprobs/max-token
+  boundaries), JSON escape assertion (`json_escape_ok`), protocol
+  compatibility fields (responses `compat_*`, messages
+  `container`/`mcp_servers`/`service_tier`/`top_k`/metadata), chat penalties,
+  and `user_id`/`user` bounds; and 39
   vision probes: inline base64 PNG/JPEG/GIF/WebP fixtures (240×120 white with
   three red squares), `detail` low/high/auto/invalid (chat/responses), MIME
   mismatch, chat `file_data`, responses `developer` role, two images, corrupt
   data, image-in-role negatives (system/assistant), responses missing/two
   sources. Non-streamed raw requests via `SendRaw`; evidence may carry `facts`:
   `logprobs_present`, and on 2xx responses `reasoning_present` /
-  `tool_call_present` / `image_answer_ok` (vision positive probes; facts are
+  `tool_call_present` / `budget_exhausted` / `json_escape_ok` /
+  `tool_args_schema_ok` / `image_answer_ok` (vision positive probes; facts are
   absent on rejected responses). `profile` runs a non-streamed per-format
   `basic` preflight, then the probes against a single-model baseline and
   writes a `version: 1` YAML snapshot (`model`, `source: baseline-snapshot`,
@@ -146,11 +167,16 @@ Case results are four-state and carry an intent:
 1. `chat:basic` — returns an assistant message
 2. Body fields:
    - `system-message` — accepts and follows a system message
+   - `multiturn` — accepts assistant history and recalls it in a follow-up turn
    - `response_format` — accepts `response_format` (json_object) and returns JSON
    - `seed` (De Facto Standard) — accepts `seed`
-3. `chat:tool-call` — supports custom function tools (tool_calls output and closure)
+3. Tool cases:
+   - `chat:tool-call` — supports custom function tools (tool_calls output and closure)
+   - `multi-tool` — two tool calls with distinct IDs and distinct receipts
+   - `thinking-tool-call` — thinking mode with `reasoning_content` tool history closure
 4. `chat:stream-usage` — completion marker and usage consistency
-5. Negative cases (intent `negative`): `auth-invalid`, `auth-missing`,
+5. `chat:truncation` — output cap ends with `finish_reason: "length"`
+6. Negative cases (intent `negative`): `auth-invalid`, `auth-missing`,
    `missing-model`, `missing-required` (no `messages`), `invalid-param`
    (`max_completion_tokens: -1`)
 
@@ -159,13 +185,18 @@ Case results are four-state and carry an intent:
 1. `responses:basic` — returns output text for a simple prompt
 2. Body fields:
    - `instructions` — accepts `instructions` and follows them
+   - `multiturn` — accepts assistant history and recalls it in a follow-up turn
    - `reasoning` — accepts `reasoning.effort` and `reasoning.summary`
    - `text.format` — accepts `text.format` (json_schema) and returns schema-conformant JSON
    - `text.verbosity` — accepts `text.verbosity`
    - `prompt_cache_key` — accepts `prompt_cache_key`
-3. `responses:tool-call` — supports custom function tools (function_call output and closure)
+3. Tool cases:
+   - `responses:tool-call` — supports custom function tools (function_call output and closure)
+   - `multi-tool` — two function calls with distinct `call_id`s and distinct receipts
+   - `thinking-tool-call` — reasoning item tool history closure
 4. `responses:stream-usage` — completion marker and usage consistency
-5. Negative cases: `auth-invalid`, `auth-missing`, `missing-model`,
+5. `responses:truncation` — output cap ends `incomplete` (streamed `response.incomplete`)
+6. Negative cases: `auth-invalid`, `auth-missing`, `missing-model`,
    `missing-required` (no `input`), `invalid-param` (`max_output_tokens: -1`)
 
 ### messages (POST /v1/messages)
@@ -173,12 +204,49 @@ Case results are four-state and carry an intent:
 1. `messages:basic` — returns a text content block
 2. Body fields:
    - `system` — accepts and follows a system prompt
+   - `multiturn` — accepts assistant history and recalls it in a follow-up turn
    - `thinking` — accepts `thinking` (extended thinking)
    - `cache_control` — accepts `cache_control` on system blocks
-3. `messages:tool-use` — supports custom function tools (tool_use content block and closure)
+3. Tool cases:
+   - `messages:tool-use` — supports custom function tools (tool_use content block and closure)
+   - `multi-tool` — two `tool_use` blocks with distinct IDs and distinct receipts
+   - `thinking-tool-use` — thinking block tool history closure
 4. `messages:stream-usage` — completion marker and usage consistency
-5. Negative cases: `auth-invalid`, `auth-missing`, `missing-model`,
+5. `messages:truncation` — output cap ends with `stop_reason: "max_tokens"`
+6. Negative cases: `auth-invalid`, `auth-missing`, `missing-model`,
    `missing-required` (no `messages`), `invalid-param` (`max_tokens: -1`)
+
+## sanity — quality sanity questions
+
+`sanity` runs the frozen `sanity-v1` question set: 18 deterministic short
+questions, three in each of the six domains from the onboarding standard
+(arithmetic, logic, code, SQL, extraction, instruction following). The set is
+self-authored and lives in `internal/cases/sanity.go`:
+
+- each question has an ID `sanity:<domain>-NN`, domain, prompt, expected
+  answer, and grade (`exact` or `json`).
+- exact answers are compared after trimming surrounding whitespace
+  (case-sensitive); JSON answers are parsed and compared structurally
+  (key order/spacing irrelevant, extra keys fail).
+- a `SanityCase` per format (`internal/<format>/sanity.go`) sends a
+  non-streamed request with thinking disabled (`reasoning_effort` none for
+  chat, `reasoning.effort` none for responses, `thinking: disabled` for
+  messages) and a 2048-token cap; `Format.Sanity` supplies it. The returned
+  `registry.SanityResult` carries the answer content and the exchange evidence
+  (request, HTTP status, finish, raw response, usage, timing, error).
+- `--api-format` defaults to `all`; the command runs every question
+  sequentially per format and model, with a 10-minute context budget. The text
+  report prints one line per question plus pass counts per domain and a
+  `sanity: N/18 PASS` summary. Exit code is 0 only when every question passes;
+  any failure (HTTP error, empty answer, wrong answer) exits 1. `-o` writes
+  `[]runner.SanityJSONReport` with model/base_url/api_format/suite/support,
+  per-domain counts, per-case prompt/expected/grade/verdict/actual/detail and
+  the evidence array.
+
+Implementation: `internal/cases/sanity.go` (question set and graders), each
+format's `sanity.go` (`SanityCase` request shape), `internal/runner/sanity.go`
+(`RunSanity`), `SanityJSONReport`/`BuildSanityJSON` in
+`internal/runner/json.go`, and `internal/cmd/sanity.go` (command and output).
 
 ## latency / throughput
 
@@ -596,7 +664,7 @@ internal/
 │   ├── client.go              request/response types, Send (stream or plain)
 │   ├── stream.go              SSE parsing + TTFB/TTFT/TPOT instrumentation
 │   ├── cases.go               Format() descriptor
-│   ├── basic.go  system_message.go  response_format.go  seed.go  tool_call.go
+│   ├── basic.go  system_message.go  multiturn.go  response_format.go  seed.go  tool_call.go  multi_tool.go  thinking_tool_call.go  truncation.go
 │   └── benchmark.go
 ├── responses/                 OpenAI Responses (POST /responses) — same shape
 ├── messages/                  Anthropic Messages (POST /v1/messages) — same shape
@@ -709,7 +777,7 @@ type Format struct {
 Per-format tests use `httptest` fake servers that verify the request body
 (fields, stream flag, auth headers) and return canned SSE/JSON responses —
 covering every case, HTTP error paths, non-conforming responses, and
-basic-gating. The `cmd` integration test drives the 35 default cases end-to-end
+basic-gating. The `cmd` integration test drives the 47 default cases end-to-end
 against a 3-format mock in streamed and `--no-stream` modes, round-trips the
 `-o` JSON reports against the schema above (including intent, verdict and
 evidence), and covers the probe matrix: profile generation, the reviewed gate,

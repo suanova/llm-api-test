@@ -15,12 +15,16 @@ func Format() registry.Format {
 			cases := []registry.CompatCase{
 				&BasicCase{client: client},
 				&InstructionsCase{client: client},
+				&MultiturnCase{client: client},
 				&ReasoningCase{client: client},
 				&TextFormatCase{client: client},
 				&VerbosityCase{client: client},
 				&PromptCacheKeyCase{client: client},
 				&ToolCallCase{client: client},
+				&MultiToolCase{client: client},
+				&ThinkingToolCallCase{client: client},
 				&StreamUsageCase{client: client},
+				&TruncationCase{client: client},
 			}
 			cases = append(cases, probeCases(client, p.Profile)...)
 			return append(cases, negativeCases(client)...)
@@ -39,6 +43,9 @@ func Format() registry.Format {
 		Gate: func(p registry.Params) registry.GateCase {
 			client := New(p.Config.BaseURL, p.Config.APIKey, p.Debug, true) // always streamed
 			return &GateCase{BenchmarkCase: &BenchmarkCase{client: client, maxTokens: p.MaxOutputTokens, reasoningEffort: p.ReasoningEffort}}
+		},
+		Sanity: func(p registry.Params) registry.SanityCase {
+			return &SanityCase{client: New(p.Config.BaseURL, p.Config.APIKey, p.Debug, false), maxTokens: p.MaxOutputTokens, reasoningEffort: p.ReasoningEffort} // always non-streamed
 		},
 		Cache: func(p registry.Params) registry.CacheCase {
 			return &CacheCase{client: New(p.Config.BaseURL, p.Config.APIKey, p.Debug, false), reasoningEffort: p.ReasoningEffort} // always non-streamed

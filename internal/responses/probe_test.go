@@ -48,6 +48,40 @@ func responsesReasoningOn(body map[string]any) bool {
 	return effort != "none"
 }
 
+// responsesProbeMissingReasoningHistory reports whether a thinking-on tool
+// request ends in a function_call_output but omits the reasoning item before
+// the function_call.
+func responsesProbeMissingReasoningHistory(body map[string]any) bool {
+	rs, ok := body["reasoning"].(map[string]any)
+	if !ok {
+		return false
+	}
+	if effort, _ := rs["effort"].(string); effort == "none" {
+		return false
+	}
+	tools, _ := body["tools"].([]any)
+	if len(tools) == 0 {
+		return false
+	}
+	items, ok := body["input"].([]any)
+	if !ok {
+		return false
+	}
+	hasCall, hasOutput, hasReasoning := false, false, false
+	for _, raw := range items {
+		item, _ := raw.(map[string]any)
+		switch item["type"] {
+		case "reasoning":
+			hasReasoning = true
+		case "function_call":
+			hasCall = true
+		case "function_call_output":
+			hasOutput = true
+		}
+	}
+	return hasCall && hasOutput && !hasReasoning
+}
+
 func responsesProbeVision(body map[string]any) (int, string) {
 	images := 0
 	items, _ := body["input"].([]any)
@@ -169,6 +203,10 @@ func newResponsesProbeServer(t *testing.T) *httptest.Server {
 			reject("user")
 			return
 		}
+		if responsesProbeMissingReasoningHistory(body) {
+			reject("input")
+			return
+		}
 		images, imageReject := responsesProbeVision(body)
 		if imageReject != "" {
 			reject(imageReject)
@@ -217,9 +255,19 @@ func newResponsesProbeServer(t *testing.T) *httptest.Server {
 				"content": []any{map[string]any{"type": "output_text", "text": "pong"}},
 			})
 		}
+		status := "completed"
+		if s, ok := body["input"].(string); ok && s == cases.TruncationPrompt {
+			status = "incomplete"
+		}
+		if s, ok := body["input"].(string); ok && s == cases.JSONEscapePrompt {
+			output = []any{map[string]any{
+				"type":    "message",
+				"content": []any{map[string]any{"type": "output_text", "text": cases.JSONEscapeExpected}},
+			}}
+		}
 		out, _ := json.Marshal(map[string]any{
 			"output": output,
-			"status": "completed",
+			"status": status,
 			"usage":  map[string]any{"input_tokens": 10, "output_tokens": 5},
 		})
 		w.Write(out)
@@ -228,27 +276,28 @@ func newResponsesProbeServer(t *testing.T) *httptest.Server {
 
 func responsesProbeProfile() *profile.Profile {
 	rejected := map[string]bool{
-		"responses:probe-temperature-below":        true,
-		"responses:probe-temperature-above":        true,
-		"responses:probe-top_p-above":              true,
-		"responses:probe-stream-invalid":           true,
-		"responses:probe-max-tokens-0":             true,
-		"responses:probe-reasoning-effort-invalid": true,
-		"responses:probe-text-format-invalid":      true,
-		"responses:probe-tool-name-129":            true,
-		"responses:probe-tool-name-invalid":        true,
-		"responses:probe-tool-name-duplicate":      true,
-		"responses:probe-custom-unknown":           true,
-		"responses:probe-max-tokens-below":         true,
-		"responses:probe-user-513":                 true,
-		"responses:probe-user-invalid":             true,
-		"responses:probe-top-logprobs-21":          true,
-		"responses:probe-image-detail-invalid":     true,
-		"responses:probe-image-missing-source":     true,
-		"responses:probe-image-two-sources":        true,
-		"responses:probe-image-corrupt":            true,
-		"responses:probe-image-role-system":        true,
-		"responses:probe-image-role-assistant":     true,
+		"responses:probe-temperature-below":               true,
+		"responses:probe-temperature-above":               true,
+		"responses:probe-top_p-above":                     true,
+		"responses:probe-stream-invalid":                  true,
+		"responses:probe-max-tokens-0":                    true,
+		"responses:probe-reasoning-effort-invalid":        true,
+		"responses:probe-reasoning-history-tools-missing": true,
+		"responses:probe-text-format-invalid":             true,
+		"responses:probe-tool-name-129":                   true,
+		"responses:probe-tool-name-invalid":               true,
+		"responses:probe-tool-name-duplicate":             true,
+		"responses:probe-custom-unknown":                  true,
+		"responses:probe-max-tokens-below":                true,
+		"responses:probe-user-513":                        true,
+		"responses:probe-user-invalid":                    true,
+		"responses:probe-top-logprobs-21":                 true,
+		"responses:probe-image-detail-invalid":            true,
+		"responses:probe-image-missing-source":            true,
+		"responses:probe-image-two-sources":               true,
+		"responses:probe-image-corrupt":                   true,
+		"responses:probe-image-role-system":               true,
+		"responses:probe-image-role-assistant":            true,
 	}
 	facts := map[string]map[string]string{
 		"responses:probe-reasoning-effort-none":    {"reasoning_present": "false"},
@@ -260,6 +309,8 @@ func responsesProbeProfile() *profile.Profile {
 		"responses:probe-reasoning-effort-xhigh":   {"reasoning_present": "true"},
 		"responses:probe-reasoning-effort-ultra":   {"reasoning_present": "true"},
 		"responses:probe-reasoning-default":        {"reasoning_present": "true"},
+		"responses:probe-thinking-budget":          {"reasoning_present": "true", "budget_exhausted": "true"},
+		"responses:probe-json-escape":              {"json_escape_ok": "true"},
 		"responses:probe-tool-choice-none":         {"tool_call_present": "false"},
 		"responses:probe-tool-choice-required":     {"tool_call_present": "true"},
 		"responses:probe-tool-choice-named":        {"tool_call_present": "true"},
@@ -296,8 +347,8 @@ func TestResponsesProbesMatchProfile(t *testing.T) {
 	defer server.Close()
 	serverClient := New(server.URL, "test-key", nil, false)
 	probes := probeCases(serverClient, responsesProbeProfile())
-	if len(probes) != 75 {
-		t.Fatalf("probes = %d, want 75", len(probes))
+	if len(probes) != 81 {
+		t.Fatalf("probes = %d, want 81", len(probes))
 	}
 	for _, c := range probes {
 		if c.Intent() != registry.IntentProbe {
@@ -370,6 +421,26 @@ func TestResponsesProbeRequestShapes(t *testing.T) {
 		"responses:probe-reasoning-default": func(t *testing.T, b map[string]any) {
 			if _, ok := b["reasoning"]; ok {
 				t.Errorf("reasoning = %#v, want omitted", b["reasoning"])
+			}
+		},
+		"responses:probe-thinking-budget": func(t *testing.T, b map[string]any) {
+			rs, _ := b["reasoning"].(map[string]any)
+			if rs["effort"] != "high" {
+				t.Errorf("reasoning = %#v, want effort high", b["reasoning"])
+			}
+			assertProbeFloat(t, b, "max_output_tokens", float64(cases.TruncationMaxTokens))
+			if b["input"] != cases.TruncationPrompt {
+				t.Errorf("input = %#v, want truncation prompt", b["input"])
+			}
+		},
+		"responses:probe-json-escape": func(t *testing.T, b map[string]any) {
+			text, _ := b["text"].(map[string]any)
+			format, _ := text["format"].(map[string]any)
+			if format["type"] != "json_object" {
+				t.Errorf("text = %#v, want json_object format", b["text"])
+			}
+			if b["input"] != cases.JSONEscapePrompt {
+				t.Errorf("input = %#v, want JSON escape prompt", b["input"])
 			}
 		},
 		"responses:probe-reasoning-summary-auto": func(t *testing.T, b map[string]any) {
@@ -555,6 +626,97 @@ func TestResponsesProbeRequestShapes(t *testing.T) {
 			second, _ := items[1].(map[string]any)
 			if second["role"] != "assistant" || len(responsesImageBlocks([]any{second})) != 1 {
 				t.Errorf("second item = %#v, want assistant with image", second)
+			}
+		},
+		"responses:probe-reasoning-history-tools": func(t *testing.T, b map[string]any) {
+			rs, _ := b["reasoning"].(map[string]any)
+			if rs["effort"] != "high" {
+				t.Errorf("reasoning = %#v, want effort high", b["reasoning"])
+			}
+			if tools, _ := b["tools"].([]any); len(tools) != 1 {
+				t.Errorf("tools = %#v, want 1", b["tools"])
+			}
+			items := responsesInputItems(t, b)
+			if len(items) != 4 {
+				t.Fatalf("input items = %d, want 4", len(items))
+			}
+			var reasoning, call, output bool
+			for _, raw := range items {
+				it, _ := raw.(map[string]any)
+				switch it["type"] {
+				case "reasoning":
+					reasoning = true
+					blocks, _ := it["content"].([]any)
+					if len(blocks) != 1 {
+						t.Errorf("reasoning content = %#v, want 1 block", it["content"])
+					} else if block, _ := blocks[0].(map[string]any); block["type"] != "reasoning_text" || block["text"] == "" {
+						t.Errorf("reasoning block = %#v, want non-empty reasoning_text", block)
+					}
+				case "function_call":
+					call = true
+					if it["call_id"] != "call_probe_1" || it["name"] != "record" {
+						t.Errorf("function_call = %#v", it)
+					}
+				case "function_call_output":
+					output = true
+					if it["call_id"] != "call_probe_1" {
+						t.Errorf("function_call_output = %#v", it)
+					}
+				}
+			}
+			if !reasoning || !call || !output {
+				t.Errorf("history items reasoning=%v call=%v output=%v, want all", reasoning, call, output)
+			}
+		},
+		"responses:probe-reasoning-history-tools-missing": func(t *testing.T, b map[string]any) {
+			items := responsesInputItems(t, b)
+			if len(items) != 3 {
+				t.Fatalf("input items = %d, want 3", len(items))
+			}
+			for _, raw := range items {
+				if it, _ := raw.(map[string]any); it["type"] == "reasoning" {
+					t.Errorf("missing-history probe unexpectedly carries reasoning item")
+				}
+			}
+		},
+		"responses:probe-reasoning-history-no-tools": func(t *testing.T, b map[string]any) {
+			if _, ok := b["tools"]; ok {
+				t.Errorf("tools present in no-tools probe")
+			}
+			items := responsesInputItems(t, b)
+			if len(items) != 4 {
+				t.Fatalf("input items = %d, want 4", len(items))
+			}
+			reasoning := false
+			for _, raw := range items {
+				if it, _ := raw.(map[string]any); it["type"] == "reasoning" {
+					reasoning = true
+				}
+			}
+			if !reasoning {
+				t.Error("missing reasoning item in no-tools history")
+			}
+		},
+		"responses:probe-tool-history-continuation": func(t *testing.T, b map[string]any) {
+			if rs, _ := b["reasoning"].(map[string]any); rs["effort"] != "none" {
+				t.Errorf("reasoning = %#v, want effort none", b["reasoning"])
+			}
+			if tools, _ := b["tools"].([]any); len(tools) != 1 {
+				t.Errorf("tools = %#v, want 1", b["tools"])
+			}
+			items := responsesInputItems(t, b)
+			if len(items) != 5 {
+				t.Fatalf("input items = %d, want 5", len(items))
+			}
+			first, _ := items[0].(map[string]any)
+			call, _ := items[1].(map[string]any)
+			output, _ := items[2].(map[string]any)
+			assistant, _ := items[3].(map[string]any)
+			last, _ := items[4].(map[string]any)
+			if first["role"] != "user" || call["type"] != "function_call" || call["call_id"] != "call_hist_1" ||
+				output["type"] != "function_call_output" || output["call_id"] != "call_hist_1" ||
+				assistant["role"] != "assistant" || last["role"] != "user" {
+				t.Errorf("input items = %#v, want user/function_call/function_call_output/assistant/user history", items)
 			}
 		},
 	}

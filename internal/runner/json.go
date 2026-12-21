@@ -788,3 +788,84 @@ func (r GateTierReport) GateJSON(model, baseURL, apiFormat string) GateJSONRepor
 	}
 	return j
 }
+
+// SanityDomainJSON counts passes for one quality-sanity domain.
+type SanityDomainJSON struct {
+	Domain string `json:"domain"`
+	Passed int    `json:"passed"`
+	Total  int    `json:"total"`
+}
+
+// SanityJSONCase is one quality-sanity question result with its evidence.
+type SanityJSONCase struct {
+	ID       string              `json:"id"`
+	Domain   string              `json:"domain"`
+	Prompt   string              `json:"prompt"`
+	Expected string              `json:"expected"`
+	Grade    string              `json:"grade"`
+	Verdict  string              `json:"verdict"`
+	Actual   string              `json:"actual,omitempty"`
+	Detail   string              `json:"detail,omitempty"`
+	Evidence []registry.Exchange `json:"evidence,omitempty"`
+}
+
+// SanityJSONReport is one (model, api_format) quality-sanity report.
+type SanityJSONReport struct {
+	Model     string             `json:"model"`
+	BaseURL   string             `json:"base_url"`
+	APIFormat string             `json:"api_format"`
+	Suite     string             `json:"suite"`
+	Support   bool               `json:"support"` // true iff all questions pass
+	Passed    int                `json:"passed"`
+	Total     int                `json:"total"`
+	Domains   []SanityDomainJSON `json:"domains"`
+	Cases     []SanityJSONCase   `json:"cases"`
+}
+
+// BuildSanityJSON converts quality-sanity results into a JSON report.
+func BuildSanityJSON(model, baseURL, apiFormat string, results []SanityCaseResult) SanityJSONReport {
+	rep := SanityJSONReport{
+		Model:     model,
+		BaseURL:   baseURL,
+		APIFormat: apiFormat,
+		Suite:     SanitySuite,
+		Total:     len(results),
+		Domains:   make([]SanityDomainJSON, 0, 6),
+		Cases:     make([]SanityJSONCase, 0, len(results)),
+	}
+	domainIdx := map[string]int{}
+	for _, r := range results {
+		i, ok := domainIdx[r.Question.Domain]
+		if !ok {
+			i = len(rep.Domains)
+			domainIdx[r.Question.Domain] = i
+			rep.Domains = append(rep.Domains, SanityDomainJSON{Domain: r.Question.Domain})
+		}
+		rep.Domains[i].Total++
+		c := SanityJSONCase{
+			ID:       r.Question.ID,
+			Domain:   r.Question.Domain,
+			Prompt:   r.Question.Prompt,
+			Expected: r.Question.Expected,
+			Grade:    string(r.Question.Grade),
+			Verdict:  r.Verdict,
+			Actual:   r.Actual,
+		}
+		if r.Verdict == "PASS" {
+			rep.Passed++
+			rep.Domains[i].Passed++
+		} else {
+			c.Detail = r.Detail
+		}
+		if hasSanityEvidence(r.Exchange) {
+			c.Evidence = []registry.Exchange{r.Exchange}
+		}
+		rep.Cases = append(rep.Cases, c)
+	}
+	rep.Support = rep.Total > 0 && rep.Passed == rep.Total
+	return rep
+}
+
+func hasSanityEvidence(ex registry.Exchange) bool {
+	return ex.HTTPStatus != 0 || len(ex.Request) > 0 || ex.Raw != "" || ex.Err != "" || ex.Finish != "" || len(ex.Usage) > 0
+}
