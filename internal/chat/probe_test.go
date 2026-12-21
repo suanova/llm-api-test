@@ -250,10 +250,20 @@ func newChatProbeServer(t *testing.T) *httptest.Server {
 			}
 		}
 		message := map[string]any{"content": "pong"}
+		if msgs, ok := body["messages"].([]any); ok && len(msgs) > 0 {
+			if first, ok := msgs[0].(map[string]any); ok && first["content"] == cases.JSONEscapePrompt {
+				message["content"] = cases.JSONEscapeExpected
+			}
+		}
 		if reasoningOn {
 			message["reasoning_content"] = "thinking"
 		}
 		finish := "stop"
+		if msgs, ok := body["messages"].([]any); ok && len(msgs) > 0 {
+			if first, ok := msgs[0].(map[string]any); ok && first["content"] == cases.TruncationPrompt {
+				finish = "length"
+			}
+		}
 		if tools, ok := body["tools"].([]any); ok && len(tools) > 0 && !chatProbeToolChoiceNone(body) {
 			tm, _ := tools[0].(map[string]any)
 			fn, _ := tm["function"].(map[string]any)
@@ -317,11 +327,13 @@ func chatProbeProfile() *profile.Profile {
 		"chat:probe-thinking-disabled":        {"reasoning_present": "false"},
 		"chat:probe-thinking-enabled":         {"reasoning_present": "true"},
 		"chat:probe-thinking-default":         {"reasoning_present": "true"},
+		"chat:probe-thinking-budget":          {"reasoning_present": "true", "budget_exhausted": "true"},
 		"chat:probe-tool-choice-none":         {"tool_call_present": "false"},
 		"chat:probe-tool-choice-required":     {"tool_call_present": "true"},
 		"chat:probe-tool-choice-named":        {"tool_call_present": "true"},
 		"chat:probe-multi-tool":               {"tool_call_present": "true"},
 		"chat:probe-tool-thinking":            {"tool_call_present": "true"},
+		"chat:probe-tool-strict":              {"tool_args_schema_ok": "true"},
 		"chat:probe-image-png":                {"image_answer_ok": "true"},
 		"chat:probe-image-jpeg":               {"image_answer_ok": "true"},
 		"chat:probe-image-gif":                {"image_answer_ok": "true"},
@@ -332,6 +344,7 @@ func chatProbeProfile() *profile.Profile {
 		"chat:probe-image-mime-mismatch":      {"image_answer_ok": "true"},
 		"chat:probe-image-file-data":          {"image_answer_ok": "true"},
 		"chat:probe-two-images":               {"image_answer_ok": "true"},
+		"chat:probe-json-escape":              {"json_escape_ok": "true"},
 	}
 	probes := map[string]profile.ProbeObservation{}
 	for _, c := range probeCases(New("http://unused", "k", nil, false), nil) {
@@ -353,8 +366,8 @@ func TestChatProbesMatchProfile(t *testing.T) {
 	defer server.Close()
 	client := New(server.URL, "test-key", nil, false)
 	probes := probeCases(client, chatProbeProfile())
-	if len(probes) != 69 {
-		t.Fatalf("probes = %d, want 69", len(probes))
+	if len(probes) != 72 {
+		t.Fatalf("probes = %d, want 72", len(probes))
 	}
 	for _, c := range probes {
 		if c.Intent() != registry.IntentProbe {
@@ -451,11 +464,71 @@ func TestChatProbeRequestShapes(t *testing.T) {
 				t.Errorf("tool_choice = %#v, want function record", b["tool_choice"])
 			}
 		},
+		"chat:probe-tool-strict": func(t *testing.T, b map[string]any) {
+			tools, _ := b["tools"].([]any)
+			if len(tools) != 1 {
+				t.Fatalf("tools = %#v, want 1", b["tools"])
+			}
+			tool, _ := tools[0].(map[string]any)
+			fn, _ := tool["function"].(map[string]any)
+			if fn["strict"] != true {
+				t.Errorf("tool strict = %#v, want true", fn["strict"])
+			}
+			if b["tool_choice"] != "required" {
+				t.Errorf("tool_choice = %#v, want required", b["tool_choice"])
+			}
+		},
 		"chat:probe-response-format-json-schema": func(t *testing.T, b map[string]any) {
 			rf, _ := b["response_format"].(map[string]any)
 			js, _ := rf["json_schema"].(map[string]any)
 			if js["name"] != "probe" {
 				t.Errorf("response_format = %#v, want json_schema name probe", b["response_format"])
+			}
+		},
+		"chat:probe-json-escape": func(t *testing.T, b map[string]any) {
+			rf, _ := b["response_format"].(map[string]any)
+			if rf["type"] != "json_object" {
+				t.Errorf("response_format = %#v, want json_object", b["response_format"])
+			}
+			msgs, _ := b["messages"].([]any)
+			if len(msgs) != 1 {
+				t.Fatalf("messages = %#v, want 1", b["messages"])
+			}
+			msg, _ := msgs[0].(map[string]any)
+			if msg["content"] != cases.JSONEscapePrompt {
+				t.Errorf("prompt = %v, want JSON escape prompt", msg["content"])
+			}
+		},
+		"chat:probe-tool-history-continuation": func(t *testing.T, b map[string]any) {
+			if b["reasoning_effort"] != "none" {
+				t.Errorf("reasoning_effort = %v, want none", b["reasoning_effort"])
+			}
+			if tools, _ := b["tools"].([]any); len(tools) != 1 {
+				t.Errorf("tools = %#v, want 1", b["tools"])
+			}
+			msgs, _ := b["messages"].([]any)
+			if len(msgs) != 5 {
+				t.Fatalf("messages = %d, want 5", len(msgs))
+			}
+			roles := []string{"user", "assistant", "tool", "assistant", "user"}
+			for i, want := range roles {
+				msg, _ := msgs[i].(map[string]any)
+				if msg["role"] != want {
+					t.Errorf("messages[%d].role = %v, want %s", i, msg["role"], want)
+				}
+			}
+			assistant, _ := msgs[1].(map[string]any)
+			calls, _ := assistant["tool_calls"].([]any)
+			if len(calls) != 1 {
+				t.Fatalf("assistant tool_calls = %#v, want 1", assistant["tool_calls"])
+			}
+			call, _ := calls[0].(map[string]any)
+			if call["id"] != "call_hist_1" {
+				t.Errorf("tool call id = %v, want call_hist_1", call["id"])
+			}
+			toolMsg, _ := msgs[2].(map[string]any)
+			if toolMsg["tool_call_id"] != "call_hist_1" {
+				t.Errorf("tool message id = %v, want call_hist_1", toolMsg["tool_call_id"])
 			}
 		},
 		"chat:probe-max-tokens-field-0":     func(t *testing.T, b map[string]any) { assertFloat(t, b, "max_tokens", 0) },
@@ -483,6 +556,23 @@ func TestChatProbeRequestShapes(t *testing.T) {
 			}
 			if _, ok := b["reasoning_effort"]; ok {
 				t.Errorf("reasoning_effort present: %v", b["reasoning_effort"])
+			}
+		},
+		"chat:probe-thinking-budget": func(t *testing.T, b map[string]any) {
+			th, _ := b["thinking"].(map[string]any)
+			if th["type"] != "enabled" {
+				t.Errorf("thinking = %#v, want enabled", b["thinking"])
+			}
+			if b["max_tokens"] != float64(cases.TruncationMaxTokens) {
+				t.Errorf("max_tokens = %v, want %d", b["max_tokens"], cases.TruncationMaxTokens)
+			}
+			msgs, _ := b["messages"].([]any)
+			if len(msgs) != 1 {
+				t.Fatalf("messages = %#v, want 1", b["messages"])
+			}
+			msg, _ := msgs[0].(map[string]any)
+			if msg["content"] != cases.TruncationPrompt {
+				t.Errorf("prompt = %v, want truncation prompt", msg["content"])
 			}
 		},
 		"chat:probe-reasoning-history-tools": func(t *testing.T, b map[string]any) {

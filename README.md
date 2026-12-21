@@ -11,17 +11,18 @@ fields, echoed in the `-o report.json` output.
 
 | Test | Default load | Prompt | Gen cap | Est. tokens per run |
 |---|---|---|---|---|
-| `compatibility` | 35 cases per model by default (11 chat / 13 responses / 11 messages; the 3 tool cases send a second closure request, so 38 requests per model); plus 194 opt-in probe cases (chat 69 / responses 75 / messages 50: 44 sampling-boundary + 111 capability + 39 vision probes) when `--profile` is set or a probe is selected by name; a format's remaining cases are skipped (`NOT_RUN`) once its first selected case is a non-`PASS` `basic` | tiny prompts (`"Reply with exactly the word: pong"`, `"Say: hello"`, tool-closure prompt, parameter probes, inline 240×120 image prompts) | none for chat/responses (the provider's default); 1024 for messages, 4096 for `messages:thinking` (1024 of it a thinking budget); 256 for probe bodies | ~1-2k total: most cases are a few dozen tokens, `responses:reasoning` (effort `high`, uncapped) and `messages:thinking` dominate. Seconds to ~a minute; the whole run is capped at 10 minutes; profile generation runs 194 probes (~3-4 minutes, incl. 39 inline-image requests) |
+| `compatibility` | 47 cases per model by default (15 chat / 17 responses / 15 messages; the 3 tool cases, 3 multi-tool cases, 3 thinking-tool cases and 3 multi-turn cases send a second request, so 59 requests per model); plus 208 opt-in probe cases (chat 72 / responses 81 / messages 55: 44 sampling-boundary + 125 capability + 39 vision probes) when `--profile` is set or a probe is selected by name; a format's remaining cases are skipped (`NOT_RUN`) once its first selected case is a non-`PASS` `basic` | tiny prompts (`"Reply with exactly the word: pong"`, `"Say: hello"`, multi-turn recall, tool-closure and multi-tool prompts, truncation prompt, JSON-escape prompt, parameter probes, inline 240×120 image prompts) | none for chat/responses (the provider's default); 32 for truncation, 1024 for messages and multi-turn messages, 4096 for `messages:thinking` (1024 of it a thinking budget) and `messages:thinking-tool-use`; 256 for probe bodies (32 for the thinking-budget probe) | ~1-2k total: most cases are a few dozen tokens, `responses:reasoning` (effort `high`, uncapped) and `messages:thinking` dominate. Seconds to ~a minute; the whole run is capped at 10 minutes; profile generation runs 208 probes (~3-4 minutes, incl. 39 inline-image requests) |
+| `sanity` | 18 questions × 3 formats (54 requests) by default; `--api-format` selects formats | 18 deterministic quality-sanity prompts across six domains (arithmetic, logic, code, SQL, extraction, instruction following) | 2048 (non-streamed, thinking disabled) | ~1-2k tokens per format; seconds |
 | `latency` | 10 iters × 5 concurrency = 50 requests; `--scenario all` runs 3 scenarios × 20 serial per format (180 requests across 3 formats) | `"Reply with exactly the word: pong"`, or the three scenario prompts (short arithmetic, 180-line prefix + arithmetic, JSON array 1..100) | 4096 (unused for pong; scenario answers are short except long-output) | ~1k default; scenario suite ≈ ~30k input + ~7k output per format, still cheap; seconds to a couple of minutes |
 | `throughput` | 3 iters × 3 concurrency = 9 requests | ~3000-word article task (short instruction, long generation) | 4096 \* | ~40-60k output; ~3-5 min |
 | `cache` | session: 1 session, 8 turns (default); groups: 8 groups × 4 phases per format = 32 streamed requests (96 across 3 formats) | session: ~2k-token system prompt + 170-line knowledge base + 6 tool schemas, then one question per turn; groups: 140-line inventory prefix per group branch + `Return exactly CACHE_OK.` | 300 per turn / probe | session ~50k input per session (~90% served from cache on warm turns), ~2.4k output max; groups ~48k input + ~5k output per format |
 | `soak` | 1 hour: ~120 short turns + 12 long turns (`--long-every 10`) | short: `"Reply with exactly the word: ok"`; long: ~400-500-word writing task | 64 / 512 | ~10-15k total; the cost is an hour of run time, not tokens |
 
-The rows are per default run: `chat` only, except for `compatibility`, which
-defaults to all three formats. `--api-format all` widens a benchmark or
-`cache` run to 3 formats and a `soak` run to 3 (each format is its own request
-set or session, run in sequence), so multiply accordingly — and every model
-in the config multiplies again.
+The rows are per default run: `chat` only, except for `compatibility` and
+`sanity`, which default to all three formats. `--api-format all` widens a
+benchmark or `cache` run to 3 formats and a `soak` run to 3 (each format is
+its own request set or session, run in sequence), so multiply accordingly —
+and every model in the config multiplies again.
 
 \* Generation caps are best-effort: some providers (e.g. DeepSeek v4) ignore
 them, so a thorough prompt can run longer and output more than the cap — the
@@ -32,8 +33,14 @@ What each test is for:
 
 - **`compatibility`** — whether the endpoint implements each format's feature
   surface (params accepted, response shape as specified), as pass/fail rather
-  than numbers. One short request per case, so it is the cheap test; run it
-  first to find out which formats are worth benchmarking at all.
+  than numbers. One short request per case (tool, multi-tool, thinking-tool and
+  multi-turn cases use two),
+  so it is the cheap test; run it first to find out which formats are worth
+  benchmarking at all.
+- **`sanity`** — deterministic quality sanity (sanity-v1): 18 simple
+  questions across arithmetic, logic, code, SQL, extraction and instruction
+  following, graded by exact answer or JSON equality. Confirms basic output
+  quality on the endpoint; it is not a benchmark or leaderboard.
 - **`latency`** — per-request round-trip and time-to-first-token under light
   load. Cheap enough to run repeatedly; use it to compare endpoints
   (TTFB/TTFT/Total percentiles).
@@ -139,10 +146,14 @@ exchange's request, HTTP status, finish/terminal marker, raw usage and
 |---|---|---|
 | `chat:basic` | Chat Completions supported | returns an assistant message |
 | `chat:system-message` | system message | accepted and followed |
+| `chat:multiturn` | multi-turn history | two-turn conversation: recalls `ALPHA-7` from assistant history in the follow-up turn |
 | `chat:response_format` | `response_format` (`json_object`) | accepted and content is JSON |
 | `chat:seed` | `seed` param | accepted (2xx + output) |
 | `chat:tool-call` | custom function tools, full round trip | calls `get_weather` with `location: "Shanghai"`, returns the receipt with the real call ID, final answer is `RCPT_91` |
+| `chat:multi-tool` | multiple tool calls + distinct receipts | calls `get_weather` for Shanghai and Beijing with distinct IDs, returns both receipts with their matching call IDs, final answer contains both |
+| `chat:thinking-tool-call` | thinking mode tool history closure | explicit `thinking.enabled`; response carries `reasoning_content`, closure replays it with the tool result, final answer is `RCPT_91` |
 | `chat:stream-usage` | completion marker + usage | `[DONE]`/`finish_reason` observed; usage fields present and consistent |
+| `chat:truncation` | output budget truncation | a 32-token cap on a long list ends with `finish_reason: "length"` |
 | `chat:auth-invalid` | invalid API key | rejected (4xx + error object) |
 | `chat:auth-missing` | missing auth header | rejected (4xx + error object) |
 | `chat:missing-model` | missing `model` | rejected (4xx + error object) |
@@ -155,12 +166,16 @@ exchange's request, HTTP status, finish/terminal marker, raw usage and
 |---|---|---|
 | `responses:basic` | Responses API supported | returns output text |
 | `responses:instructions` | `instructions` param | accepted and followed |
+| `responses:multiturn` | multi-turn history | two-turn conversation: recalls `ALPHA-7` from assistant history in the follow-up turn |
 | `responses:reasoning` | `reasoning.effort` / `reasoning.summary` | accepted (2xx + output) |
 | `responses:text.format` | `text.format` (`json_schema`) | accepted and output is schema-conformant JSON |
 | `responses:text.verbosity` | `text.verbosity` param | accepted (2xx + output) |
 | `responses:prompt_cache_key` | `prompt_cache_key` param | accepted |
 | `responses:tool-call` | custom function tools, full round trip | calls `get_weather` with `location: "Shanghai"`, returns `function_call_output` with the real `call_id`, final answer is `RCPT_91` |
+| `responses:multi-tool` | multiple function calls + distinct receipts | two `function_call` items for Shanghai and Beijing with distinct `call_id`s, both outputs returned by `call_id`, final answer contains both receipts |
+| `responses:thinking-tool-call` | reasoning mode tool history closure | `reasoning.effort: high`; response carries a reasoning item, closure replays it with `function_call_output`, final answer is `RCPT_91` |
 | `responses:stream-usage` | completion marker + usage | `response.completed` observed; `input_tokens`/`output_tokens` present |
+| `responses:truncation` | output budget truncation | a 32-token cap on a long list ends with status `incomplete` (`response.incomplete` streamed) |
 | `responses:auth-invalid` | invalid API key | rejected (4xx + error object) |
 | `responses:auth-missing` | missing auth header | rejected (4xx + error object) |
 | `responses:missing-model` | missing `model` | rejected (4xx + error object) |
@@ -173,10 +188,14 @@ exchange's request, HTTP status, finish/terminal marker, raw usage and
 |---|---|---|
 | `messages:basic` | Messages API supported | returns a text content block |
 | `messages:system` | top-level `system` param | accepted and followed |
+| `messages:multiturn` | multi-turn history | two-turn conversation: recalls `ALPHA-7` from assistant history in the follow-up turn |
 | `messages:thinking` | `thinking` (extended thinking) | accepted (2xx + output) |
 | `messages:cache_control` | `cache_control` on system blocks | accepted |
 | `messages:tool-use` | custom function tools, full round trip | calls `get_weather` with `location: "Shanghai"`, returns `tool_result` with the real `tool_use` ID, final answer is `RCPT_91` |
+| `messages:multi-tool` | multiple `tool_use` blocks + distinct receipts | two `tool_use` blocks for Shanghai and Beijing with distinct IDs, both `tool_result` blocks returned by ID, final answer contains both receipts |
+| `messages:thinking-tool-use` | thinking blocks with tool history closure | explicit `thinking.enabled`; response carries a thinking block, closure replays it with `tool_result`, final answer is `RCPT_91` |
 | `messages:stream-usage` | completion marker + usage | `message_stop` observed; `input_tokens`/`output_tokens` present (merged across `message_start`/`message_delta`) |
+| `messages:truncation` | output budget truncation | a 32-token cap on a long list ends with `stop_reason: "max_tokens"` |
 | `messages:auth-invalid` | invalid API key | rejected (4xx + error object) |
 | `messages:auth-missing` | missing API key | rejected (4xx + error object) |
 | `messages:missing-model` | missing `model` | rejected (4xx + error object) |
@@ -187,7 +206,7 @@ Tool cases use a custom `function` tool (`get_weather`) rather than built-in too
 
 #### Probe matrix and baseline profiles
 
-The probe matrix (194 cases, intent `probe`) checks common parameter boundaries,
+The probe matrix (208 cases, intent `probe`) checks common parameter boundaries,
 model-capability parameters, and inline-image vision behavior without
 hard-coding model-specific ranges. It is opt-in: a default `compatibility` run
 does **not** include probes. Probes run when `--profile` is set or when one is
@@ -200,16 +219,20 @@ caps with thinking-off controls.
 
 | Format | Probes |
 |---|---|
-| chat (69) | **sampling (19):** `temperature` 0 / 2 / -0.1 / 2.1, `top_p` 0 / 1 / 1.1 / 0.5, `stop` 16 / 17 / single string, `logprobs` 0 / 20 / 21 (records `logprobs_present`), `max_completion_tokens: 0`, `stream_options` without `stream`, invalid `stream` type, `max_tokens` 393216 / 393217. **capability (36):** `reasoning_effort` none / low / high / max / minimal / medium / xhigh / ultra / invalid, `thinking` disabled / enabled / default, reasoning history with tools (present / missing `reasoning_content`) and without tools, `tool_choice` none / required / named, tool name 128 / 129 / invalid / duplicate, tool schema empty / `strict`, multi-tool, thinking+tools, `response_format` json_object / json_schema / invalid, official `max_tokens` 0 / -1 (`probe-max-tokens-field-*`), `user_id` 512 / 513 / invalid, `frequency_penalty` / `presence_penalty`. **vision (14):** PNG / JPEG / GIF / WebP data URLs, `detail` low / high / auto / invalid, MIME mismatch (PNG as image/jpeg), `file_data` inline image, two images, corrupt data, image in system / assistant roles |
-| responses (75) | **sampling (10):** `temperature` 0 / 2 / -0.1 / 2.1, `top_p` 0 / 1 / 1.1 / 0.5, invalid `stream` type, `max_output_tokens: 0`. **capability (49):** `reasoning.effort` none / low / high / max / minimal / medium / xhigh / ultra / invalid, `reasoning.summary` auto, default reasoning, `text.format` text / json_object / json_schema / invalid, `text.verbosity` low, `top_logprobs` 0 / 20 / 21, `max_output_tokens: -1`, `tool_choice` none / required / named, tool name 128 / 129 / invalid / duplicate, multi-tool, thinking+required tool, custom `apply_patch` / unknown custom, builtin `web_search`, 14 protocol-compat fields (`previous_response_id`, `conversation`, `metadata`, `include`, `prompt`, `truncation`, `service_tier`, `safety_identifier`, `prompt_cache_key`, `prompt_cache_retention`, `context_management`, `stream_options`, `parallel_tool_calls`, `max_tool_calls`), `user` 512 / 513 / invalid. **vision (16):** PNG / JPEG / GIF / WebP `input_image`, `detail` low / high / auto / invalid, `developer` role, MIME mismatch, missing source, two sources, two images, corrupt data, image in system / assistant roles |
-| messages (50) | **sampling (15):** `temperature` 0 / 1 / -0.1 / 1.1 / 2 / 2.1, `top_p` 0 / 1 / 1.1 / 0.5, `stop_sequences` 16 / 17 / 1, invalid `stream` type, `max_tokens: 0`. **capability (26):** `thinking` disabled / enabled / default / `budget_tokens` ignored, `output_config.effort` low / high / max / minimal / medium / xhigh / ultra / invalid, `tool_choice` none / any / named, thinking+any tool, `disable_parallel_tool_use`, tool `cache_control`, compat fields (`container`, `mcp_servers`, `service_tier`, `top_k`, `metadata.user_id` valid / invalid / other), `max_tokens: -1`. **vision (9):** PNG / JPEG / GIF / WebP base64 sources, MIME mismatch, two images, corrupt data, image in system / assistant roles |
+| chat (72) | **sampling (19):** `temperature` 0 / 2 / -0.1 / 2.1, `top_p` 0 / 1 / 1.1 / 0.5, `stop` 16 / 17 / single string, `logprobs` 0 / 20 / 21 (records `logprobs_present`), `max_completion_tokens: 0`, `stream_options` without `stream`, invalid `stream` type, `max_tokens` 393216 / 393217. **capability (39):** `reasoning_effort` none / low / high / max / minimal / medium / xhigh / ultra / invalid, `thinking` disabled / enabled / default, thinking with a small output budget (records `reasoning_present` and `budget_exhausted`), reasoning history with tools (present / missing `reasoning_content`) and without tools, tool history continuation (completed tool exchange mid-history + follow-up turn), `tool_choice` none / required / named, tool name 128 / 129 / invalid / duplicate, tool schema empty / `strict` (forced tool call; records `tool_args_schema_ok`), multi-tool, thinking+tools, `response_format` json_object / json_schema / invalid, JSON escape assertion (records `json_escape_ok`), official `max_tokens` 0 / -1 (`probe-max-tokens-field-*`), `user_id` 512 / 513 / invalid, `frequency_penalty` / `presence_penalty`. **vision (14):** PNG / JPEG / GIF / WebP data URLs, `detail` low / high / auto / invalid, MIME mismatch (PNG as image/jpeg), `file_data` inline image, two images, corrupt data, image in system / assistant roles |
+| responses (81) | **sampling (10):** `temperature` 0 / 2 / -0.1 / 2.1, `top_p` 0 / 1 / 1.1 / 0.5, invalid `stream` type, `max_output_tokens: 0`. **capability (55):** `reasoning.effort` none / low / high / max / minimal / medium / xhigh / ultra / invalid, `reasoning.summary` auto, default reasoning, thinking with a small output budget (records `reasoning_present` and `budget_exhausted`), `text.format` text / json_object / json_schema / invalid, JSON escape assertion (records `json_escape_ok`), `text.verbosity` low, `top_logprobs` 0 / 20 / 21, `max_output_tokens: -1`, `tool_choice` none / required / named, tool name 128 / 129 / invalid / duplicate, multi-tool, thinking+required tool, reasoning history with tools (present / missing item) and without tools, tool history continuation (completed function call exchange mid-history + follow-up turn), custom `apply_patch` / unknown custom, builtin `web_search`, 14 protocol-compat fields (`previous_response_id`, `conversation`, `metadata`, `include`, `prompt`, `truncation`, `service_tier`, `safety_identifier`, `prompt_cache_key`, `prompt_cache_retention`, `context_management`, `stream_options`, `parallel_tool_calls`, `max_tool_calls`), `user` 512 / 513 / invalid. **vision (16):** PNG / JPEG / GIF / WebP `input_image`, `detail` low / high / auto / invalid, `developer` role, MIME mismatch, missing source, two sources, two images, corrupt data, image in system / assistant roles |
+| messages (55) | **sampling (15):** `temperature` 0 / 1 / -0.1 / 1.1 / 2 / 2.1, `top_p` 0 / 1 / 1.1 / 0.5, `stop_sequences` 16 / 17 / 1, invalid `stream` type, `max_tokens: 0`. **capability (31):** `thinking` disabled / enabled / default / `budget_tokens` ignored, thinking with a small output budget (records `reasoning_present` and `budget_exhausted`), `output_config.effort` low / high / max / minimal / medium / xhigh / ultra / invalid, `tool_choice` none / any / named, thinking+any tool, thinking history with tools (present / missing block) and without tools, tool history continuation (completed tool_use/tool_result exchange mid-history + follow-up turn), `disable_parallel_tool_use`, tool `cache_control`, compat fields (`container`, `mcp_servers`, `service_tier`, `top_k`, `metadata.user_id` valid / invalid / other), `max_tokens: -1`. **vision (9):** PNG / JPEG / GIF / WebP base64 sources, MIME mismatch, two images, corrupt data, image in system / assistant roles |
 
 Capability and vision probes record deterministic facts on 2xx responses:
 `reasoning_present` (chat `reasoning_content`, responses reasoning item,
 messages thinking block), `tool_call_present` (any tool call / `tool_use`
-block), and `image_answer_ok` (vision positive probes: the model's JSON answer
-`{"red_squares": N}` matches 3 for one image or 6 for two images; bare integers
-also accepted). Rejected responses carry no facts.
+block), `budget_exhausted` (the thinking-budget probe ended in the protocol's
+truncated terminal state), `json_escape_ok` (JSON-mode quotes, backslash,
+newline and unicode survive parsing), `tool_args_schema_ok` (the strict-mode
+tool call arguments match the record schema), and `image_answer_ok` (vision positive
+probes: the
+model's JSON answer `{"red_squares": N}` matches 3 for one image or 6 for two
+images; bare integers also accepted). Rejected responses carry no facts.
 
 Generate a baseline profile by running the probes against the baseline
 (`-o` is required; the config must have exactly one model; a per-format
@@ -291,10 +314,12 @@ OpenAI Chat Completions (POST /v1/chat/completions) Compatibility
 
   chat:basic              PASS  assistant message present
   chat:system-message     PASS  system message followed
+  chat:multiturn          PASS  assistant history recalled in follow-up turn
   chat:response_format    PASS  JSON response
   chat:seed               PASS  seed accepted
   chat:tool-call          PASS  tool call arguments match; closure returned receipt
   chat:stream-usage       PASS  completion marker finish_reason+DONE observed; usage consistent
+  chat:truncation         PASS  truncated output ends with finish_reason=length
   chat:auth-invalid       PASS  rejected as expected (HTTP 401, error present)
 ```
 
@@ -302,6 +327,43 @@ Failures print the reason instead of the pass detail:
 
 ```
   chat:response_format    FAIL  request failed: HTTP 400: {"error":...}
+```
+
+### Quality sanity
+
+The `sanity` command runs the frozen `sanity-v1` set: 18 deterministic short
+questions, three in each of six domains named by the supplier onboarding
+standard — arithmetic, logic, code, SQL, extraction, and instruction
+following. It is a smoke check of basic output quality, not a benchmark or
+leaderboard. Every question runs against each selected API format and model
+as a non-streamed request with thinking disabled (`reasoning_effort` none /
+`reasoning.effort` none / messages `thinking: disabled`) and a 2048-token cap.
+Scalar answers are compared after trimming whitespace; JSON answers are parsed
+and compared structurally. All 18 must pass (exit 0); any failure exits 1 and
+lists the expected vs. actual answer.
+
+```bash
+# all three formats by default
+./llm-api-test sanity
+
+# one format only
+./llm-api-test sanity --api-format chat
+
+# machine-readable report with per-question evidence
+./llm-api-test sanity --api-format all -o sanity.json
+```
+
+Output is grouped by API format and model:
+
+```
+base_url: https://api.openai.com/v1  model: gpt-4o-mini
+OpenAI Chat Completions (POST /v1/chat/completions) Sanity (sanity-v1)
+
+  sanity:arithmetic-01  arithmetic   PASS
+  sanity:arithmetic-02  arithmetic   PASS
+  ...
+  sanity: 18/18 PASS
+  domains: arithmetic 3/3  logic 3/3  code 3/3  sql 3/3  extraction 3/3  instruction 3/3
 ```
 
 ### Benchmarks

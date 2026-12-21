@@ -99,6 +99,50 @@ func chatReasoningPresent(res *Result) map[string]string {
 	return map[string]string{"reasoning_present": v}
 }
 
+// chatReasoningBudgetFacts records reasoning presence and whether a small
+// output budget ended in finish_reason=length.
+func chatReasoningBudgetFacts(res *Result) map[string]string {
+	facts := chatReasoningPresent(res)
+	if facts == nil {
+		return nil
+	}
+	exhausted := "false"
+	if res.Finish == "length" {
+		exhausted = "true"
+	}
+	facts["budget_exhausted"] = exhausted
+	return facts
+}
+
+// chatJSONEscapeFact records whether a JSON-mode response preserved escaped
+// quotes, backslashes, newlines and non-ASCII characters.
+func chatJSONEscapeFact(res *Result) map[string]string {
+	if res == nil || res.Exchange.HTTPStatus < 200 || res.Exchange.HTTPStatus >= 300 {
+		return nil
+	}
+	v := "false"
+	if cases.JSONEscapeOK(res.Content) {
+		v = "true"
+	}
+	return map[string]string{"json_escape_ok": v}
+}
+
+// chatToolArgsSchemaOK records whether a strict-mode tool call returned
+// arguments matching the record schema.
+func chatToolArgsSchemaOK(res *Result) map[string]string {
+	if res == nil || res.Exchange.HTTPStatus < 200 || res.Exchange.HTTPStatus >= 300 {
+		return nil
+	}
+	ok := len(res.ToolCalls) == 1 &&
+		res.ToolCalls[0].Function.Name == "record" &&
+		cases.CheckRecordToolArgs([]byte(res.ToolCalls[0].Function.Arguments)) == nil
+	v := "false"
+	if ok {
+		v = "true"
+	}
+	return map[string]string{"tool_args_schema_ok": v}
+}
+
 // chatToolCallPresent records tool_calls presence on a 2xx response.
 func chatToolCallPresent(res *Result) map[string]string {
 	if res == nil || res.Exchange.HTTPStatus < 200 || res.Exchange.HTTPStatus >= 300 {
@@ -126,6 +170,24 @@ func chatRecordTool(name string) map[string]any {
 					"ok":    map[string]any{"type": "boolean"},
 				},
 				"required": []any{"code", "count", "ok"},
+			},
+		},
+	}
+}
+
+// chatWeatherTool builds the get_weather tool fixture used by history probes.
+func chatWeatherTool() map[string]any {
+	return map[string]any{
+		"type": "function",
+		"function": map[string]any{
+			"name":        "get_weather",
+			"description": "Get the weather for a location",
+			"parameters": map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"location": map[string]any{"type": "string"},
+				},
+				"required": []any{"location"},
 			},
 		},
 	}
@@ -234,6 +296,35 @@ func chatReasoningHistoryBody(prompt string, withTools, withReasoning bool) func
 	}
 }
 
+// chatToolHistoryContinuationBody builds a multi-turn history with a completed
+// tool exchange in the middle, followed by another assistant/user turn.
+func chatToolHistoryContinuationBody(model string) map[string]any {
+	return map[string]any{
+		"model": model,
+		"messages": []any{
+			map[string]any{"role": "user", "content": "What is the weather in Shanghai?"},
+			map[string]any{
+				"role":    "assistant",
+				"content": "Checking the weather.",
+				"tool_calls": []any{map[string]any{
+					"id":   "call_hist_1",
+					"type": "function",
+					"function": map[string]any{
+						"name":      "get_weather",
+						"arguments": `{"location":"Shanghai"}`,
+					},
+				}},
+			},
+			map[string]any{"role": "tool", "tool_call_id": "call_hist_1", "content": `{"temperature_c":21}`},
+			map[string]any{"role": "assistant", "content": "It is 21C in Shanghai."},
+			map[string]any{"role": "user", "content": "Reply with exactly: OK"},
+		},
+		"reasoning_effort": "none",
+		"max_tokens":       256,
+		"tools":            []any{chatWeatherTool()},
+	}
+}
+
 // probeCases are the sampling and capability probes for the chat format.
 func probeCases(client *Client, prof *profile.Profile) []registry.CompatCase {
 	base := chatBaseBody
@@ -329,6 +420,11 @@ func probeCases(client *Client, prof *profile.Profile) []registry.CompatCase {
 			capWith(chatProbePrompt, func(b map[string]any) { b["thinking"] = map[string]any{"type": "enabled"} }), chatReasoningPresent),
 		mk("probe-thinking-default", "POST /v1/chat/completions probe default thinking",
 			capWith(chatProbePrompt, func(map[string]any) {}), chatReasoningPresent),
+		mk("probe-thinking-budget", "POST /v1/chat/completions probe thinking with a small output budget",
+			capWith(cases.TruncationPrompt, func(b map[string]any) {
+				b["thinking"] = map[string]any{"type": "enabled"}
+				b["max_tokens"] = cases.TruncationMaxTokens
+			}), chatReasoningBudgetFacts),
 
 		// Tools.
 		mk("probe-tool-choice-none", "POST /v1/chat/completions probe tool_choice=none",
@@ -370,12 +466,13 @@ func probeCases(client *Client, prof *profile.Profile) []registry.CompatCase {
 				b["tools"] = []any{tool}
 			})), nil),
 		mk("probe-tool-strict", "POST /v1/chat/completions probe tool strict=true",
-			capWith(chatProbePrompt, both(off, func(b map[string]any) {
+			capWith(chatToolPrompt, both(off, func(b map[string]any) {
 				tool := chatRecordTool("record")
 				fn := tool["function"].(map[string]any)
 				fn["strict"] = true
 				b["tools"] = []any{tool}
-			})), nil),
+				b["tool_choice"] = "required"
+			})), chatToolArgsSchemaOK),
 		mk("probe-multi-tool", "POST /v1/chat/completions probe multiple tools",
 			capWith(chatToolPrompt, both(off, func(b map[string]any) {
 				b["tools"] = []any{chatRecordTool("record"), chatRecordTool("receipt")}
@@ -393,6 +490,8 @@ func probeCases(client *Client, prof *profile.Profile) []registry.CompatCase {
 			chatReasoningHistoryBody(chatToolPrompt, true, false), nil),
 		mk("probe-reasoning-history-no-tools", "POST /v1/chat/completions probe reasoning history without tools",
 			chatReasoningHistoryBody(chatProbePrompt, false, true), nil),
+		mk("probe-tool-history-continuation", "POST /v1/chat/completions probe tool history continuation",
+			chatToolHistoryContinuationBody, nil),
 
 		// Structured output / output budget.
 		mk("probe-response-format-json-object", "POST /v1/chat/completions probe response_format=json_object",
@@ -407,6 +506,10 @@ func probeCases(client *Client, prof *profile.Profile) []registry.CompatCase {
 			capWith(chatJSONPrompt, both(off, func(b map[string]any) {
 				b["response_format"] = map[string]any{"type": "invalid"}
 			})), nil),
+		mk("probe-json-escape", "POST /v1/chat/completions probe JSON output escaping",
+			capWith(cases.JSONEscapePrompt, both(off, func(b map[string]any) {
+				b["response_format"] = map[string]any{"type": "json_object"}
+			})), chatJSONEscapeFact),
 		mk("probe-max-tokens-field-0", "POST /v1/chat/completions probe max_tokens=0",
 			capWith(chatProbePrompt, both(off, func(b map[string]any) { b["max_tokens"] = 0 })), nil),
 		mk("probe-max-tokens-field-below", "POST /v1/chat/completions probe max_tokens=-1",

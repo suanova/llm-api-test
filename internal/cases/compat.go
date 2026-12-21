@@ -3,6 +3,7 @@ package cases
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"llm-api-test/internal/registry"
 )
@@ -12,6 +13,123 @@ const (
 	ToolClosurePrompt = `Call get_weather exactly once with location "Shanghai". After the tool result arrives, reply with exactly the receipt text.`
 	ToolReceipt       = "RCPT_91"
 )
+
+// Multi-turn fixtures shared by the three format multi-turn cases.
+const (
+	MultiturnRememberPrompt = "Remember this code: ALPHA-7. Reply with exactly: OK"
+	MultiturnAssistantReply = "OK"
+	MultiturnRecallPrompt   = "Reply with exactly the code I asked you to remember."
+	MultiturnAnswer         = "ALPHA-7"
+)
+
+// Truncation fixtures shared by the three format truncation cases.
+const (
+	TruncationPrompt    = "List every integer from 1 to 200, separated by single spaces, and do not stop early."
+	TruncationMaxTokens = 32
+)
+
+// JSON escape fixtures for the chat and responses JSON-mode probes.
+const (
+	JSONEscapePrompt   = `Reply with only a JSON object with exactly four string fields: "quote" equal to the word hi wrapped in literal double quotes (the value is: double quote, h, i, double quote), "backslash" equal to C:\temp, "newline" equal to line1 followed by a newline character then line2, and "unicode" equal to 你好. Output valid JSON only.`
+	JSONEscapeExpected = `{"quote":"\"hi\"","backslash":"C:\\temp","newline":"line1\nline2","unicode":"你好"}`
+)
+
+// Multi-tool closure fixtures shared by the three format multi-tool cases.
+const (
+	MultiToolPrompt          = `Call get_weather twice in the same turn: once for "Shanghai" and once for "Beijing". After both tool results arrive, reply with exactly the two receipt texts separated by a single space, in the order of the calls.`
+	MultiToolReceiptShanghai = "RCPT_7A"
+	MultiToolReceiptBeijing  = "RCPT_4B"
+)
+
+// ToolLocation extracts the string location argument from a tool call's raw
+// JSON arguments.
+func ToolLocation(raw []byte) (string, error) {
+	var args map[string]any
+	if err := json.Unmarshal(raw, &args); err != nil {
+		return "", fmt.Errorf("tool arguments are not a JSON object: %w", err)
+	}
+	loc, ok := args["location"]
+	if !ok {
+		return "", fmt.Errorf("tool arguments missing location (got %v)", args)
+	}
+	s, ok := loc.(string)
+	if !ok {
+		return "", fmt.Errorf("tool arguments location = %v, want string", loc)
+	}
+	return s, nil
+}
+
+// MultiToolReceipt returns the distinct receipt for a multi-tool location.
+func MultiToolReceipt(location string) (string, bool) {
+	switch location {
+	case "Shanghai":
+		return MultiToolReceiptShanghai, true
+	case "Beijing":
+		return MultiToolReceiptBeijing, true
+	}
+	return "", false
+}
+
+// CheckMultiToolAnswer reports whether content carries both distinct receipts.
+func CheckMultiToolAnswer(content string) bool {
+	return strings.Contains(content, MultiToolReceiptShanghai) &&
+		strings.Contains(content, MultiToolReceiptBeijing)
+}
+
+// CheckRecordToolArgs verifies strict record-tool arguments: exactly code
+// (string), count (integer) and ok (boolean), with no extra keys.
+func CheckRecordToolArgs(raw []byte) error {
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return fmt.Errorf("tool arguments are not a JSON object: %w", err)
+	}
+	for k := range m {
+		if k != "code" && k != "count" && k != "ok" {
+			return fmt.Errorf("tool arguments have unexpected key %q", k)
+		}
+	}
+	check := func(key string, target any) error {
+		val, ok := m[key]
+		if !ok {
+			return fmt.Errorf("tool arguments missing %s", key)
+		}
+		if err := json.Unmarshal(val, target); err != nil {
+			return fmt.Errorf("tool arguments %s has wrong type: %v", key, err)
+		}
+		return nil
+	}
+	var code string
+	if err := check("code", &code); err != nil {
+		return err
+	}
+	var count int
+	if err := check("count", &count); err != nil {
+		return err
+	}
+	var ok bool
+	return check("ok", &ok)
+}
+
+type jsonEscapeFields struct {
+	Quote     string `json:"quote"`
+	Backslash string `json:"backslash"`
+	Newline   string `json:"newline"`
+	Unicode   string `json:"unicode"`
+}
+
+// JSONEscapeOK reports whether content is a JSON object whose string fields
+// match the JSONEscapePrompt targets, including quotes, backslash, newline
+// and non-ASCII characters.
+func JSONEscapeOK(content string) bool {
+	var got jsonEscapeFields
+	if err := json.Unmarshal([]byte(strings.TrimSpace(content)), &got); err != nil {
+		return false
+	}
+	return got.Quote == `"hi"` &&
+		got.Backslash == `C:\temp` &&
+		got.Newline == "line1\nline2" &&
+		got.Unicode == "你好"
+}
 
 // PassEx returns a passing result carrying the given exchanges. Raw is copied
 // from the last exchange so --verbose still shows the response body.

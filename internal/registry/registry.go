@@ -112,6 +112,18 @@ type GateCase interface {
 	RunGate(ctx context.Context, model string, p GatePrompt) *Metrics
 }
 
+// SanityResult is one quality-sanity prompt's answer and evidence.
+type SanityResult struct {
+	Content  string
+	Exchange Exchange
+	Err      error
+}
+
+// SanityCase runs one non-streamed quality-sanity prompt with thinking off.
+type SanityCase interface {
+	RunSanity(ctx context.Context, model, prompt string) *SanityResult
+}
+
 // CacheTurn is the observation from one session turn.
 type CacheTurn struct {
 	Turn          int
@@ -233,6 +245,7 @@ type Format struct {
 	Cases       func(Params) []CompatCase // ordered: basic first
 	Benchmark   func(Params) BenchmarkCase
 	Gate        func(Params) GateCase       // nil when the format has no gate scenario
+	Sanity      func(Params) SanityCase     // nil when the format has no quality-sanity prompt
 	Cache       func(Params) CacheCase      // nil when the format has no cache test
 	CacheGroups func(Params) CacheGroupCase // nil when the format has no groups cache test
 	Soak        func(Params) SoakCase       // nil when the format has no soak test

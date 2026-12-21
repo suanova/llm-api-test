@@ -138,8 +138,21 @@ func (c *Client) sendStream(ctx context.Context, req *Request) (*Result, error) 
 		}
 		raw.Write(ev.Data)
 		raw.WriteByte('\n')
-		if errObj := httpx.JSONMember(ev.Data, "error"); errObj != nil {
+		if errObj := httpx.JSONMember(ev.Data, "error"); len(errObj) > 0 && string(errObj) != "null" {
 			res.Exchange.Error = errObj
+			msg := "stream error event"
+			var e struct {
+				Message string `json:"message"`
+				Type    string `json:"type"`
+			}
+			if json.Unmarshal(errObj, &e) == nil {
+				if e.Message != "" {
+					msg = e.Message
+				} else if e.Type != "" {
+					msg = e.Type
+				}
+			}
+			return failed(fmt.Errorf("stream error: %s", msg), false)
 		}
 		var ch streamChunk
 		if err := json.Unmarshal(ev.Data, &ch); err != nil {

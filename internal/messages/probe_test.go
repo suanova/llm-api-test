@@ -36,6 +36,40 @@ func messagesProbeToolChoiceType(body map[string]any) string {
 	return ""
 }
 
+// messagesProbeMissingReasoningHistory reports whether a thinking-on tool
+// request carries a tool_use/tool_result history without a thinking block.
+func messagesProbeMissingReasoningHistory(body map[string]any) bool {
+	th, ok := body["thinking"].(map[string]any)
+	if !ok {
+		return false
+	}
+	if typ, _ := th["type"].(string); typ != "enabled" {
+		return false
+	}
+	tools, _ := body["tools"].([]any)
+	if len(tools) == 0 {
+		return false
+	}
+	msgs, _ := body["messages"].([]any)
+	hasThinking, hasToolUse, hasToolResult := false, false, false
+	for _, raw := range msgs {
+		msg, _ := raw.(map[string]any)
+		blocks, _ := msg["content"].([]any)
+		for _, rawBlock := range blocks {
+			block, _ := rawBlock.(map[string]any)
+			switch block["type"] {
+			case "thinking":
+				hasThinking = true
+			case "tool_use":
+				hasToolUse = true
+			case "tool_result":
+				hasToolResult = true
+			}
+		}
+	}
+	return hasToolUse && hasToolResult && !hasThinking
+}
+
 func messagesProbeVision(body map[string]any) (int, string) {
 	images := 0
 	msgs, _ := body["messages"].([]any)
@@ -118,6 +152,10 @@ func newMessagesProbeServer(t *testing.T) *httptest.Server {
 				return
 			}
 		}
+		if messagesProbeMissingReasoningHistory(body) {
+			reject("messages")
+			return
+		}
 		images, imageReject := messagesProbeVision(body)
 		if imageReject != "" {
 			reject(imageReject)
@@ -150,6 +188,11 @@ func newMessagesProbeServer(t *testing.T) *httptest.Server {
 			}
 		}
 		stopReason := "end_turn"
+		if msgs, ok := body["messages"].([]any); ok && len(msgs) > 0 {
+			if first, ok := msgs[0].(map[string]any); ok && first["content"] == cases.TruncationPrompt {
+				stopReason = "max_tokens"
+			}
+		}
 		if toolName != "" && messagesProbeToolChoiceType(body) != "none" {
 			input := map[string]any{"code": "probe", "count": 1, "ok": true}
 			if toolName == "get_weather" {
@@ -178,6 +221,7 @@ func messagesProbeProfile() *profile.Profile {
 		"messages:probe-max-tokens-0":                    true,
 		"messages:probe-stream-invalid":                  true,
 		"messages:probe-output-config-effort-invalid":    true,
+		"messages:probe-reasoning-history-tools-missing": true,
 		"messages:probe-compat-metadata-user-id-invalid": true,
 		"messages:probe-max-tokens-below":                true,
 		"messages:probe-image-corrupt":                   true,
@@ -189,6 +233,7 @@ func messagesProbeProfile() *profile.Profile {
 		"messages:probe-thinking-enabled":             {"reasoning_present": "true"},
 		"messages:probe-thinking-default":             {"reasoning_present": "true"},
 		"messages:probe-thinking-budget-ignored":      {"reasoning_present": "true"},
+		"messages:probe-thinking-budget":              {"reasoning_present": "true", "budget_exhausted": "true"},
 		"messages:probe-output-config-effort-low":     {"reasoning_present": "true"},
 		"messages:probe-output-config-effort-high":    {"reasoning_present": "true"},
 		"messages:probe-output-config-effort-max":     {"reasoning_present": "true"},
@@ -227,8 +272,8 @@ func TestMessagesProbesMatchProfile(t *testing.T) {
 	defer server.Close()
 	serverClient := New(server.URL, "test-key", nil, false)
 	probes := probeCases(serverClient, messagesProbeProfile())
-	if len(probes) != 50 {
-		t.Fatalf("probes = %d, want 50", len(probes))
+	if len(probes) != 55 {
+		t.Fatalf("probes = %d, want 55", len(probes))
 	}
 	for _, c := range probes {
 		if c.Intent() != registry.IntentProbe {
@@ -301,6 +346,22 @@ func TestMessagesProbeRequestShapes(t *testing.T) {
 			th, _ := b["thinking"].(map[string]any)
 			if th["budget_tokens"] != float64(1) {
 				t.Errorf("thinking = %#v, want budget_tokens 1", b["thinking"])
+			}
+		},
+		"messages:probe-thinking-budget": func(t *testing.T, b map[string]any) {
+			th, _ := b["thinking"].(map[string]any)
+			if th["type"] != "enabled" {
+				t.Errorf("thinking = %#v, want enabled", b["thinking"])
+			}
+			assertMessagesProbeFloat(t, b, "max_tokens", float64(cases.TruncationMaxTokens))
+			role, content := messagesBlocksAt(t, b, 0)
+			if role != "user" {
+				t.Errorf("role = %q, want user", role)
+			}
+			msgs, _ := b["messages"].([]any)
+			first, _ := msgs[0].(map[string]any)
+			if content != nil || first["content"] != cases.TruncationPrompt {
+				t.Errorf("first message = %#v, want truncation prompt", first)
 			}
 		},
 		"messages:probe-output-config-effort-high": func(t *testing.T, b map[string]any) {
@@ -458,6 +519,98 @@ func TestMessagesProbeRequestShapes(t *testing.T) {
 			role, blocks := messagesBlocksAt(t, b, 1)
 			if role != "assistant" || len(messagesImageBlocks(blocks)) != 1 {
 				t.Errorf("second message role=%q blocks=%#v, want assistant with image", role, blocks)
+			}
+		},
+		"messages:probe-reasoning-history-tools": func(t *testing.T, b map[string]any) {
+			th, _ := b["thinking"].(map[string]any)
+			if th["type"] != "enabled" {
+				t.Errorf("thinking = %#v, want enabled", b["thinking"])
+			}
+			if tools, _ := b["tools"].([]any); len(tools) != 1 {
+				t.Errorf("tools = %#v, want 1", b["tools"])
+			}
+			msgs, _ := b["messages"].([]any)
+			if len(msgs) != 3 {
+				t.Fatalf("messages len = %d, want 3", len(msgs))
+			}
+			role, blocks := messagesBlocksAt(t, b, 1)
+			if role != "assistant" {
+				t.Errorf("assistant role = %q", role)
+			}
+			if tb := messagesBlockByType(blocks, "thinking"); tb == nil || tb["thinking"] == "" || tb["signature"] == "" {
+				t.Errorf("assistant thinking block = %#v, want thinking and signature", tb)
+			}
+			tu := messagesBlockByType(blocks, "tool_use")
+			if tu == nil || tu["id"] != "call_probe_1" || tu["name"] != "record" {
+				t.Errorf("assistant tool_use = %#v", tu)
+			}
+			lastRole, lastBlocks := messagesBlocksAt(t, b, 2)
+			if lastRole != "user" {
+				t.Errorf("tool result role = %q, want user", lastRole)
+			}
+			tr := messagesBlockByType(lastBlocks, "tool_result")
+			if tr == nil || tr["tool_use_id"] != "call_probe_1" {
+				t.Errorf("tool_result = %#v, want tool_use_id call_probe_1", tr)
+			}
+		},
+		"messages:probe-reasoning-history-tools-missing": func(t *testing.T, b map[string]any) {
+			msgs, _ := b["messages"].([]any)
+			if len(msgs) != 3 {
+				t.Fatalf("messages len = %d, want 3", len(msgs))
+			}
+			_, blocks := messagesBlocksAt(t, b, 1)
+			if messagesBlockByType(blocks, "thinking") != nil {
+				t.Errorf("missing-history probe unexpectedly carries thinking block")
+			}
+			if messagesBlockByType(blocks, "tool_use") == nil {
+				t.Errorf("assistant blocks = %#v, want tool_use", blocks)
+			}
+		},
+		"messages:probe-reasoning-history-no-tools": func(t *testing.T, b map[string]any) {
+			if _, ok := b["tools"]; ok {
+				t.Errorf("tools present in no-tools probe")
+			}
+			th, _ := b["thinking"].(map[string]any)
+			if th["type"] != "enabled" {
+				t.Errorf("thinking = %#v, want enabled", b["thinking"])
+			}
+			msgs, _ := b["messages"].([]any)
+			if len(msgs) != 3 {
+				t.Fatalf("messages len = %d, want 3", len(msgs))
+			}
+			_, blocks := messagesBlocksAt(t, b, 1)
+			if messagesBlockByType(blocks, "thinking") == nil || messagesBlockByType(blocks, "text") == nil {
+				t.Errorf("assistant blocks = %#v, want thinking and text", blocks)
+			}
+		},
+		"messages:probe-tool-history-continuation": func(t *testing.T, b map[string]any) {
+			th, _ := b["thinking"].(map[string]any)
+			if th["type"] != "disabled" {
+				t.Errorf("thinking = %#v, want disabled", b["thinking"])
+			}
+			if tools, _ := b["tools"].([]any); len(tools) != 1 {
+				t.Errorf("tools = %#v, want 1", b["tools"])
+			}
+			msgs, _ := b["messages"].([]any)
+			if len(msgs) != 5 {
+				t.Fatalf("messages len = %d, want 5", len(msgs))
+			}
+			roles := []string{"user", "assistant", "user", "assistant", "user"}
+			for i, want := range roles {
+				msg, _ := msgs[i].(map[string]any)
+				if msg["role"] != want {
+					t.Errorf("messages[%d].role = %v, want %s", i, msg["role"], want)
+				}
+			}
+			_, assistantBlocks := messagesBlocksAt(t, b, 1)
+			toolUse := messagesBlockByType(assistantBlocks, "tool_use")
+			if toolUse == nil || toolUse["id"] != "call_hist_1" {
+				t.Errorf("assistant tool_use = %#v, want id call_hist_1", toolUse)
+			}
+			_, resultBlocks := messagesBlocksAt(t, b, 2)
+			toolResult := messagesBlockByType(resultBlocks, "tool_result")
+			if toolResult == nil || toolResult["tool_use_id"] != "call_hist_1" {
+				t.Errorf("tool_result = %#v, want tool_use_id call_hist_1", toolResult)
 			}
 		},
 	}

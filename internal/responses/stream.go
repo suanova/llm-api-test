@@ -19,6 +19,8 @@ import (
 // streamEvent is one SSE data payload from a streamed responses request.
 type streamEvent struct {
 	Type      string `json:"type"`
+	Code      string `json:"code"`
+	Message   string `json:"message"`
 	Delta     string `json:"delta"`
 	Name      string `json:"name"`
 	Arguments string `json:"arguments"`
@@ -131,6 +133,28 @@ func (c *Client) sendStream(ctx context.Context, req *Request) (*Result, error) 
 			return failed(fmt.Errorf("decode chunk: %w", err), false)
 		}
 		switch e.Type {
+		case "error":
+			msg := e.Message
+			if msg == "" {
+				msg = e.Code
+			}
+			if msg == "" && len(res.Exchange.Error) > 0 {
+				var errObj struct {
+					Message string `json:"message"`
+					Type    string `json:"type"`
+				}
+				if json.Unmarshal(res.Exchange.Error, &errObj) == nil {
+					if errObj.Message != "" {
+						msg = errObj.Message
+					} else if errObj.Type != "" {
+						msg = errObj.Type
+					}
+				}
+			}
+			if msg == "" {
+				msg = "stream error event"
+			}
+			return failed(fmt.Errorf("stream error: %s", msg), false)
 		case "response.output_text.delta":
 			if e.Delta == "" {
 				continue
@@ -169,6 +193,7 @@ func (c *Client) sendStream(ctx context.Context, req *Request) (*Result, error) 
 				}
 			}
 		case "response.incomplete":
+			terminalMarkers = append(terminalMarkers, "response.incomplete")
 			if e.Response != nil {
 				if e.Response.Status != "" {
 					res.Finish = e.Response.Status
