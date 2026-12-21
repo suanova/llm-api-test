@@ -115,6 +115,10 @@ func runGate(cmd *cobra.Command, o benchOpts) int {
 		fmt.Fprintf(errOut, "%v\n", err)
 		return 2
 	}
+	if err := checkOutPath(); err != nil {
+		fmt.Fprintln(errOut, err)
+		return 2
+	}
 	cfg, err := loadConfig()
 	if err != nil {
 		fmt.Fprintf(errOut, "config: %v\n", err)
@@ -157,6 +161,7 @@ func runGate(cmd *cobra.Command, o benchOpts) int {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), budget)
 	defer cancel()
+	ctx = withGuard(ctx, cfg)
 
 	p := registry.Params{
 		Config:          cfg,

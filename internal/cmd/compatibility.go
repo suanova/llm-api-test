@@ -47,6 +47,10 @@ Use 'list' to see available tests.`,
 // runCompatibility runs the selected tests and returns the exit code.
 func runCompatibility(cmd *cobra.Command, tests []string, apiFormat, profilePath string) int {
 	out, errOut := cmd.OutOrStdout(), cmd.ErrOrStderr()
+	if err := checkOutPath(); err != nil {
+		fmt.Fprintln(errOut, err)
+		return 2
+	}
 
 	cfg, err := loadConfig()
 	if err != nil {
@@ -85,6 +89,7 @@ func runCompatibility(cmd *cobra.Command, tests []string, apiFormat, profilePath
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
+	ctx = withGuard(ctx, cfg)
 
 	var jsonReports []runner.CompatJSONReport
 	code := 0

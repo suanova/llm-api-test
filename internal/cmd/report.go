@@ -57,6 +57,6 @@ func runReport(cmd *cobra.Command, inputs []string, outDir string, baselines []s
 		fmt.Fprintf(errOut, "report: %v\n", err)
 		return 2
 	}
-	fmt.Fprintf(out, "wrote %s: report.md, decision-record.md, diffs (%d rows), evidence (%d files)\n", res.OutDir, res.DiffRows, res.EvidenceFiles)
+	fmt.Fprintf(out, "wrote %s: report.md, decision-record.md, diffs (%d rows), evidence (%d files), evidence.zip\n", res.OutDir, res.DiffRows, res.EvidenceFiles)
 	return 0
 }

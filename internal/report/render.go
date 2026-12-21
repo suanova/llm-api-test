@@ -238,6 +238,7 @@ func renderReport(sc Scorecard, diffs []DiffRow, manifestFiles int) string {
 	fmt.Fprintf(&b, "- `scorecard.json`（本报告的机器可读汇总）\n")
 	fmt.Fprintf(&b, "- `diffs.csv`（E-4 整改表）\n")
 	fmt.Fprintf(&b, "- `evidence/manifest.json`（SHA256 清单，共 %d 个证据文件）\n", manifestFiles)
+	b.WriteString("- `evidence.zip`（脱敏交付包：本报告、判定记录、差异表、scorecard 与 evidence/；完整性校验 `evidence.zip.sha256`）\n")
 	b.WriteString("- `evidence/layers/`：脱敏后的输入报告与 scorecard\n")
 	b.WriteString("- `evidence/requests/`：逐用例脱敏请求/响应/SSE 证据\n")
 	b.WriteString("- `evidence/diffs/diffs.csv`：E-4 副本\n")

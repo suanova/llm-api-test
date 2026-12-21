@@ -21,6 +21,7 @@ var (
 	httpDebug bool
 	verbose   bool
 	outPath   string
+	forceOut  bool
 )
 
 // NewRoot builds the command tree.
@@ -40,6 +41,7 @@ func NewRoot() *cobra.Command {
 	root.PersistentFlags().BoolVar(&httpDebug, "http-debug", false, "dump HTTP request/response to stderr (sensitive headers redacted)")
 	root.PersistentFlags().BoolVarP(&verbose, "verbose", "v", false, "print raw response body on each case")
 	root.PersistentFlags().StringVarP(&outPath, "out", "o", "", "write the JSON report to this file; text report still goes to stdout")
+	root.PersistentFlags().BoolVar(&forceOut, "force", false, "overwrite an existing -o output file")
 
 	root.AddCommand(newCompatibilityCmd(), newProfileCmd(), newSanityCmd(), newLatencyCmd(), newThroughputCmd(), newCacheCmd(), newSoakCmd(), newReportCmd(), newListCmd(), newVersionCmd())
 	return root

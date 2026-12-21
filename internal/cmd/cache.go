@@ -113,6 +113,10 @@ func runCache(cmd *cobra.Command, apiFormat, design string) int {
 		fmt.Fprintf(errOut, "unknown --messages-total-input %q (want unconfirmed, exclusive, or inclusive)\n", cacheMessagesTotalInput)
 		return 2
 	}
+	if err := checkOutPath(); err != nil {
+		fmt.Fprintln(errOut, err)
+		return 2
+	}
 
 	cfg, err := loadConfig()
 	if err != nil {
@@ -127,6 +131,7 @@ func runCache(cmd *cobra.Command, apiFormat, design string) int {
 	p := registry.Params{Config: cfg, Debug: debugWriter(), ReasoningEffort: cacheReasoningEffort} // Streaming mode is fixed per design.
 	ctx, cancel := context.WithTimeout(context.Background(), cacheTimeout(design, len(formats), len(cfg.Models), cacheTurns, cacheGroups, cacheWait))
 	defer cancel()
+	ctx = withGuard(ctx, cfg)
 
 	var jsonReports []any
 	code := 0

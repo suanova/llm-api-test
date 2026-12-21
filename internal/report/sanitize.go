@@ -84,3 +84,13 @@ func sanitizeString(s string) string {
 	s = querySecret.ReplaceAllString(s, "${1}[REDACTED]")
 	return s
 }
+
+// ContainsSecret reports whether s still matches a credential-like pattern.
+// Already-redacted placeholders are ignored so sanitized text is accepted.
+func ContainsSecret(s string) bool {
+	if strings.Contains(s, "[REDACTED]") {
+		s = strings.ReplaceAll(s, "[REDACTED]", "")
+	}
+	return bearerPattern.MatchString(s) || skPattern.MatchString(s) ||
+		urlUserInfo.MatchString(s) || querySecret.MatchString(s)
+}

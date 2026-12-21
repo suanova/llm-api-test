@@ -5,3 +5,23 @@ models:
   - gpt-4o-mini
 api_key: sk-REPLACE_ME
 
+# Live-call contract gate: review the provider's current API contract (model
+# IDs, endpoints, fields, defaults, limits), record sources/date/key changes in
+# contract_review_note, then set contract_reviewed: true. Commands that send
+# requests exit 2 until this gate is true.
+contract_reviewed: false
+contract_review_note: ""
+
+# Optional per-run budget/safety guardrails (0 or omitted = disabled).
+# Every live HTTP request is checked: request count, per-request timeout,
+# explicit generation cap, request body size, and a conservative estimated-cost
+# budget (request bytes as input-token upper bound; request output cap, or
+# max_output_tokens when the request omits one, as output-token bound).
+# limits:
+#   max_requests: 950
+#   timeout_seconds: 90
+#   max_output_tokens: 4096
+#   max_input_bytes: 100000
+#   max_estimated_cost: 60
+#   input_cost_per_million: 8
+#   output_cost_per_million: 28

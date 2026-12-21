@@ -1,10 +1,13 @@
 package report
 
 import (
+	"archive/zip"
+	"bytes"
 	"crypto/sha256"
 	"encoding/csv"
 	"encoding/hex"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -352,5 +355,138 @@ func TestExportDeliverables(t *testing.T) {
 	// Non-overwrite protection.
 	if _, err := Export(Options{OutDir: outDir, Inputs: inputs}); err == nil || !strings.Contains(err.Error(), "already exists") {
 		t.Errorf("second Export error = %v, want already exists", err)
+	}
+}
+
+func TestExportZipPackage(t *testing.T) {
+	dir := t.TempDir()
+	compat := []runner.CompatJSONReport{{
+		Model: "m1", BaseURL: "https://api.example.com/v1", APIFormat: "chat", Stream: true,
+		Cases: []runner.CompatJSONCase{{
+			ID: "chat:basic", Name: "basic", Intent: "positive", Verdict: "PASS", Support: true,
+			Evidence: []registry.Exchange{{HTTPStatus: 200, Request: json.RawMessage(`{"api_key":"sk-test-secret123"}`), Raw: `{"ok":true}`}},
+		}},
+	}}
+	input := writeJSONFile(t, dir, "compat.json", compat)
+	outDir := filepath.Join(dir, "package")
+	now := time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)
+	if _, err := Export(Options{
+		OutDir: outDir, Inputs: []string{input},
+		Supplier: "Acme sk-test-secret123", Channel: "main",
+		GeneratedAt: now,
+	}); err != nil {
+		t.Fatalf("Export error = %v", err)
+	}
+
+	for _, name := range []string{"report.md", "decision-record.md"} {
+		data, err := os.ReadFile(filepath.Join(outDir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(data), "sk-test-secret123") {
+			t.Errorf("%s leaks secret: %s", name, data)
+		}
+	}
+
+	zipPath := filepath.Join(outDir, "evidence.zip")
+	raw, err := os.ReadFile(zipPath)
+	if err != nil {
+		t.Fatalf("read evidence.zip: %v", err)
+	}
+	zr, err := zip.NewReader(bytes.NewReader(raw), int64(len(raw)))
+	if err != nil {
+		t.Fatalf("open evidence.zip: %v", err)
+	}
+	names := make([]string, 0, len(zr.File))
+	for _, f := range zr.File {
+		names = append(names, f.Name)
+		if f.Name == "evidence.zip" || f.Name == "evidence.zip.sha256" {
+			t.Errorf("zip must not include itself: %s", f.Name)
+		}
+		rc, err := f.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := io.ReadAll(rc)
+		rc.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		disk, err := os.ReadFile(filepath.Join(outDir, filepath.FromSlash(f.Name)))
+		if err != nil {
+			t.Errorf("zip entry %s not on disk: %v", f.Name, err)
+		} else if !bytes.Equal(data, disk) {
+			t.Errorf("zip entry %s differs from disk file", f.Name)
+		}
+		if strings.Contains(string(data), "sk-test-secret123") {
+			t.Errorf("zip entry %s leaks secret", f.Name)
+		}
+	}
+	for _, want := range []string{"report.md", "decision-record.md", "diffs.csv", "scorecard.json", "evidence/manifest.json", "evidence/layers/scorecard.json"} {
+		found := false
+		for _, n := range names {
+			if n == want {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("evidence.zip missing %s; entries = %v", want, names)
+		}
+	}
+	for i := 1; i < len(names); i++ {
+		if names[i] <= names[i-1] {
+			t.Errorf("zip entries not sorted: %q after %q", names[i], names[i-1])
+		}
+	}
+
+	sidecar, err := os.ReadFile(filepath.Join(outDir, "evidence.zip.sha256"))
+	if err != nil {
+		t.Fatalf("read evidence.zip.sha256: %v", err)
+	}
+	sum := sha256.Sum256(raw)
+	wantLine := hex.EncodeToString(sum[:]) + "  evidence.zip\n"
+	if string(sidecar) != wantLine {
+		t.Errorf("evidence.zip.sha256 = %q, want %q", sidecar, wantLine)
+	}
+}
+
+func TestContainsSecret(t *testing.T) {
+	secrets := []string{
+		"Bearer abcdefghij",
+		"sk-test-secret123",
+		"https://user:pass@example.com/v1",
+		"https://example.com/v1?api_key=topsecret",
+	}
+	for _, s := range secrets {
+		if !ContainsSecret(s) {
+			t.Errorf("ContainsSecret(%q) = false, want true", s)
+		}
+	}
+	clean := []string{
+		"https://api.example.com/v1",
+		"Bearer [REDACTED]",
+		"sk-[REDACTED]",
+		"https://[REDACTED]@example.com/v1",
+		"https://example.com/v1?api_key=[REDACTED]",
+		"prompt_tokens: 12",
+	}
+	for _, s := range clean {
+		if ContainsSecret(s) {
+			t.Errorf("ContainsSecret(%q) = true, want false", s)
+		}
+	}
+}
+
+func TestPackageZipRefusesSecret(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "leak.txt"), []byte("token: sk-test-secret123\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := packageZip(dir, time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)); err == nil || !strings.Contains(err.Error(), "credential-like") {
+		t.Fatalf("packageZip error = %v, want credential-like refusal", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "evidence.zip")); !os.IsNotExist(err) {
+		t.Errorf("evidence.zip exists after refused packaging (stat err %v)", err)
 	}
 }

@@ -35,6 +35,10 @@ disabled. The set confirms basic output quality; it is not a benchmark.`,
 // runSanity runs the quality-sanity set and returns the exit code.
 func runSanity(cmd *cobra.Command, apiFormat string) int {
 	out, errOut := cmd.OutOrStdout(), cmd.ErrOrStderr()
+	if err := checkOutPath(); err != nil {
+		fmt.Fprintln(errOut, err)
+		return 2
+	}
 
 	cfg, err := loadConfig()
 	if err != nil {
@@ -62,6 +66,7 @@ func runSanity(cmd *cobra.Command, apiFormat string) int {
 	questions := cases.SanityQuestions()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
+	ctx = withGuard(ctx, cfg)
 
 	var jsonReports []runner.SanityJSONReport
 	code := 0

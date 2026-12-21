@@ -73,6 +73,10 @@ func runSoak(cmd *cobra.Command, apiFormat string) int {
 		fmt.Fprintf(errOut, "soak: %v\n", err)
 		return 2
 	}
+	if err := checkOutPath(); err != nil {
+		fmt.Fprintln(errOut, err)
+		return 2
+	}
 
 	cfg, err := loadConfig()
 	if err != nil {
@@ -92,6 +96,7 @@ func runSoak(cmd *cobra.Command, apiFormat string) int {
 	ctx, cancel := context.WithTimeout(context.Background(),
 		soakTimeout(soakDuration, soakSessions(formats, len(cfg.Models))))
 	defer cancel()
+	ctx = withGuard(ctx, cfg)
 
 	opts := runner.SoakOpts{
 		Duration:  soakDuration,
