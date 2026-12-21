@@ -651,3 +651,140 @@ func (r SoakReport) SoakJSON(model, baseURL, apiFormat string) SoakJSONReport {
 	}
 	return j
 }
+
+// GatePhaseJSON is one phase (warmup or steady) of a TTFT gate tier run.
+type GatePhaseJSON struct {
+	Sent       int   `json:"sent"`
+	Shed       int   `json:"shed"`
+	Completed  int   `json:"completed"`
+	Incomplete int   `json:"incomplete"`
+	Failed     int   `json:"failed"`
+	HTTP429    int   `json:"http_429"`
+	HTTP5xx    int   `json:"http_5xx"`
+	ElapsedMS  int64 `json:"elapsed_ms"`
+}
+
+// GateCacheJSON is the cache-hit-stability result of one tier.
+type GateCacheJSON struct {
+	Status             string   `json:"status"`
+	HitFieldObserved   int      `json:"hit_field_observed"`
+	HitFieldMissing    int      `json:"hit_field_missing"`
+	CachedTokensTotal  int64    `json:"cached_tokens_total"`
+	CoveragePairs      int      `json:"coverage_pairs"`
+	TokenCoverage      *float64 `json:"token_coverage,omitempty"`
+	FirstHalfCoverage  *float64 `json:"first_half_coverage,omitempty"`
+	SecondHalfCoverage *float64 `json:"second_half_coverage,omitempty"`
+	HalfDelta          *float64 `json:"half_delta,omitempty"`
+}
+
+// GateThresholdsJSON compares TTFT percentiles with the A.5.1 standard
+// minimum thresholds for the tier.
+type GateThresholdsJSON struct {
+	P50LimitMS int64 `json:"p50_limit_ms"`
+	P90LimitMS int64 `json:"p90_limit_ms"`
+	P99LimitMS int64 `json:"p99_limit_ms,omitempty"`
+	P50OK      bool  `json:"p50_ok"`
+	P90OK      bool  `json:"p90_ok"`
+	P99OK      *bool `json:"p99_ok,omitempty"`
+	P99Judged  bool  `json:"p99_judged"`
+}
+
+// GateJSONReport is one TTFT gate tier run in JSON form.
+type GateJSONReport struct {
+	Model              string             `json:"model"`
+	BaseURL            string             `json:"base_url"`
+	APIFormat          string             `json:"api_format"`
+	CaseID             string             `json:"case_id"`
+	Scenario           string             `json:"scenario"`
+	Tier               string             `json:"tier"`
+	Applicable         bool               `json:"applicable"`
+	SampleInputTokens  int                `json:"sample_input_tokens,omitempty"`
+	TargetRPM          int                `json:"target_rpm,omitempty"`
+	MaxInFlight        int                `json:"max_in_flight,omitempty"`
+	RequestTimeoutMS   int64              `json:"request_timeout_ms,omitempty"`
+	WarmupMS           int64              `json:"warmup_ms,omitempty"`
+	SteadyCapMS        int64              `json:"steady_cap_ms,omitempty"`
+	MinValid           int                `json:"min_valid,omitempty"`
+	JudgeP99           bool               `json:"judge_p99,omitempty"`
+	Warmup             GatePhaseJSON      `json:"warmup"`
+	Steady             GatePhaseJSON      `json:"steady"`
+	Valid              int                `json:"valid"`
+	OutOfTier          int                `json:"out_of_tier"`
+	TTFT               *StatsJSON         `json:"ttft,omitempty"`
+	CompletionTokens   *StatsJSON         `json:"completion_tokens,omitempty"`
+	CompletionObserved int                `json:"completion_observed"`
+	CompletionMissing  int                `json:"completion_missing,omitempty"`
+	Cache              GateCacheJSON      `json:"cache"`
+	Thresholds         GateThresholdsJSON `json:"thresholds"`
+	Status             string             `json:"status"`
+	Reasons            []string           `json:"reasons,omitempty"`
+}
+
+func gatePhaseJSON(s GatePhaseStats) GatePhaseJSON {
+	return GatePhaseJSON{
+		Sent:       s.Sent,
+		Shed:       s.Shed,
+		Completed:  s.Completed,
+		Incomplete: s.Incomplete,
+		Failed:     s.Failed,
+		HTTP429:    s.HTTP429,
+		HTTP5xx:    s.HTTP5xx,
+		ElapsedMS:  s.Elapsed.Milliseconds(),
+	}
+}
+
+// GateJSON converts one tier report into machine-readable form.
+func (r GateTierReport) GateJSON(model, baseURL, apiFormat string) GateJSONReport {
+	j := GateJSONReport{
+		Model:              model,
+		BaseURL:            baseURL,
+		APIFormat:          apiFormat,
+		CaseID:             r.CaseID,
+		Scenario:           "gate",
+		Tier:               r.Tier.Name,
+		Applicable:         r.Plan.Applicable,
+		SampleInputTokens:  r.Plan.SampleInput,
+		TargetRPM:          r.Plan.RPM,
+		MaxInFlight:        r.Plan.MaxInFlight,
+		RequestTimeoutMS:   r.Plan.RequestTimeout.Milliseconds(),
+		WarmupMS:           r.Plan.Warmup.Milliseconds(),
+		SteadyCapMS:        r.Plan.SteadyCap.Milliseconds(),
+		MinValid:           r.Plan.MinValid,
+		JudgeP99:           r.Plan.JudgeP99,
+		Warmup:             gatePhaseJSON(r.Warmup),
+		Steady:             gatePhaseJSON(r.Steady),
+		Valid:              r.Valid,
+		OutOfTier:          r.OutOfTier,
+		CompletionObserved: r.CompletionObserved,
+		CompletionMissing:  r.CompletionMissing,
+		Cache: GateCacheJSON{
+			Status:             r.Cache.Status,
+			HitFieldObserved:   r.Cache.HitFieldObserved,
+			HitFieldMissing:    r.Cache.HitFieldMissing,
+			CachedTokensTotal:  r.Cache.CachedTokensTotal,
+			CoveragePairs:      r.Cache.CoveragePairs,
+			TokenCoverage:      r.Cache.CoverageMedian,
+			FirstHalfCoverage:  r.Cache.FirstHalfCoverage,
+			SecondHalfCoverage: r.Cache.SecondHalfCoverage,
+			HalfDelta:          r.Cache.HalfDelta,
+		},
+		Thresholds: GateThresholdsJSON{
+			P50LimitMS: r.Tier.P50Limit.Milliseconds(),
+			P90LimitMS: r.Tier.P90Limit.Milliseconds(),
+			P99LimitMS: r.Tier.P99Limit.Milliseconds(),
+			P50OK:      r.P50OK,
+			P90OK:      r.P90OK,
+			P99OK:      r.P99OK,
+			P99Judged:  r.P99OK != nil,
+		},
+		Status:  string(r.Status),
+		Reasons: r.Reasons,
+	}
+	if r.Status != GateNotApplicable {
+		ttft := statsJSON(r.TTFT)
+		completion := intStatsJSON(r.CompletionTokens)
+		j.TTFT = &ttft
+		j.CompletionTokens = &completion
+	}
+	return j
+}

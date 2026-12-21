@@ -43,8 +43,9 @@ func newLatencyCmd() *cobra.Command {
 			return nil
 		},
 	}
-	cmd.Flags().StringVar(&o.Scenario, "scenario", "", "run the scenario suite: short, long-input, long-output, or all")
+	cmd.Flags().StringVar(&o.Scenario, "scenario", "", "run the scenario suite: short, long-input, long-output, all, or gate (TTFT gate scenario)")
 	addBenchmarkFlags(cmd, &o)
+	addGateFlags(cmd)
 	return cmd
 }
 
@@ -83,6 +84,9 @@ func addBenchmarkFlags(cmd *cobra.Command, o *benchOpts) {
 // runBenchmark runs the benchmark for the given mode and returns the exit code.
 func runBenchmark(cmd *cobra.Command, o benchOpts) int {
 	out, errOut := cmd.OutOrStdout(), cmd.ErrOrStderr()
+	if o.Scenario == "gate" {
+		return runGate(cmd, o)
+	}
 
 	if o.RPS > 0 && o.Duration <= 0 {
 		fmt.Fprintln(errOut, "--rps requires --duration (e.g. --duration 3m)")

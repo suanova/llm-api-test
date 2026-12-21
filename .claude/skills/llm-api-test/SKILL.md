@@ -27,10 +27,10 @@ probes; only the five types below):
 | Type | What it answers | API formats | Cost |
 |---|---|---|---|
 | `compatibility` | does the API implement the feature surface and protocol contract? (35 default cases: positive, tool closure, stream/usage, 15 negative; plus 194 opt-in probes — 44 sampling-boundary + 111 capability + 39 vision probes — judged against a reviewed baseline profile) | chat, responses, messages | cheap |
-| `latency` | how fast is a short request (TTFB/TTFT/Total)? (`--scenario` adds three deterministic workloads with answer checks) | chat, responses, messages | cheap |
+| `latency` | how fast is a short request (TTFB/TTFT/Total)? (`--scenario` adds three deterministic workloads with answer checks, or the long-running `gate` TTFT gate scenario) | chat, responses, messages | cheap (gate: long) |
 | `throughput` | how fast does it generate (tokens/s, long prompt)? | chat, responses, messages | **expensive — opt-in** |
 | `cache` | does prompt caching actually hit in a session (or the controlled groups cold/warm A/B design)? | chat, responses, messages | ~1-2 min (session); ~2-4 min (groups) |
-| `soak` | is it stable over a long window (drops, stalls, idle resets)? | chat, messages | **1h+ — never unprompted** |
+| `soak` | is it stable over a long window (drops, stalls, idle resets)? | chat, responses, messages | **1h+ — never unprompted** |
 
 Types **combine freely** in one job: run the chosen subset as separate
 subcommands against the same config(s), each writing its own
@@ -51,7 +51,7 @@ token/wall-clock figures in "Cost of a default run".
    - cache: all three formats; choose `--design session` (default, realistic
      agent session) or `--design groups` (controlled cold/warm A/B; default 8
      groups × 4 phases per format = 32 streamed requests). soak:
-     `chat`/`messages` only (no `responses`).
+     `chat`/`responses`/`messages` (default `chat` only).
 2. **Providers**: discover `config.*.yaml` files in the repo root, show the
    user the list, and ask which to test. The user may also name configs
    directly. Config files hold real API keys — never print their contents.
@@ -191,6 +191,19 @@ To compare a supplier against a baseline:
   be combined with `--input-tokens`, `--prompt-salt`, or rate mode. Each
   request gets a distinct task variant and an answer check: the report shows
   `Assertion: passed/checked`; any assertion failure exits 1.
+- `--scenario gate` runs the supplier-onboarding TTFT gate scenario (appendix
+  A.5.1/A.5.2) instead of the three observation scenarios: six input-length
+  tiers (`lt6k`, `6-16k`, `16-32k`, `32-64k`, `64-128k`, `128-256k`), thinking
+  off, 1000-token output cap, shared cached prefix + unique tail, warmup +
+  steady open-loop phases at per-tier RPM/in-flight from the standard.
+  `--tier all|<name,...>` selects tiers, `--declared-context`, `--declared-tpm`,
+  `--declared-rpm`, `--declared-concurrency` apply supplier limits, `--p99`
+  runs to 300 valid samples for P99 judgment, and
+  `--messages-total-input unconfirmed|exclusive|inclusive` sets the messages
+  coverage contract. Per tier it reports PASS/FAIL/INCONCLUSIVE/N/A against
+  the A.5.1 standard minimums; it is a long run (>=5 min steady per tier at
+  the default rates) and not cheap — only run it when the user asks for the
+  gate. `-o` writes a `GateJSONReport` array.
 - `--fresh-connection` opens a new connection per request (keep-alive reuse
   and HTTP/2 multiplexing disabled) so client-side timing includes TCP/TLS
   setup, matching the per-request connection methodology; recorded as
@@ -278,7 +291,7 @@ To compare a supplier against a baseline:
 ### Soak (long-duration stability)
 
 ```bash
-./llm-api-test soak -c <config> --duration 1h --interval 30s   # chat + messages
+./llm-api-test soak -c <config> --duration 1h --interval 30s   # chat + responses + messages
 ./llm-api-test soak -c <config> --duration 10m --interval 15s  # quick probe run
 ./llm-api-test soak --idle-gaps ""                              # no idle probes
 ```
@@ -289,8 +302,9 @@ To compare a supplier against a baseline:
   ~120 turns of mostly waiting; token cost is trivial.
 - Failure classes: `conn`, `timeout`, `stall` (no data for `--stall`),
   `dropped` (stream ended before its completion marker — chat: `[DONE]`/
-  `finish_reason`, messages: `message_stop`), `http-429`/`http-5xx`/
-  `http-4xx`, `other`. Failed turns do not abort the session.
+  `finish_reason`, responses: `response.completed`/`response.incomplete`,
+  messages: `message_stop`), `http-429`/`http-5xx`/`http-4xx`, `other`.
+  Failed turns do not abort the session.
 - Default `--idle-gaps 1m,5m,10m` pause traffic mid-run to expose proxies
   that kill idle keep-alive connections; the first turn after each gap is
   the probe result. Note net/http retries/heals most stale-connection reuse

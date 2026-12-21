@@ -36,11 +36,20 @@ func Format() registry.Format {
 				reasoningEffort: p.ReasoningEffort,
 			}
 		},
+		Gate: func(p registry.Params) registry.GateCase {
+			client := New(p.Config.BaseURL, p.Config.APIKey, p.Debug, true) // always streamed
+			return &GateCase{BenchmarkCase: &BenchmarkCase{client: client, maxTokens: p.MaxOutputTokens, reasoningEffort: p.ReasoningEffort}}
+		},
 		Cache: func(p registry.Params) registry.CacheCase {
 			return &CacheCase{client: New(p.Config.BaseURL, p.Config.APIKey, p.Debug, false), reasoningEffort: p.ReasoningEffort} // always non-streamed
 		},
 		CacheGroups: func(p registry.Params) registry.CacheGroupCase {
 			return &CacheGroupCase{client: New(p.Config.BaseURL, p.Config.APIKey, p.Debug, true), reasoningEffort: p.ReasoningEffort} // always streamed
+		},
+		Soak: func(p registry.Params) registry.SoakCase {
+			client := New(p.Config.BaseURL, p.Config.APIKey, p.Debug, true) // always streamed
+			client.oc.HTTP = soakHTTPClient()                               // keep idle conns for the probe gaps
+			return &SoakCase{client: client}
 		},
 	}
 }

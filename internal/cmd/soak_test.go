@@ -15,7 +15,7 @@ import (
 )
 
 // soakMockHandler serves streamed completions with their proper end markers
-// for chat and messages, or an HTTP error when the drop flag is set.
+// for chat, responses, and messages, or an HTTP error when the drop flag is set.
 func soakMockHandler(dropAt int) http.HandlerFunc {
 	n := 0
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -34,6 +34,8 @@ func soakMockHandler(dropAt int) http.HandlerFunc {
 		case strings.HasSuffix(r.URL.Path, "/messages"):
 			sse(w, `{"type":"content_block_delta","delta":{"type":"text_delta","text":"ok"}}`)
 			sse(w, `{"type":"message_stop"}`)
+		case strings.HasSuffix(r.URL.Path, "/responses"):
+			sse(w, `{"type":"response.completed","response":{"status":"completed"}}`)
 		}
 	}
 }
@@ -48,13 +50,13 @@ func TestSoakRun(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("exit code = %d, want 0\noutput:\n%s", code, out)
 	}
-	for _, id := range []string{"chat:soak", "messages:soak"} {
+	for _, id := range []string{"chat:soak", "responses:soak", "messages:soak"} {
 		if !strings.Contains(out, id) {
 			t.Errorf("output missing %q\noutput:\n%s", id, out)
 		}
 	}
-	if got := strings.Count(out, "failed: 0/3"); got != 2 {
-		t.Errorf("got %d success lines, want 2 (chat + messages)\noutput:\n%s", got, out)
+	if got := strings.Count(out, "failed: 0/3"); got != 3 {
+		t.Errorf("got %d success lines, want 3 (chat + responses + messages)\noutput:\n%s", got, out)
 	}
 	if !strings.Contains(out, "ok") {
 		t.Errorf("output missing ok class\noutput:\n%s", out)
@@ -80,8 +82,8 @@ func TestSoakOutJSON(t *testing.T) {
 	if err := json.Unmarshal(data, &reports); err != nil {
 		t.Fatalf("parse report: %v\n%s", err, data)
 	}
-	if len(reports) != 2 {
-		t.Fatalf("got %d reports, want 2 (chat + messages)", len(reports))
+	if len(reports) != 3 {
+		t.Fatalf("got %d reports, want 3 (chat + responses + messages)", len(reports))
 	}
 	for _, r := range reports {
 		if r.Turns != 3 || r.Ok != 3 || r.Failed != 0 {
@@ -115,13 +117,12 @@ func TestSoakDefaultsToChatFormat(t *testing.T) {
 	}
 }
 
-// A soak run holds one session per format that has a soak test, per model;
-// responses has none, so it contributes nothing.
+// A soak run holds one session per format, per model.
 func TestSoakSessions(t *testing.T) {
-	if got, want := soakSessions(formats, 1), 2; got != want {
-		t.Errorf("soakSessions(all formats, 1 model) = %d, want %d (chat + messages)", got, want)
+	if got, want := soakSessions(formats, 1), 3; got != want {
+		t.Errorf("soakSessions(all formats, 1 model) = %d, want %d (chat + responses + messages)", got, want)
 	}
-	if got, want := soakSessions(formats, 2), 4; got != want {
+	if got, want := soakSessions(formats, 2), 6; got != want {
 		t.Errorf("soakSessions(all formats, 2 models) = %d, want %d", got, want)
 	}
 }
@@ -166,7 +167,6 @@ func TestSoakFlagValidation(t *testing.T) {
 		{[]string{"soak", "--idle-gaps", "bogus"}, "idle gap"},
 		{[]string{"soak", "--duration", "5m", "--idle-gaps", "10m"}, "does not fit"},
 		{[]string{"--no-stream", "soak"}, "--no-stream does not apply"},
-		{[]string{"soak", "--api-format", "responses"}, "has no soak test"},
 	} {
 		args := append([]string{"--config", cfg}, tc.args...)
 		code, out := runRoot(t, args...)
