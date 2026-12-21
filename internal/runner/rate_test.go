@@ -115,10 +115,9 @@ func TestRunRateCountsIncompleteOnDeadline(t *testing.T) {
 // mode, so salted rate runs also avoid prefix reuse.
 func TestRunRatePromptSourcePerRequest(t *testing.T) {
 	bc := &promptRecordingCase{}
-	n := 0
+	var n atomic.Int64
 	promptOf := func() registry.BenchmarkPrompt {
-		n++
-		return registry.BenchmarkPrompt{Text: fmt.Sprintf("prompt-%d", n)}
+		return registry.BenchmarkPrompt{Text: fmt.Sprintf("prompt-%d", n.Add(1))}
 	}
 	r := RunRate(context.Background(), bc, "m", promptOf, 20, 300*time.Millisecond, 100, nil)
 	if r.Sent < 3 {
