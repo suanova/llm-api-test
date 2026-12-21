@@ -73,5 +73,28 @@ func negativeCases(client *Client) []registry.CompatCase {
 				b["max_output_tokens"] = -1
 				return b
 			}},
+		&negativeCase{client: client, id: "responses:missing-tool-output", name: "missing-tool-output",
+			desc: "POST /responses rejects a function_call without a function_call_output",
+			body: func(model string) map[string]any {
+				b := base(model)
+				b["input"] = []any{map[string]any{
+					"type":      "function_call",
+					"name":      "record",
+					"call_id":   "call_missing",
+					"arguments": "{}",
+				}}
+				return b
+			}},
+		&negativeCase{client: client, id: "responses:orphan-tool-output", name: "orphan-tool-output",
+			desc: "POST /responses rejects a function_call_output without a matching function_call",
+			body: func(model string) map[string]any {
+				b := base(model)
+				b["input"] = []any{map[string]any{
+					"type":    "function_call_output",
+					"call_id": "call_orphan",
+					"output":  "synthetic",
+				}}
+				return b
+			}},
 	}
 }

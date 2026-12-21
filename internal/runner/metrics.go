@@ -124,6 +124,18 @@ func aggregate(metrics []registry.Metrics) BenchmarkReport {
 	var completion, prompt []int
 	successes := 0
 	for _, m := range metrics {
+		if m.Conn.Attempts > 0 {
+			r.ConnTurns++
+			if m.Conn.Reused > 0 {
+				r.ConnReused++
+			}
+			if m.Conn.New > 0 {
+				r.ConnNew++
+			}
+			if m.Conn.Retried {
+				r.ConnRetried++
+			}
+		}
 		if m.TTFB > 0 {
 			ttfb = append(ttfb, m.TTFB)
 			r.ValidTTFB++

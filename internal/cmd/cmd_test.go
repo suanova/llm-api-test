@@ -656,15 +656,18 @@ func sse(w http.ResponseWriter, payload string) {
 // allCaseIDs are the compatibility tests across all three formats.
 var allCaseIDs = []string{
 	"chat:basic", "chat:system-message", "chat:multiturn", "chat:response_format", "chat:seed", "chat:tool-call", "chat:multi-tool", "chat:thinking-tool-call", "chat:stream-usage", "chat:truncation",
-	"chat:auth-invalid", "chat:auth-missing", "chat:missing-model", "chat:missing-required", "chat:invalid-param",
+	"chat:auth-invalid", "chat:auth-missing", "chat:missing-model", "chat:missing-required", "chat:invalid-param", "chat:missing-tool-output", "chat:orphan-tool-output",
 	"responses:basic", "responses:instructions", "responses:multiturn", "responses:reasoning", "responses:text.format",
 	"responses:text.verbosity", "responses:prompt_cache_key", "responses:tool-call", "responses:multi-tool", "responses:thinking-tool-call", "responses:stream-usage", "responses:truncation",
-	"responses:auth-invalid", "responses:auth-missing", "responses:missing-model", "responses:missing-required", "responses:invalid-param",
+	"responses:auth-invalid", "responses:auth-missing", "responses:missing-model", "responses:missing-required", "responses:invalid-param", "responses:missing-tool-output", "responses:orphan-tool-output",
 	"messages:basic", "messages:system", "messages:multiturn", "messages:thinking", "messages:cache_control", "messages:tool-use", "messages:multi-tool", "messages:thinking-tool-use", "messages:stream-usage", "messages:truncation",
-	"messages:auth-invalid", "messages:auth-missing", "messages:missing-model", "messages:missing-required", "messages:invalid-param",
+	"messages:auth-invalid", "messages:auth-missing", "messages:missing-model", "messages:missing-required", "messages:invalid-param", "messages:missing-tool-output", "messages:orphan-tool-output",
 }
 
-var computeRe = regexp.MustCompile(`Compute (\d+) plus (\d+)`)
+var (
+	computeRe         = regexp.MustCompile(`Compute (\d+) plus (\d+)`)
+	reasoningSampleRe = regexp.MustCompile(`Reasoning sample (\d+)\.`)
+)
 
 // scenarioAnswer returns the deterministic answer for a scenario prompt, or
 // "" when the prompt is not a scenario prompt.
@@ -673,6 +676,17 @@ func scenarioAnswer(prompt string) string {
 		a, _ := strconv.Atoi(m[1])
 		b, _ := strconv.Atoi(m[2])
 		return strconv.Itoa(a + b)
+	}
+	if m := reasoningSampleRe.FindStringSubmatch(prompt); m != nil {
+		n, _ := strconv.Atoi(m[1])
+		sumMultiples := func(d, max int) int {
+			k := max / d
+			return d * k * (k + 1) / 2
+		}
+		a := sumMultiples(3, 300+30*n)
+		b := sumMultiples(7, 200+30*n)
+		c := 40 + n
+		return strconv.Itoa((a-b)*2 + c*c)
 	}
 	if strings.Contains(prompt, "JSON array of every integer from 1 through 100") {
 		ints := make([]int, 100)
@@ -1384,6 +1398,10 @@ func apiMockHandler(t *testing.T) http.HandlerFunc {
 			reject(http.StatusBadRequest, "invalid_request_error", param, msg)
 			return
 		}
+		if msg, param := toolPairingReject(r.URL.Path, raw); param != "" {
+			reject(http.StatusBadRequest, "invalid_request_error", param, msg)
+			return
+		}
 		if strings.HasSuffix(r.URL.Path, "/chat/completions") {
 			if lpRaw, ok := raw["logprobs"]; ok {
 				var logprobs bool
@@ -1456,7 +1474,7 @@ func TestCompatibilityAllPass(t *testing.T) {
 	}
 }
 
-// The --no-stream mode runs the same 47 cases against plain JSON responses.
+// The --no-stream mode runs the same 53 cases against plain JSON responses.
 func TestCompatibilityNoStreamAllPass(t *testing.T) {
 	server := httptest.NewServer(apiMockHandler(t))
 	defer server.Close()
@@ -2732,5 +2750,179 @@ func TestCacheReasoningEffortFlag(t *testing.T) {
 	code, out := runRoot(t, "--config", cfg, "cache", "--turns", "2", "--reasoning-effort", "none")
 	if code != 0 {
 		t.Fatalf("exit code = %d, want 0\noutput:\n%s", code, out)
+	}
+}
+
+// toolPairingReject rejects malformed tool-call histories across the three
+// protocols: a tool call with no matching output, or an output with no
+// matching call.
+func toolPairingReject(path string, raw map[string]json.RawMessage) (msg, param string) {
+	decoded := func(key string) ([]map[string]any, bool) {
+		v, ok := raw[key]
+		if !ok {
+			return nil, false
+		}
+		var items []map[string]any
+		if json.Unmarshal(v, &items) != nil {
+			return nil, false
+		}
+		return items, true
+	}
+	blocks := func(m map[string]any) []map[string]any {
+		rawBlocks, _ := m["content"].([]any)
+		out := make([]map[string]any, 0, len(rawBlocks))
+		for _, rb := range rawBlocks {
+			if b, ok := rb.(map[string]any); ok {
+				out = append(out, b)
+			}
+		}
+		return out
+	}
+	switch {
+	case strings.HasSuffix(path, "/chat/completions"):
+		msgs, ok := decoded("messages")
+		if !ok {
+			return "", ""
+		}
+		pending := map[string]bool{}
+		for _, m := range msgs {
+			role, _ := m["role"].(string)
+			switch role {
+			case "assistant":
+				if len(pending) > 0 {
+					return "assistant message with tool_calls must be followed by tool messages", "messages"
+				}
+				calls, _ := m["tool_calls"].([]any)
+				for _, c := range calls {
+					cm, _ := c.(map[string]any)
+					if id, _ := cm["id"].(string); id != "" {
+						pending[id] = true
+					}
+				}
+			case "tool":
+				id, _ := m["tool_call_id"].(string)
+				if !pending[id] {
+					return "tool message must respond to a preceding tool call", "messages"
+				}
+				delete(pending, id)
+			default:
+				if len(pending) > 0 {
+					return "assistant message with tool_calls must be followed by tool messages", "messages"
+				}
+			}
+		}
+		if len(pending) > 0 {
+			return "assistant message with tool_calls must be followed by tool messages", "messages"
+		}
+	case strings.HasSuffix(path, "/responses"):
+		items, ok := decoded("input")
+		if !ok {
+			return "", ""
+		}
+		pending := map[string]bool{}
+		for _, it := range items {
+			typ, _ := it["type"].(string)
+			switch typ {
+			case "function_call":
+				if id, _ := it["call_id"].(string); id != "" {
+					pending[id] = true
+				}
+			case "function_call_output":
+				id, _ := it["call_id"].(string)
+				if !pending[id] {
+					return "function_call_output must match a preceding function_call", "input"
+				}
+				delete(pending, id)
+			}
+		}
+		if len(pending) > 0 {
+			return "function_call must be followed by function_call_output", "input"
+		}
+	case strings.HasSuffix(path, "/messages"):
+		msgs, ok := decoded("messages")
+		if !ok {
+			return "", ""
+		}
+		pending := map[string]bool{}
+		for _, m := range msgs {
+			role, _ := m["role"].(string)
+			switch role {
+			case "assistant":
+				if len(pending) > 0 {
+					return "tool_use must be followed by tool_result", "messages"
+				}
+				for _, b := range blocks(m) {
+					if typ, _ := b["type"].(string); typ == "tool_use" {
+						if id, _ := b["id"].(string); id != "" {
+							pending[id] = true
+						}
+					}
+				}
+			case "user":
+				for _, b := range blocks(m) {
+					if typ, _ := b["type"].(string); typ == "tool_result" {
+						id, _ := b["tool_use_id"].(string)
+						if !pending[id] {
+							return "tool_result must match a preceding tool_use", "messages"
+						}
+						delete(pending, id)
+					}
+				}
+				if len(pending) > 0 {
+					return "tool_use must be followed by tool_result", "messages"
+				}
+			default:
+				if len(pending) > 0 {
+					return "tool_use must be followed by tool_result", "messages"
+				}
+			}
+		}
+		if len(pending) > 0 {
+			return "tool_use must be followed by tool_result", "messages"
+		}
+	}
+	return "", ""
+}
+
+func TestLatencyScenarioReasoning(t *testing.T) {
+	server := httptest.NewServer(apiMockHandler(t))
+	defer server.Close()
+	cfg := writeConfig(t, t.TempDir(), server.URL)
+	outPath := filepath.Join(t.TempDir(), "reasoning.json")
+
+	code, out := runRoot(t, "--config", cfg, "-o", outPath, "latency", "--scenario", "reasoning", "--iterations", "2")
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0\noutput:\n%s", code, out)
+	}
+	if !strings.Contains(out, "scenario=reasoning  iterations=2  concurrency=1") {
+		t.Errorf("output missing reasoning scenario header:\n%s", out)
+	}
+	if !strings.Contains(out, "Assertion: 2/2") {
+		t.Errorf("output missing reasoning assertion 2/2:\n%s", out)
+	}
+	data, err := os.ReadFile(outPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reports []runner.BenchmarkJSONReport
+	if err := json.Unmarshal(data, &reports); err != nil {
+		t.Fatal(err)
+	}
+	if len(reports) != 1 || reports[0].Scenario != "reasoning" || reports[0].Prompt != "reasoning" {
+		t.Errorf("reports = %+v, want one reasoning scenario", reports)
+	}
+}
+
+func TestThroughputScenarioReasoningDefaults(t *testing.T) {
+	server := httptest.NewServer(apiMockHandler(t))
+	defer server.Close()
+	cfg := writeConfig(t, t.TempDir(), server.URL)
+
+	code, out := runRoot(t, "--config", cfg, "throughput", "--scenario", "reasoning")
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0\noutput:\n%s", code, out)
+	}
+	if !strings.Contains(out, "scenario=reasoning  iterations=3  concurrency=1") {
+		t.Errorf("throughput reasoning defaults = wrong:\n%s", out)
 	}
 }

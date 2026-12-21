@@ -404,6 +404,7 @@ func TestFormat(t *testing.T) {
 		"responses:probe-image-corrupt", "responses:probe-image-role-system", "responses:probe-image-role-assistant",
 		"responses:auth-invalid", "responses:auth-missing", "responses:missing-model",
 		"responses:missing-required", "responses:invalid-param",
+		"responses:missing-tool-output", "responses:orphan-tool-output",
 	}
 	if len(cases) != len(want) {
 		t.Fatalf("got %d cases, want %d", len(cases), len(want))
@@ -885,6 +886,26 @@ func TestResponsesNegativeCasesRejected(t *testing.T) {
 		{"responses:invalid-param", 400, func(t *testing.T, _ *http.Request, body map[string]any) {
 			if body["max_output_tokens"] != float64(-1) {
 				t.Errorf("max_output_tokens = %v, want -1", body["max_output_tokens"])
+			}
+		}},
+		{"responses:missing-tool-output", 400, func(t *testing.T, _ *http.Request, body map[string]any) {
+			items, _ := body["input"].([]any)
+			if len(items) != 1 {
+				t.Fatalf("input = %v, want 1 item", body["input"])
+			}
+			item, _ := items[0].(map[string]any)
+			if item["type"] != "function_call" || item["call_id"] != "call_missing" {
+				t.Errorf("input item = %v, want function_call call_missing", item)
+			}
+		}},
+		{"responses:orphan-tool-output", 400, func(t *testing.T, _ *http.Request, body map[string]any) {
+			items, _ := body["input"].([]any)
+			if len(items) != 1 {
+				t.Fatalf("input = %v, want 1 item", body["input"])
+			}
+			item, _ := items[0].(map[string]any)
+			if item["type"] != "function_call_output" || item["call_id"] != "call_orphan" {
+				t.Errorf("input item = %v, want function_call_output call_orphan", item)
 			}
 		}},
 	}

@@ -5,6 +5,7 @@ import (
 	"os"
 	"time"
 
+	"llm-api-test/internal/httpx"
 	"llm-api-test/internal/registry"
 )
 
@@ -131,24 +132,51 @@ type AssertionJSON struct {
 	Passed  int `json:"passed"`
 }
 
+// ConnJSON is the connection-level observability record for one request
+// (httptrace GotConn events). Attempts > 1 means net/http retried on another
+// connection, e.g. after a silently stale idle connection.
+type ConnJSON struct {
+	Attempts int   `json:"attempts,omitempty"`
+	Reused   int   `json:"reused,omitempty"`
+	New      int   `json:"new,omitempty"`
+	WasIdle  bool  `json:"was_idle,omitempty"`
+	IdleMS   int64 `json:"idle_ms,omitempty"`
+	Retried  bool  `json:"retried,omitempty"`
+}
+
+func connJSON(s httpx.ConnSnapshot) *ConnJSON {
+	if s.Attempts == 0 {
+		return nil
+	}
+	return &ConnJSON{
+		Attempts: s.Attempts,
+		Reused:   s.Reused,
+		New:      s.New,
+		WasIdle:  s.WasIdle,
+		IdleMS:   s.IdleMS,
+		Retried:  s.Retried,
+	}
+}
+
 // RequestJSON is one benchmark request in JSON form, kept per request so the
 // vendor benchmark's per-request statistics can be recomputed. TPOTMS is the
 // decode time per output token, (total - ttft) / completion_tokens, matching
 // the vendor's TPOT definition; OTPS is its reciprocal.
 type RequestJSON struct {
-	TTFBMS           int64   `json:"ttfb_ms,omitempty"`
-	TTFTMS           int64   `json:"ttft_ms,omitempty"`
-	TotalMS          int64   `json:"total_ms"`
-	TPOTMS           float64 `json:"tpot_ms,omitempty"`
-	OTPS             float64 `json:"otps,omitempty"`
-	PromptTokens     int     `json:"prompt_tokens,omitempty"`
-	CompletionTokens int     `json:"completion_tokens,omitempty"`
-	CachedTokens     int     `json:"cached_tokens,omitempty"`
-	ReasoningTokens  int     `json:"reasoning_tokens,omitempty"`
-	Chunks           int     `json:"chunks,omitempty"`
-	Error            string  `json:"error,omitempty"`
-	StartedAt        string  `json:"started_at,omitempty"`
-	AnswerOK         *bool   `json:"answer_ok,omitempty"`
+	TTFBMS           int64     `json:"ttfb_ms,omitempty"`
+	TTFTMS           int64     `json:"ttft_ms,omitempty"`
+	TotalMS          int64     `json:"total_ms"`
+	TPOTMS           float64   `json:"tpot_ms,omitempty"`
+	OTPS             float64   `json:"otps,omitempty"`
+	PromptTokens     int       `json:"prompt_tokens,omitempty"`
+	CompletionTokens int       `json:"completion_tokens,omitempty"`
+	CachedTokens     int       `json:"cached_tokens,omitempty"`
+	ReasoningTokens  int       `json:"reasoning_tokens,omitempty"`
+	Chunks           int       `json:"chunks,omitempty"`
+	Error            string    `json:"error,omitempty"`
+	StartedAt        string    `json:"started_at,omitempty"`
+	AnswerOK         *bool     `json:"answer_ok,omitempty"`
+	Conn             *ConnJSON `json:"conn,omitempty"`
 }
 
 // requestJSON converts one per-request observation. Failed requests carry
@@ -167,6 +195,7 @@ func requestJSON(m registry.Metrics) RequestJSON {
 	if !m.Started.IsZero() {
 		j.StartedAt = m.Started.UTC().Format(time.RFC3339Nano)
 	}
+	j.Conn = connJSON(m.Conn)
 	if m.Asserted {
 		ok := m.AssertOK
 		j.AnswerOK = &ok
@@ -198,7 +227,11 @@ type BenchmarkJSONReport struct {
 	TotalRequests     int             `json:"total_requests"` // iterations * concurrency
 	Failed            int             `json:"failed"`
 	Errors            []string        `json:"errors,omitempty"` // per-request error text of failed requests
-	TTFB              *StatsJSON      `json:"ttfb,omitempty"`   // omitted when !stream
+	ConnTurns         int             `json:"conn_turns,omitempty"`
+	ConnReused        int             `json:"conn_reused,omitempty"`
+	ConnNew           int             `json:"conn_new,omitempty"`
+	ConnRetried       int             `json:"conn_retried,omitempty"`
+	TTFB              *StatsJSON      `json:"ttfb,omitempty"` // omitted when !stream
 	TTFT              *StatsJSON      `json:"ttft,omitempty"`
 	Total             StatsJSON       `json:"total"`
 	TPOT              *StatsJSON      `json:"tpot,omitempty"` // throughput mode, streamed
@@ -249,6 +282,10 @@ func (r BenchmarkReport) JSON(model, baseURL, apiFormat string) BenchmarkJSONRep
 		TotalRequests:     r.TotalRequests,
 		Failed:            r.Failed,
 		Errors:            r.Errors,
+		ConnTurns:         r.ConnTurns,
+		ConnReused:        r.ConnReused,
+		ConnNew:           r.ConnNew,
+		ConnRetried:       r.ConnRetried,
 		Total:             statsJSON(r.Total),
 		InputTokens:       r.InputTokens,
 		InputTokensPerSec: r.InputTokensPerSec,
@@ -544,21 +581,23 @@ type SoakJSONClassCount struct {
 
 // SoakJSONFailure is one failed soak turn in JSON form.
 type SoakJSONFailure struct {
-	ElapsedMS int64  `json:"elapsed_ms"`
-	Turn      int    `json:"turn"`
-	Long      bool   `json:"long,omitempty"`
-	Class     string `json:"class"`
-	TotalMS   int64  `json:"total_ms"`
-	Detail    string `json:"detail,omitempty"`
+	ElapsedMS int64     `json:"elapsed_ms"`
+	Turn      int       `json:"turn"`
+	Long      bool      `json:"long,omitempty"`
+	Class     string    `json:"class"`
+	TotalMS   int64     `json:"total_ms"`
+	Detail    string    `json:"detail,omitempty"`
+	Conn      *ConnJSON `json:"conn,omitempty"`
 }
 
 // SoakJSONProbe is one idle-probe outcome in JSON form.
 type SoakJSONProbe struct {
-	AtMS    int64  `json:"at_ms"`
-	GapMS   int64  `json:"gap_ms"`
-	Turn    int    `json:"turn"`
-	Class   string `json:"class"`
-	TotalMS int64  `json:"total_ms"`
+	AtMS    int64     `json:"at_ms"`
+	GapMS   int64     `json:"gap_ms"`
+	Turn    int       `json:"turn"`
+	Class   string    `json:"class"`
+	TotalMS int64     `json:"total_ms"`
+	Conn    *ConnJSON `json:"conn,omitempty"`
 }
 
 // SoakJSONBucket is one latency bucket in JSON form. P50MS is the p50 of
@@ -572,49 +611,57 @@ type SoakJSONBucket struct {
 
 // SoakJSONReport is one soak session in JSON form.
 type SoakJSONReport struct {
-	Model      string               `json:"model"`
-	BaseURL    string               `json:"base_url"`
-	APIFormat  string               `json:"api_format"`
-	CaseID     string               `json:"case_id"`
-	DurationMS int64                `json:"duration_ms"`
-	IntervalMS int64                `json:"interval_ms"`
-	StallMS    int64                `json:"stall_ms"`
-	LongEvery  int                  `json:"long_every"`
-	Turns      int                  `json:"turns"`
-	Ok         int                  `json:"ok_turns"`
-	Failed     int                  `json:"failed_turns"`
-	LongTurns  int                  `json:"long_turns"`
-	Aborted    bool                 `json:"aborted"`
-	Classes    []SoakJSONClassCount `json:"classes"`
-	Failures   []SoakJSONFailure    `json:"failures,omitempty"`
-	Probes     []SoakJSONProbe      `json:"idle_probes,omitempty"`
-	Buckets    []SoakJSONBucket     `json:"latency_buckets"`
-	OkP50MS    int64                `json:"ok_total_p50_ms,omitempty"`
-	ElapsedMS  int64                `json:"elapsed_ms"`
+	Model       string               `json:"model"`
+	BaseURL     string               `json:"base_url"`
+	APIFormat   string               `json:"api_format"`
+	CaseID      string               `json:"case_id"`
+	DurationMS  int64                `json:"duration_ms"`
+	IntervalMS  int64                `json:"interval_ms"`
+	StallMS     int64                `json:"stall_ms"`
+	LongEvery   int                  `json:"long_every"`
+	Turns       int                  `json:"turns"`
+	Ok          int                  `json:"ok_turns"`
+	Failed      int                  `json:"failed_turns"`
+	LongTurns   int                  `json:"long_turns"`
+	Aborted     bool                 `json:"aborted"`
+	ConnTurns   int                  `json:"conn_turns,omitempty"`
+	ConnReused  int                  `json:"conn_reused,omitempty"`
+	ConnNew     int                  `json:"conn_new,omitempty"`
+	ConnRetried int                  `json:"conn_retried,omitempty"`
+	Classes     []SoakJSONClassCount `json:"classes"`
+	Failures    []SoakJSONFailure    `json:"failures,omitempty"`
+	Probes      []SoakJSONProbe      `json:"idle_probes,omitempty"`
+	Buckets     []SoakJSONBucket     `json:"latency_buckets"`
+	OkP50MS     int64                `json:"ok_total_p50_ms,omitempty"`
+	ElapsedMS   int64                `json:"elapsed_ms"`
 }
 
 // SoakJSON converts a soak report into machine-readable form.
 func (r SoakReport) SoakJSON(model, baseURL, apiFormat string) SoakJSONReport {
 	j := SoakJSONReport{
-		Model:      model,
-		BaseURL:    baseURL,
-		APIFormat:  apiFormat,
-		CaseID:     r.CaseID,
-		DurationMS: r.Planned.Milliseconds(),
-		IntervalMS: r.Interval.Milliseconds(),
-		StallMS:    r.Stall.Milliseconds(),
-		LongEvery:  r.LongEvery,
-		Turns:      r.Turns,
-		Ok:         r.Ok,
-		Failed:     r.Failed,
-		LongTurns:  r.LongTurns,
-		Aborted:    r.Aborted,
-		OkP50MS:    r.OkTotalP50.Milliseconds(),
-		ElapsedMS:  r.Elapsed.Milliseconds(),
-		Classes:    make([]SoakJSONClassCount, 0, len(r.ClassCounts)),
-		Failures:   make([]SoakJSONFailure, 0, len(r.Failures)),
-		Probes:     make([]SoakJSONProbe, 0, len(r.Probes)),
-		Buckets:    make([]SoakJSONBucket, 0, len(r.Buckets)),
+		Model:       model,
+		BaseURL:     baseURL,
+		APIFormat:   apiFormat,
+		CaseID:      r.CaseID,
+		DurationMS:  r.Planned.Milliseconds(),
+		IntervalMS:  r.Interval.Milliseconds(),
+		StallMS:     r.Stall.Milliseconds(),
+		LongEvery:   r.LongEvery,
+		Turns:       r.Turns,
+		Ok:          r.Ok,
+		Failed:      r.Failed,
+		LongTurns:   r.LongTurns,
+		Aborted:     r.Aborted,
+		ConnTurns:   r.ConnTurns,
+		ConnReused:  r.ConnReused,
+		ConnNew:     r.ConnNew,
+		ConnRetried: r.ConnRetried,
+		OkP50MS:     r.OkTotalP50.Milliseconds(),
+		ElapsedMS:   r.Elapsed.Milliseconds(),
+		Classes:     make([]SoakJSONClassCount, 0, len(r.ClassCounts)),
+		Failures:    make([]SoakJSONFailure, 0, len(r.Failures)),
+		Probes:      make([]SoakJSONProbe, 0, len(r.Probes)),
+		Buckets:     make([]SoakJSONBucket, 0, len(r.Buckets)),
 	}
 	for _, c := range r.ClassCounts {
 		j.Classes = append(j.Classes, SoakJSONClassCount{Class: string(c.Class), Count: c.Count})
@@ -626,6 +673,7 @@ func (r SoakReport) SoakJSON(model, baseURL, apiFormat string) SoakJSONReport {
 			Long:      f.Long,
 			Class:     string(f.Class),
 			TotalMS:   f.Total.Milliseconds(),
+			Conn:      connJSON(f.Conn),
 		}
 		if f.Err != nil {
 			jf.Detail = f.Err.Error()
@@ -639,6 +687,7 @@ func (r SoakReport) SoakJSON(model, baseURL, apiFormat string) SoakJSONReport {
 			Turn:    p.Turn,
 			Class:   string(p.Class),
 			TotalMS: p.Total.Milliseconds(),
+			Conn:    connJSON(p.Conn),
 		})
 	}
 	for _, b := range r.Buckets {
@@ -868,4 +917,59 @@ func BuildSanityJSON(model, baseURL, apiFormat string, results []SanityCaseResul
 
 func hasSanityEvidence(ex registry.Exchange) bool {
 	return ex.HTTPStatus != 0 || len(ex.Request) > 0 || ex.Raw != "" || ex.Err != "" || ex.Finish != "" || len(ex.Usage) > 0
+}
+
+// CacheTTLJSONReport is one cache TTL/eviction probe run in JSON form.
+type CacheTTLJSONReport struct {
+	Model      string           `json:"model"`
+	BaseURL    string           `json:"base_url"`
+	APIFormat  string           `json:"api_format"`
+	CaseID     string           `json:"case_id"`
+	Design     string           `json:"design"`
+	WarmWaitMS int64            `json:"warm_wait_ms"`
+	TTLWaitMS  int64            `json:"ttl_wait_ms"`
+	Probes     []CacheProbeJSON `json:"probes"`
+	Verdict    string           `json:"verdict"`
+	Reasons    []string         `json:"reasons,omitempty"`
+	Failed     int              `json:"failed"`
+	ElapsedMS  int64            `json:"elapsed_ms"`
+}
+
+// CacheTTLJSON converts a TTL/eviction report into machine-readable form.
+func (r CacheTTLReport) CacheTTLJSON(model, baseURL, apiFormat string) CacheTTLJSONReport {
+	j := CacheTTLJSONReport{
+		Model:      model,
+		BaseURL:    baseURL,
+		APIFormat:  apiFormat,
+		CaseID:     r.CaseID,
+		Design:     "ttl",
+		WarmWaitMS: r.WarmWait.Milliseconds(),
+		TTLWaitMS:  r.TTLWait.Milliseconds(),
+		Verdict:    r.Verdict,
+		Reasons:    r.Reasons,
+		Failed:     r.Failed,
+		ElapsedMS:  r.Elapsed.Milliseconds(),
+		Probes:     make([]CacheProbeJSON, 0, len(r.Probes)),
+	}
+	for _, p := range r.Probes {
+		jp := CacheProbeJSON{
+			Group:         p.Group,
+			Phase:         p.Phase,
+			Branch:        p.Branch,
+			InputTokens:   p.InputTokens,
+			Cached:        p.Cached,
+			CacheWrite:    p.CacheWrite,
+			HitObserved:   p.HitObserved,
+			InputObserved: p.InputObserved,
+			AssertOK:      p.AssertOK,
+			TTFBMS:        p.TTFB.Milliseconds(),
+			TTFTMS:        p.TTFT.Milliseconds(),
+			TotalMS:       p.Total.Milliseconds(),
+		}
+		if p.Err != nil {
+			jp.Error = p.Err.Error()
+		}
+		j.Probes = append(j.Probes, jp)
+	}
+	return j
 }

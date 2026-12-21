@@ -54,6 +54,11 @@ type BenchmarkReport struct {
 	Incomplete  int
 	InFlight    IntSummary
 	AchievedRPS float64
+	// Connection reuse observability (httptrace GotConn events).
+	ConnTurns   int // samples with a connection observation
+	ConnReused  int // samples that reused at least one connection
+	ConnNew     int // samples that opened at least one new connection
+	ConnRetried int // samples where net/http retried after acquiring another conn
 }
 
 // RunBenchmark runs the benchmark case `iterations` times, each time with
@@ -206,6 +211,10 @@ func FormatBenchmarkReport(r BenchmarkReport) string {
 			fmt.Fprintf(&b, "    Cache:  %d/%d prompt tokens (%.1f%%) read from cache\n",
 				r.CachedTokens, r.InputTokens, 100*r.CacheHitRate)
 		}
+	}
+	if r.ConnTurns > 0 {
+		fmt.Fprintf(&b, "    Conn:   reused %d/%d, new %d, retried %d\n",
+			r.ConnReused, r.ConnTurns, r.ConnNew, r.ConnRetried)
 	}
 	fmt.Fprintf(&b, "    RPS:    %.1f req/s\n", r.RPS)
 	fmt.Fprintf(&b, "    Failed: %d/%d\n", r.Failed, r.TotalRequests)

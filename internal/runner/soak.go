@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"llm-api-test/internal/httpx"
 	"llm-api-test/internal/registry"
 )
 
@@ -109,6 +110,7 @@ type SoakFailure struct {
 	Class   registry.SoakClass
 	Err     error
 	Total   time.Duration
+	Conn    httpx.ConnSnapshot
 }
 
 // SoakProbeResult is the outcome of one idle probe: the first turn after the
@@ -119,6 +121,7 @@ type SoakProbeResult struct {
 	Turn  int
 	Class registry.SoakClass
 	Total time.Duration
+	Conn  httpx.ConnSnapshot
 }
 
 // SoakClassCount is one class's tally.
@@ -153,6 +156,11 @@ type SoakReport struct {
 	Buckets     []SoakBucket
 	OkTotalP50  time.Duration
 	Elapsed     time.Duration
+	// Connection reuse observability (httptrace GotConn events).
+	ConnTurns   int // turns with a connection observation
+	ConnReused  int // turns that reused at least one connection
+	ConnNew     int // turns that opened at least one new connection
+	ConnRetried int // turns where net/http retried after acquiring another conn
 }
 
 const soakBucketCount = 6
@@ -255,6 +263,18 @@ func RunSoak(ctx context.Context, sc registry.SoakCase, model string, opts SoakO
 		if obs.Long {
 			rep.LongTurns++
 		}
+		if obs.Conn.Attempts > 0 {
+			rep.ConnTurns++
+			if obs.Conn.Reused > 0 {
+				rep.ConnReused++
+			}
+			if obs.Conn.New > 0 {
+				rep.ConnNew++
+			}
+			if obs.Conn.Retried {
+				rep.ConnRetried++
+			}
+		}
 		bi := int(float64(elapsed) / float64(opts.Duration) * soakBucketCount)
 		if bi >= soakBucketCount {
 			bi = soakBucketCount - 1
@@ -269,13 +289,14 @@ func RunSoak(ctx context.Context, sc registry.SoakCase, model string, opts SoakO
 			rep.Failed++
 			failed.Store(int32(rep.Failed))
 			rep.Failures = append(rep.Failures, SoakFailure{
-				Elapsed: elapsed, Turn: turnNo, Long: obs.Long, Class: obs.Class, Err: obs.Err, Total: obs.Total,
+				Elapsed: elapsed, Turn: turnNo, Long: obs.Long, Class: obs.Class, Err: obs.Err, Total: obs.Total, Conn: obs.Conn,
 			})
 		}
 		if pending != nil {
 			pending.Turn = turnNo
 			pending.Class = obs.Class
 			pending.Total = obs.Total
+			pending.Conn = obs.Conn
 			rep.Probes = append(rep.Probes, *pending)
 			pending = nil
 		}
@@ -355,6 +376,28 @@ func FormatDur(d time.Duration) string {
 	}
 }
 
+// connLabel summarizes one request's connection-level observation for the
+// soak text report.
+func connLabel(c httpx.ConnSnapshot) string {
+	if c.Attempts == 0 {
+		return ""
+	}
+	idle := ""
+	if c.WasIdle && c.IdleMS > 0 {
+		idle = " idle " + FormatDur(time.Duration(c.IdleMS)*time.Millisecond)
+	}
+	switch {
+	case c.Retried:
+		return fmt.Sprintf("conn retried (%d attempts%s)", c.Attempts, idle)
+	case c.Reused > 0:
+		return "conn reused" + idle
+	case c.New > 0:
+		return "conn new"
+	default:
+		return ""
+	}
+}
+
 // FormatSoakReport renders the text report.
 func FormatSoakReport(r SoakReport) string {
 	var b strings.Builder
@@ -375,6 +418,10 @@ func FormatSoakReport(r SoakReport) string {
 		}
 		fmt.Fprintf(&b, "    by class: %s\n", strings.Join(parts, " "))
 	}
+	if r.ConnTurns > 0 {
+		fmt.Fprintf(&b, "    conn: reused %d/%d turns, new %d, retried %d\n",
+			r.ConnReused, r.ConnTurns, r.ConnNew, r.ConnRetried)
+	}
 	if r.Ok > 0 {
 		fmt.Fprintf(&b, "    ok total: p50=%s\n", r.OkTotalP50.Round(time.Millisecond))
 	}
@@ -385,15 +432,23 @@ func FormatSoakReport(r SoakReport) string {
 			if f.Long {
 				long = " (long)"
 			}
-			fmt.Fprintf(&b, "      t+%-8s turn %-4d %s%s  %v\n",
-				FormatDur(f.Elapsed), f.Turn, f.Class, long, f.Err)
+			extra := ""
+			if label := connLabel(f.Conn); label != "" {
+				extra = " [" + label + "]"
+			}
+			fmt.Fprintf(&b, "      t+%-8s turn %-4d %s%s  %v%s\n",
+				FormatDur(f.Elapsed), f.Turn, f.Class, long, f.Err, extra)
 		}
 	}
 	if len(r.Probes) > 0 {
 		b.WriteString("    idle probes:\n")
 		for _, p := range r.Probes {
-			fmt.Fprintf(&b, "      %s idle at t+%s -> turn %d: %s (%s)\n",
-				FormatDur(p.Gap), FormatDur(p.At), p.Turn, p.Class, p.Total.Round(time.Millisecond))
+			extra := ""
+			if label := connLabel(p.Conn); label != "" {
+				extra = ", " + label
+			}
+			fmt.Fprintf(&b, "      %s idle at t+%s -> turn %d: %s (%s%s)\n",
+				FormatDur(p.Gap), FormatDur(p.At), p.Turn, p.Class, p.Total.Round(time.Millisecond), extra)
 		}
 	}
 	if r.Ok > 0 {

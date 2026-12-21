@@ -60,6 +60,7 @@ func newThroughputCmd() *cobra.Command {
 			return nil
 		},
 	}
+	cmd.Flags().StringVar(&o.Scenario, "scenario", "", "run a scenario suite: short, long-input, long-output, reasoning, or all")
 	addBenchmarkFlags(cmd, &o)
 	return cmd
 }
@@ -124,13 +125,16 @@ func runBenchmark(cmd *cobra.Command, o benchOpts) int {
 		} else {
 			sc, ok := cases.ScenarioByName(o.Scenario)
 			if !ok {
-				fmt.Fprintf(errOut, "unknown --scenario %q (want short, long-input, long-output, or all)\n", o.Scenario)
+				fmt.Fprintf(errOut, "unknown --scenario %q (want short, long-input, long-output, reasoning, or all)\n", o.Scenario)
 				return 2
 			}
 			scenarios = []cases.Scenario{sc}
 		}
 		if !cmd.Flags().Changed("iterations") {
 			o.Iterations = 20
+			if o.Mode == "throughput" {
+				o.Iterations = 3 // reasoning/throughput scenarios are expensive
+			}
 		}
 		if !cmd.Flags().Changed("concurrency") {
 			o.Concurrency = 1

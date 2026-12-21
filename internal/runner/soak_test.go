@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"llm-api-test/internal/httpx"
 	"llm-api-test/internal/registry"
 )
 
@@ -271,5 +272,69 @@ func TestFormatSoakReport(t *testing.T) {
 		if !strings.Contains(text, want) {
 			t.Errorf("report missing %q:\n%s", want, text)
 		}
+	}
+}
+
+type connSoakCase struct {
+	n int
+}
+
+func (s *connSoakCase) ID() string   { return "stub:conn-soak" }
+func (s *connSoakCase) Desc() string { return "stub" }
+func (s *connSoakCase) RunTurn(_ context.Context, _ string, long bool, _ time.Duration) *registry.SoakTurn {
+	s.n++
+	conn := httpx.ConnSnapshot{Attempts: 1, New: 1}
+	if s.n > 1 {
+		conn = httpx.ConnSnapshot{Attempts: 1, Reused: 1, WasIdle: true, IdleMS: 5000}
+	}
+	return &registry.SoakTurn{Long: long, Class: registry.SoakOK, Total: 5 * time.Millisecond, Conn: conn}
+}
+
+func TestRunSoakConnObservability(t *testing.T) {
+	sc := &connSoakCase{}
+	rep := RunSoak(context.Background(), sc, "m", SoakOpts{
+		Duration: 60 * time.Millisecond, Interval: 10 * time.Millisecond, Stall: 50 * time.Millisecond,
+	}, []SoakProbe{{At: 25 * time.Millisecond, Gap: 15 * time.Millisecond}}, nil)
+	if rep.ConnTurns != rep.Turns || rep.ConnReused != rep.Turns-1 || rep.ConnNew != 1 || rep.ConnRetried != 0 {
+		t.Errorf("conn stats = turns %d reused %d new %d retried %d (of %d turns), want %d/%d/1/0",
+			rep.ConnTurns, rep.ConnReused, rep.ConnNew, rep.ConnRetried, rep.Turns, rep.Turns, rep.Turns-1)
+	}
+	if len(rep.Probes) != 1 || rep.Probes[0].Conn.IdleMS != 5000 || !rep.Probes[0].Conn.WasIdle {
+		t.Errorf("probe conn = %+v, want idle 5000ms reused connection", rep.Probes)
+	}
+	text := FormatSoakReport(rep)
+	if !strings.Contains(text, "conn: reused") || !strings.Contains(text, "conn reused idle 5s") {
+		t.Errorf("soak text missing connection info:\n%s", text)
+	}
+	j := rep.SoakJSON("m", "http://x", "chat")
+	if j.ConnTurns != rep.ConnTurns || j.ConnReused != rep.ConnReused || j.ConnNew != rep.ConnNew {
+		t.Errorf("json conn stats = %d/%d/%d, want %d/%d/%d", j.ConnTurns, j.ConnReused, j.ConnNew, rep.ConnTurns, rep.ConnReused, rep.ConnNew)
+	}
+	if len(j.Probes) != 1 || j.Probes[0].Conn == nil || j.Probes[0].Conn.IdleMS != 5000 {
+		t.Errorf("json probe conn = %+v, want idle_ms=5000", j.Probes)
+	}
+}
+
+func TestSoakRetryConnLabel(t *testing.T) {
+	rep := SoakReport{
+		CaseID:      "chat:soak",
+		Planned:     time.Minute,
+		Turns:       1,
+		Failed:      1,
+		ClassCounts: []SoakClassCount{{Class: registry.SoakConn, Count: 1}},
+		Failures: []SoakFailure{{
+			Turn: 1, Class: registry.SoakConn, Err: errors.New("reset"), Total: time.Second,
+			Conn: httpx.ConnSnapshot{Attempts: 2, Reused: 1, New: 1, WasIdle: true, IdleMS: 60000, Retried: true},
+		}},
+		ConnTurns: 1, ConnReused: 1, ConnNew: 1, ConnRetried: 1,
+	}
+	text := FormatSoakReport(rep)
+	if !strings.Contains(text, "conn: reused 1/1 turns, new 1, retried 1") ||
+		!strings.Contains(text, "conn retried (2 attempts idle 1m)") {
+		t.Errorf("retry conn label missing:\n%s", text)
+	}
+	j := rep.SoakJSON("m", "http://x", "chat")
+	if len(j.Failures) != 1 || j.Failures[0].Conn == nil || !j.Failures[0].Conn.Retried || j.Failures[0].Conn.Attempts != 2 {
+		t.Errorf("json failure conn = %+v, want retried attempts=2", j.Failures)
 	}
 }

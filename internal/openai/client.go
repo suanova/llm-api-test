@@ -54,7 +54,7 @@ func (c *Client) DoAuth(ctx context.Context, path string, body []byte, auth regi
 	if err != nil {
 		return nil, err
 	}
-	httpReq, err := http.NewRequestWithContext(gctx, http.MethodPost, c.BaseURL+path, bytes.NewReader(body))
+	httpReq, err := http.NewRequestWithContext(httpx.WithClientTrace(gctx), http.MethodPost, c.BaseURL+path, bytes.NewReader(body))
 	if err != nil {
 		if release != nil {
 			release()

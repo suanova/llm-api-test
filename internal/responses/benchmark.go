@@ -3,6 +3,7 @@ package responses
 import (
 	"context"
 
+	"llm-api-test/internal/httpx"
 	"llm-api-test/internal/registry"
 )
 
@@ -16,7 +17,14 @@ type BenchmarkCase struct {
 func (c *BenchmarkCase) ID() string   { return "responses:benchmark" }
 func (c *BenchmarkCase) Desc() string { return "POST /responses latency/throughput" }
 
-func (c *BenchmarkCase) Run(ctx context.Context, model, prompt string) *registry.Metrics {
+func (c *BenchmarkCase) Run(ctx context.Context, model, prompt string) (out *registry.Metrics) {
+	trace := httpx.NewConnTrace()
+	ctx = httpx.WithConnTrace(ctx, trace)
+	defer func() {
+		if out != nil {
+			out.Conn = trace.Snapshot()
+		}
+	}()
 	maxTokens := c.maxTokens
 	if maxTokens <= 0 {
 		maxTokens = 4096

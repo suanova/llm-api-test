@@ -5,7 +5,7 @@
 - 基线实测：`profiles/deepseek-flash.yaml` + `baselines/deepseek-flash/*.json`（2026-12-21 刷新 208 条 probe 与默认兼容用例；`feat/quality-sanity` 工作树，基础版本 `1d5111a`；latency/cache 仍为 2026-12-18 数据）。
 - 性质：字段层契约，不是通过清单。「请求被接受」不等于参数语义生效；不把通用平台 Schema 的全部枚举自动归给本型号。
 - 标记：`[C]` 通用采样/协议参数；`[M]` 模型能力相关；`[P]` 协议兼容/忽略字段。
-- 覆盖列：**参考包** = 参考包 `cases.json`（524 行素材，356 条启用素材）；**我们** = 当前 `llm-api-test`（默认 47 条 compat + 208 条 probe）。
+- 覆盖列：**参考包** = 参考包 `cases.json`（524 行素材，356 条启用素材）；**我们** = 当前 `llm-api-test`（默认 53 条 compat + 208 条 probe）。
 
 ## 1. 模型级能力（官方模型兼容表）
 
@@ -114,7 +114,7 @@
 | 思考 + 工具 | 支持；历史 reasoning_content/thinking 需正确回传；`thinking_required_tool` 类场景在参考包中单独验证 |
 | 中途插入工具调用 | Anthropic（/messages）与 Responses 支持在对话中间插入工具调用与 system 消息；Chat 不支持中途插入工具调用（支持中途插入 system） |
 | 参考包覆盖 | `tool_{True,False}(_closure)`、`multi_tool_*`（含 distinct receipts）、`tool_choice_{none,required,named}`（含 stream/closure）、`tool_schema_{duplicate,empty,invalid_name,max128,overlong_name,strict}`、`tool_thinking_*`、`custom_apply_patch*`、`compat_disable_parallel_tool_use`、`compat_parallel_tool_calls`、`compat_max_tool_calls`、`tool_missing_output`、`tool_orphan_output` |
-| 我们现状 | 每协议 `tool-call`/`tool-use` 基础闭环 + 默认 `multi-tool`（distinct receipts）+ 默认 `thinking-tool-*`（显式思考历史完整闭环）+ 能力 probe（tool_choice 模式、thinking+强制工具、三协议历史回传、name/schema 边界、strict 输出校验 `tool_args_schema_ok`、multi-tool、tool-history-continuation、custom/builtin、messages disable_parallel/cache_control）；剩余：缺失/孤儿工具输出负例 |
+| 我们现状 | 每协议 `tool-call`/`tool-use` 基础闭环 + 默认 `multi-tool`（distinct receipts）+ 默认 `thinking-tool-*`（显式思考历史完整闭环）+ 能力 probe（tool_choice 模式、thinking+强制工具、三协议历史回传、name/schema 边界、strict 输出校验 `tool_args_schema_ok`、multi-tool、tool-history-continuation、custom/builtin、messages disable_parallel/cache_control）；默认新增 `missing-tool-output` / `orphan-tool-output` 负例（三协议，预期 4xx） |
 
 ## 7. 多模态（图像理解，仅 deepseek-flash）
 
@@ -144,13 +144,13 @@
 
 ## 9. 覆盖对照与缺口汇总
 
-更新：2026-12-21 文本协议补齐后（47 默认 + 208 probe：44 采样边界 + 125 能力 + 39 视觉）。
+更新：2026-12-21 文本协议补齐与缺失/孤儿工具输出负例后（53 默认 + 208 probe：44 采样边界 + 125 能力 + 39 视觉）。
 
-| 能力域 | 参考包（356 启用素材） | 我们（47 默认 + 208 probe） | 剩余缺口 / 后续 |
+| 能力域 | 参考包（356 启用素材） | 我们（53 默认 + 208 probe） | 剩余缺口 / 后续 |
 |---|---|---|---|
-| 采样/通用参数 | temperature 0/2/-0.1/2.1、top_p 0/0.5/1.1、stop 16/17/too_many、logprobs/top_logprobs 0/20/21、user_id 9/512/513、penalties ignored | **已覆盖**：三协议 temperature 边界、top_p 0/1/1.1/0.5、stop 16/17/单值、logprobs 0/20/21、max tokens 0/-1 与 chat 上限 393216/393217、user_id/user 512/513/非法字符、penalties、stream/stream_options 校验 | temperature/top_p 分布语义、长上下文/上限档位 |
-| 思考/推理 | effort 全档位 + invalid + default/disabled + budget ignored + thinking_required_tool + tool_thinking | **已覆盖**：三协议 effort 档位与映射值（minimal/medium/xhigh/ultra）+ invalid、默认思考、chat `thinking` 开关、messages `thinking`/`budget_tokens` ignored、responses `summary`、思考+强制工具、三协议 reasoning/thinking 历史回传（tools present/missing、no-tools）、thinking-budget（`budget_exhausted`）、默认 `thinking-tool-*` 闭环；facts `reasoning_present` / `tool_call_present` / `budget_exhausted` | 语义断言（effort 档位是否改变 reasoning 长度/质量） |
-| 工具调用 | tool_choice 三模式、multi_tool、schema 5 种边界、strict、custom apply_patch、并行字段忽略、缺失/孤儿 output | **已覆盖**：三协议 tool_choice 模式、thinking+强制工具、三协议历史回传、tool name 128/129/非法/重名、空 schema、strict 输出校验（`tool_args_schema_ok`）、multi-tool、responses custom apply_patch / 未知 custom、builtin web_search、messages disable_parallel / tool cache_control、默认 multi-tool distinct receipts、默认 thinking-tool 闭环；facts `tool_call_present` | 缺失/孤儿 tool output 负例 |
+| 采样/通用参数 | temperature 0/2/-0.1/2.1、top_p 0/0.5/1.1、stop 16/17/too_many、logprobs/top_logprobs 0/20/21、user_id 9/512/513、penalties ignored | **已覆盖**：三协议 temperature 边界、top_p 0/1/1.1/0.5、stop 16/17/单值、logprobs 0/20/21、max tokens 0/-1 与 chat 上限 393216/393217、user_id/user 512/513/非法字符、penalties、stream/stream_options 校验；temperature/top_p 分布语义由 opt-in `semantics` 观察项记录（非 profile/门槛） | 长上下文/上限档位 |
+| 思考/推理 | effort 全档位 + invalid + default/disabled + budget ignored + thinking_required_tool + tool_thinking | **已覆盖**：三协议 effort 档位与映射值（minimal/medium/xhigh/ultra）+ invalid、默认思考、chat `thinking` 开关、messages `thinking`/`budget_tokens` ignored、responses `summary`、思考+强制工具、三协议 reasoning/thinking 历史回传（tools present/missing、no-tools）、thinking-budget（`budget_exhausted`）、默认 `thinking-tool-*` 闭环；facts `reasoning_present` / `tool_call_present` / `budget_exhausted`；effort 低/高档语义差异由 opt-in `semantics` 观察项记录（非 profile/门槛） | —（语义观察为 opt-in，不入准入门槛） |
+| 工具调用 | tool_choice 三模式、multi_tool、schema 5 种边界、strict、custom apply_patch、并行字段忽略、缺失/孤儿 output | **已覆盖**：三协议 tool_choice 模式、thinking+强制工具、三协议历史回传、tool name 128/129/非法/重名、空 schema、strict 输出校验（`tool_args_schema_ok`）、multi-tool、responses custom apply_patch / 未知 custom、builtin web_search、messages disable_parallel / tool cache_control、默认 multi-tool distinct receipts、默认 thinking-tool 闭环、默认 `missing-tool-output` / `orphan-tool-output` 负例（三协议）；facts `tool_call_present` | —（文本协议工具边界已覆盖） |
 | 结构化输出/解码 | json True/False、json_escape、invalid_response_format、responses text、verbosity | **已覆盖**：chat `response_format` json_object/json_schema/invalid；responses `text.format` text/json_object/json_schema/invalid + verbosity + top_logprobs 0/20/21；max token 边界；JSON 转义断言（`json_escape_ok`）；默认三协议截断终态（`truncation`）与 thinking-budget | —（文本协议结构化/截断项已覆盖） |
 | 视觉 | 50+ 条（格式/尺寸/角色/工具输出/错误源） | **已覆盖**：39 条 vision probe（内联 PNG/JPEG/GIF/WebP、detail low/high/auto/invalid、MIME mismatch、chat file_data、responses developer role、两图、corrupt、system/assistant 角色、responses missing/two sources；facts `image_answer_ok`） | 外部 URL 下载、Files API `file_id`、尺寸/数量上限、document/音视频输入、视觉质量评分（归 #1 多模态/声明项） |
 | 协议兼容字段 | responses `compat_*` 14 项、anthropic `compat_*` 7 项 + ignored 字段 | **已覆盖**：responses 14 个 compat 字段 probe；messages container/mcp_servers/service_tier/top_k/metadata user_id/other probe；默认冒烟 cache_control/prompt_cache_key 等 | anthropic 不支持 content block 类型、流式 custom tool call、mid-conversation system/tool 插入 |
@@ -160,7 +160,7 @@
 
 ## 10. 基线实测 vs 官方文档（2026-12-21 刷新，已知差异与注意点）
 
-2026-12-21 用 208 条 probe 对 DeepSeek 官方生成 `profiles/deepseek-flash.yaml`（154 accepted / 54 rejected）并回测 208/208 PASS；47 条默认兼容用例中仅已知的 `chat:invalid-param` FAIL。以下为与官方文档/通用预期的差异与实测确认（1–17 为 2026-12-18 记录，18–19 为 2026-12-21 增补）：
+2026-12-21 用 208 条 probe 对 DeepSeek 官方生成 `profiles/deepseek-flash.yaml`（154 accepted / 54 rejected）并回测 208/208 PASS；53 条默认兼容用例中仅已知的 `chat:invalid-param` FAIL。以下为与官方文档/通用预期的差异与实测确认（1–17 为 2026-12-18 记录，18–19 为 2026-12-21 增补）：
 
 1. **chat `max_completion_tokens` 被忽略**：官方字段是 `max_tokens`（1..393216）。实测：`max_completion_tokens` -1/0 → 200；`max_tokens` 0 → 400，-1 → 422。默认 `chat:invalid-param` 在官方基线为 FAIL（预期事实，不是工具故障）；`chat:probe-max-completion-tokens-0` accepted，`chat:probe-max-tokens-field-0` rejected 400 / `-field-below` rejected 422。
 2. **messages `temperature: 1.1` accepted**：符合 DeepSeek 官方 Anthropic 兼容表（[0,2]），不是通用 Anthropic 的 [0,1]；`-0.1` rejected。
@@ -182,3 +182,4 @@
 18. **文本协议补齐（2026-12-21）**：新增默认用例 `chat/responses/messages:multiturn`（两轮记忆 `ALPHA-7`）、`truncation`（32-token 上限：`finish_reason=length` / `response.incomplete` / `stop_reason=max_tokens`）、`multi-tool`（Shanghai/Beijing 两调用、distinct call ID 与收据 `RCPT_7A`/`RCPT_4B`）、`thinking-tool-call` / `thinking-tool-use`（显式 thinking + 完整工具历史闭环返回 `RCPT_91`）在官方基线全部 PASS；默认用例唯一非 PASS 仍为 `chat:invalid-param`。
 19. **新增探针（2026-12-21）**：responses/messages 思考历史与 chat 一致——带 tools 时 reasoning item / thinking block 存在则 accepted，缺失则 rejected 400，no-tools 历史 accepted；三协议 `tool-history-continuation`（历史中间带已完成工具调用/结果，随后继续一轮）均 accepted 200；三协议 thinking-budget（32-token cap）均 accepted 且 `reasoning_present: true`、`budget_exhausted: true`；chat/responses JSON 转义断言均 accepted 且 `json_escape_ok: true`（prompt 中的 `quote` 目标最终定为 `"hi"` 以避免首次歧义）；chat strict 强制工具调用 accepted 且 `tool_args_schema_ok: true`。
 
+20. **缺失/孤儿工具输出负例（2026-12-21）**：新增默认负例 `missing-tool-output` 与 `orphan-tool-output`（三协议各 2 条，共 6 条，预期拒绝）。DeepSeek 官方对 6 条均返回 400 `invalid_request_error`（chat 缺 tool result / 孤立 tool message；responses 缺 function_call_output / 孤立 function_call_output；messages 缺 tool_result / 孤立 tool_result）；默认兼容基线与 profile 自检已刷新（53 默认 + 208 probe），chat 仍仅 `chat:invalid-param` FAIL。

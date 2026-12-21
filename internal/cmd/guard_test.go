@@ -34,6 +34,7 @@ func TestContractReviewGateBlocksLiveCommands(t *testing.T) {
 	commands := [][]string{
 		{"compatibility", "chat:basic"},
 		{"sanity", "--api-format", "chat"},
+		{"semantics", "--api-format", "chat"},
 		{"latency", "--iterations", "1", "--concurrency", "1"},
 		{"throughput", "--iterations", "1", "--concurrency", "1"},
 		{"latency", "--scenario", "gate", "--tier", "lt6k"},
@@ -174,6 +175,7 @@ func TestOutFileRefusesOverwriteAllCommands(t *testing.T) {
 	commands := [][]string{
 		{"compatibility", "chat:basic"},
 		{"sanity", "--api-format", "chat"},
+		{"semantics", "--api-format", "chat"},
 		{"latency", "--iterations", "1", "--concurrency", "1"},
 		{"throughput", "--iterations", "1", "--concurrency", "1"},
 		{"latency", "--scenario", "gate", "--tier", "lt6k"},

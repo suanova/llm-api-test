@@ -379,7 +379,8 @@ func TestFormat(t *testing.T) {
 		"messages:probe-image-png", "messages:probe-image-jpeg", "messages:probe-image-gif", "messages:probe-image-webp",
 		"messages:probe-image-mime-mismatch", "messages:probe-two-images", "messages:probe-image-corrupt",
 		"messages:probe-image-role-system", "messages:probe-image-role-assistant",
-		"messages:auth-invalid", "messages:auth-missing", "messages:missing-model", "messages:missing-required", "messages:invalid-param"}
+		"messages:auth-invalid", "messages:auth-missing", "messages:missing-model", "messages:missing-required", "messages:invalid-param",
+		"messages:missing-tool-output", "messages:orphan-tool-output"}
 	if len(cases) != len(want) {
 		t.Fatalf("got %d cases, want %d", len(cases), len(want))
 	}
@@ -868,6 +869,36 @@ func TestMessagesNegativeCasesRejected(t *testing.T) {
 		{"messages:invalid-param", 400, func(t *testing.T, _ *http.Request, body map[string]any) {
 			if body["max_tokens"] != float64(-1) {
 				t.Errorf("max_tokens = %v, want -1", body["max_tokens"])
+			}
+		}},
+		{"messages:missing-tool-output", 400, func(t *testing.T, _ *http.Request, body map[string]any) {
+			msgs, _ := body["messages"].([]any)
+			if len(msgs) != 3 {
+				t.Fatalf("messages = %v, want 3 entries", body["messages"])
+			}
+			assistant, _ := msgs[1].(map[string]any)
+			blocks, _ := assistant["content"].([]any)
+			if len(blocks) != 1 {
+				t.Fatalf("assistant content = %v, want one tool_use block", assistant["content"])
+			}
+			block, _ := blocks[0].(map[string]any)
+			if block["type"] != "tool_use" || block["id"] != "toolu_missing" {
+				t.Errorf("assistant block = %v, want tool_use toolu_missing", block)
+			}
+		}},
+		{"messages:orphan-tool-output", 400, func(t *testing.T, _ *http.Request, body map[string]any) {
+			msgs, _ := body["messages"].([]any)
+			if len(msgs) != 1 {
+				t.Fatalf("messages = %v, want 1 entry", body["messages"])
+			}
+			first, _ := msgs[0].(map[string]any)
+			blocks, _ := first["content"].([]any)
+			if len(blocks) != 1 {
+				t.Fatalf("user content = %v, want one tool_result block", first["content"])
+			}
+			block, _ := blocks[0].(map[string]any)
+			if block["type"] != "tool_result" || block["tool_use_id"] != "toolu_orphan" {
+				t.Errorf("user block = %v, want tool_result toolu_orphan", block)
 			}
 		}},
 	}

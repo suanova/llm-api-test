@@ -39,9 +39,11 @@ func TestDetectKind(t *testing.T) {
 	}{
 		{"compat", `{"model":"m","api_format":"chat","stream":true,"cases":[]}`, KindCompatibility},
 		{"sanity", `{"model":"m","api_format":"chat","suite":"sanity-v1","cases":[],"domains":[]}`, KindSanity},
+		{"semantics", `{"model":"m","api_format":"chat","suite":"semantics-v1","facts":{}}`, KindSemantics},
 		{"benchmark", `{"model":"m","api_format":"chat","mode":"latency","total_requests":10}`, KindBenchmark},
 		{"cache-session", `{"model":"m","api_format":"chat","design":"session","turns":[]}`, KindCacheSession},
 		{"cache-groups", `{"model":"m","api_format":"chat","design":"groups","phases":[]}`, KindCacheGroups},
+		{"cache-ttl", `{"model":"m","api_format":"chat","design":"ttl","probes":[]}`, KindCacheTTL},
 		{"gate", `{"model":"m","api_format":"chat","scenario":"gate","thresholds":{}}`, KindGate},
 		{"soak", `{"model":"m","api_format":"chat","interval_ms":1000,"turns":1}`, KindSoak},
 	}
@@ -488,5 +490,95 @@ func TestPackageZipRefusesSecret(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "evidence.zip")); !os.IsNotExist(err) {
 		t.Errorf("evidence.zip exists after refused packaging (stat err %v)", err)
+	}
+}
+
+func TestExportCacheTTL(t *testing.T) {
+	dir := t.TempDir()
+	reports := []runner.CacheTTLJSONReport{
+		{Model: "m1", BaseURL: "https://api.example.com/v1", APIFormat: "chat", CaseID: "chat:cache-groups", Design: "ttl", TTLWaitMS: 300000, Verdict: "cache retained", Reasons: []string{"after-wait cached 1000"}, Failed: 0},
+		{Model: "m1", BaseURL: "https://api.example.com/v1", APIFormat: "responses", CaseID: "responses:cache-groups", Design: "ttl", TTLWaitMS: 300000, Verdict: "cache expired", Failed: 0},
+	}
+	input := writeJSONFile(t, dir, "ttl.json", reports)
+	outDir := filepath.Join(dir, "pkg")
+	res, err := Export(Options{OutDir: outDir, Inputs: []string{input}, GeneratedAt: time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)})
+	if err != nil {
+		t.Fatalf("Export error = %v", err)
+	}
+	if res.DiffRows != 1 {
+		t.Fatalf("DiffRows = %d, want 1 (only retained TTL)", res.DiffRows)
+	}
+	scoreBytes, err := os.ReadFile(filepath.Join(outDir, "scorecard.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sc Scorecard
+	if err := json.Unmarshal(scoreBytes, &sc); err != nil {
+		t.Fatal(err)
+	}
+	if sc.Totals.CacheRuns != 2 || sc.Totals.CacheTTLNotExpired != 1 {
+		t.Errorf("totals = %+v, want cache_runs=2 cache_ttl_not_expired=1", sc.Totals)
+	}
+	if len(sc.Cache) != 2 || sc.Cache[0].Design != "ttl" || sc.Cache[0].TTLWaitMS != 300000 {
+		t.Errorf("cache scores = %+v", sc.Cache)
+	}
+	csvBytes, err := os.ReadFile(filepath.Join(outDir, "diffs.csv"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(csvBytes), "cache:ttl:chat:m1") || !strings.Contains(string(csvBytes), "cache retained") {
+		t.Errorf("diffs.csv missing ttl retained row:\n%s", csvBytes)
+	}
+	if strings.Contains(string(csvBytes), "responses") {
+		t.Errorf("expired ttl report must not produce a diff row:\n%s", csvBytes)
+	}
+	reportMD, err := os.ReadFile(filepath.Join(outDir, "report.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(reportMD), "ttl") || !strings.Contains(string(reportMD), "cache retained") {
+		t.Errorf("report.md missing ttl row:\n%s", reportMD)
+	}
+}
+
+func TestExportSemanticsObservation(t *testing.T) {
+	dir := t.TempDir()
+	reports := []runner.SemanticsJSONReport{{
+		Model: "m1", BaseURL: "https://api.example.com/v1", APIFormat: "chat", Suite: runner.SemanticsSuite,
+		Facts: map[string]string{
+			"high_effort_reasoning": "more",
+			"temp_high_varies":      "true",
+		},
+		Failed: 0,
+	}}
+	input := writeJSONFile(t, dir, "semantics.json", reports)
+	outDir := filepath.Join(dir, "pkg")
+	res, err := Export(Options{OutDir: outDir, Inputs: []string{input}, GeneratedAt: time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)})
+	if err != nil {
+		t.Fatalf("Export error = %v", err)
+	}
+	if res.DiffRows != 0 {
+		t.Errorf("DiffRows = %d, want 0 (semantics is observation-only)", res.DiffRows)
+	}
+	scoreBytes, err := os.ReadFile(filepath.Join(outDir, "scorecard.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sc Scorecard
+	if err := json.Unmarshal(scoreBytes, &sc); err != nil {
+		t.Fatal(err)
+	}
+	if sc.Totals.SemanticsRuns != 1 || sc.Totals.SemanticsFailed != 0 {
+		t.Errorf("semantics totals = %+v", sc.Totals)
+	}
+	if len(sc.Semantics) != 1 || sc.Semantics[0].Facts["high_effort_reasoning"] != "more" {
+		t.Errorf("semantics scores = %+v", sc.Semantics)
+	}
+	reportMD, err := os.ReadFile(filepath.Join(outDir, "report.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(reportMD), "参数语义观察") || !strings.Contains(string(reportMD), "high_effort_reasoning=more") {
+		t.Errorf("report.md missing semantics section:\n%s", reportMD)
 	}
 }

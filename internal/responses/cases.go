@@ -47,6 +47,9 @@ func Format() registry.Format {
 		Sanity: func(p registry.Params) registry.SanityCase {
 			return &SanityCase{client: New(p.Config.BaseURL, p.Config.APIKey, p.Debug, false), maxTokens: p.MaxOutputTokens, reasoningEffort: p.ReasoningEffort} // always non-streamed
 		},
+		Semantics: func(p registry.Params) registry.SemanticCase {
+			return &SemanticCase{client: New(p.Config.BaseURL, p.Config.APIKey, p.Debug, false)} // always non-streamed
+		},
 		Cache: func(p registry.Params) registry.CacheCase {
 			return &CacheCase{client: New(p.Config.BaseURL, p.Config.APIKey, p.Debug, false), reasoningEffort: p.ReasoningEffort} // always non-streamed
 		},

@@ -75,5 +75,36 @@ func negativeCases(client *Client) []registry.CompatCase {
 				b["max_completion_tokens"] = -1
 				return b
 			}},
+		&negativeCase{client: client, id: "chat:missing-tool-output", name: "missing-tool-output",
+			desc: "POST /v1/chat/completions rejects an assistant tool call without a tool result",
+			body: func(model string) map[string]any {
+				b := base(model)
+				b["messages"] = []any{
+					map[string]any{"role": "user", "content": "Record a receipt."},
+					map[string]any{
+						"role":    "assistant",
+						"content": "",
+						"tool_calls": []any{map[string]any{
+							"id":   "call_missing",
+							"type": "function",
+							"function": map[string]any{
+								"name":      "record",
+								"arguments": "{}",
+							},
+						}},
+					},
+				}
+				return b
+			}},
+		&negativeCase{client: client, id: "chat:orphan-tool-output", name: "orphan-tool-output",
+			desc: "POST /v1/chat/completions rejects a tool message without a matching tool call",
+			body: func(model string) map[string]any {
+				b := base(model)
+				b["messages"] = []any{
+					map[string]any{"role": "user", "content": "Record a receipt."},
+					map[string]any{"role": "tool", "tool_call_id": "call_orphan", "content": "synthetic"},
+				}
+				return b
+			}},
 	}
 }
