@@ -644,17 +644,62 @@ stalls, sustained-load 5xx/429s, and latency drift.
 Report and exit-code conventions match the other commands: `-o report.json`
 writes JSON (one object per model/format), and any failed turn exits `1`.
 
+## Acceptance report export
+
+`report` combines machine-readable reports written by `-o` into a deterministic
+acceptance package for the onboarding standard (E-4/E-5 deliverables). It does
+not send requests itself and never overwrites an existing work directory.
+
+```bash
+./llm-api-test report --out-dir acceptance/run1 \
+  --supplier Acme --channel acme-main \
+  --baseline baseline-compat.json \
+  compat.json sanity.json gate.json cache.json
+```
+
+- `--out-dir` is required and must not exist (each run/retest uses a new work
+  directory).
+- positional inputs are any reports produced by `-o`; the report type
+  (`compatibility`, `sanity`, `benchmark`, `cache-session`, `cache-groups`,
+  `gate`, `soak`) is detected automatically.
+- `--baseline` (repeatable) accepts baseline reports for comparison; compat and
+  sanity cases are matched by format + case ID and marked `PASS`/`FAIL` or
+  `NO_BASELINE`/`基线共有` in the diff table.
+- output:
+  - `scorecard.json` — deterministic per-run summary (compat pass/fail/probe
+    counts, sanity domains, gate/cache/soak/benchmark totals and findings)
+  - `report.md` — E-5 admission report draft with the standard sections
+    (test object/frozen config, time window, compatibility/sanity/gate/cache/
+    benchmark/soak tables, missing/incomparable markers, diff summary,
+    evidence index); incomplete declarations/commitments/billing stay marked
+    for manual completion
+  - `decision-record.md` — E-6 decision-record draft with per-entry
+    preliminary conclusions (P1/P2 counts, gate/cache facts, baseline-shared
+    notes) and manual-confirmation placeholders for final decision/signatures
+  - `diffs.csv` — E-4 diff/remediation table (case ID, protocol, baseline vs
+    supplier result, difference, P1/P2 priority, impact, remediation,
+    acceptance condition, status, evidence path)
+  - `evidence/layers/` — sanitized copies of the input reports plus the
+    scorecard
+  - `evidence/requests/` — per-case sanitized request/response/SSE evidence
+  - `evidence/diffs/diffs.csv` — copy of the remediation table
+  - `evidence/manifest.json` — sorted file list with byte sizes and SHA256
+- sanitization redacts credential-like JSON keys (`api_key`, `authorization`,
+  `x-api-key`, ...), `Bearer` tokens, `sk-...` tokens and URL credentials/query
+  secrets before anything enters the package.
+
 ## Project layout
 
 ```
 cmd/llm-api-test/main.go     # entrypoint
-internal/cmd/                # cobra CLI: compatibility / latency / throughput / cache / soak / list
+internal/cmd/                # cobra CLI: compatibility / sanity / latency / throughput / cache / soak / report / list
 internal/chat/               # Chat Completions format: client, cases, benchmark
 internal/responses/          # Responses format: client, cases, benchmark
 internal/messages/           # Anthropic Messages format: client, cases, benchmark
 internal/openai/             # shared OpenAI HTTP plumbing (used by chat + responses)
 internal/registry/           # shared types: Format, CompatCase, BenchmarkCase, Metrics
 internal/runner/             # format-agnostic runner: RunCompat, RunBenchmark, reports
+internal/report/             # acceptance package export: sanitize, scorecard, E-4 CSV, manifest
 internal/cases/              # shared helpers: Pass/Fail, MustJSON, benchmark prompts
 internal/config/             # config.yaml + env overrides
 internal/httpx/              # HTTP debug dump helpers
