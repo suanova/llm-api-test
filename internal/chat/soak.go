@@ -32,6 +32,8 @@ func (c *SoakCase) Desc() string { return "POST /v1/chat/completions stream stab
 // stall, the request is torn down and the turn is classified as stalled.
 func (c *SoakCase) RunTurn(ctx context.Context, model string, long bool, stall time.Duration) *registry.SoakTurn {
 	tr := &registry.SoakTurn{Long: long}
+	trace := httpx.NewConnTrace()
+	defer func() { tr.Conn = trace.Snapshot() }()
 	maxTokens := 64
 	prompt := cases.SoakShortPrompt
 	if long {
@@ -52,6 +54,7 @@ func (c *SoakCase) RunTurn(ctx context.Context, model string, long bool, stall t
 	start := time.Now()
 	reqCtx, cancelReq := context.WithCancel(ctx)
 	defer cancelReq()
+	reqCtx = httpx.WithConnTrace(reqCtx, trace)
 	resp, err := c.client.oc.Do(reqCtx, "/chat/completions", body)
 	if err != nil {
 		tr.Class = cases.SoakNetClass(err)

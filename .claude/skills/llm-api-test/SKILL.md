@@ -1,6 +1,6 @@
 ---
 name: llm-api-test
-description: Run LLM provider API tests with this repo's llm-api-test CLI and generate comparison reports (markdown + static HTML page with charts). The CLI has six runnable test types — compatibility (兼容性), quality sanity (质量小题), latency (延迟), throughput (吞吐), cache hit-rate (缓存), soak stability (稳定性/长稳) — combinable in any subset in one job. Use whenever the user asks to test LLM API compatibility, run basic output-quality sanity checks, benchmark latency/throughput (延迟/吞吐), measure prompt-cache hits (缓存), run soak/stability checks, compare multiple providers or endpoints (对比/哪个快/差距), or generate a test/benchmark report — even if they don't name the tool. Covers both OpenAI-style endpoints (chat/responses) and Anthropic-style endpoints (messages), including proxies (Astraflow, Cuberouter) and official APIs (DeepSeek).
+description: Run LLM provider API tests with this repo's llm-api-test CLI and generate comparison reports (markdown + static HTML page with charts). The CLI has seven runnable test types — compatibility (兼容性), quality sanity (质量小题), parameter semantics (参数语义观察), latency (延迟), throughput (吞吐), cache hit-rate (缓存), soak stability (稳定性/长稳) — combinable in any subset in one job. Use whenever the user asks to test LLM API compatibility, run basic output-quality sanity checks, benchmark latency/throughput (延迟/吞吐), measure prompt-cache hits (缓存), run soak/stability checks, compare multiple providers or endpoints (对比/哪个快/差距), or generate a test/benchmark report — even if they don't name the tool. Covers both OpenAI-style endpoints (chat/responses) and Anthropic-style endpoints (messages), including proxies (Astraflow, Cuberouter) and official APIs (DeepSeek).
 ---
 
 # llm-api-test: provider compatibility & benchmark reports
@@ -8,7 +8,7 @@ description: Run LLM provider API tests with this repo's llm-api-test CLI and ge
 Run the repo's CLI against one or more provider configs, then produce a
 report the user can share. Two typical jobs:
 
-1. **Single provider**: run one or more of the six test types (below),
+1. **Single provider**: run one or more of the seven test types (below),
    output one report.
 2. **Multi-provider comparison**: run the SAME test types on several configs,
    compare side by side, output a comparison report + chart page.
@@ -18,19 +18,20 @@ is fine) rather than guessing — especially test types, providers, and load.
 
 ## What you can run — present the full menu
 
-The CLI runs exactly six test types, one subcommand each. When the user
+The CLI runs exactly seven test types, one subcommand each. When the user
 hasn't named the type(s), your reply must present this menu and ask which to
 run — never silently narrow to one type, and never invent tests the CLI
 can't run (it has no auth-failure, malformed-request, or error-mapping
-probes; only the six types below):
+probes; only the seven types below):
 
 | Type | What it answers | API formats | Cost |
 |---|---|---|---|
-| `compatibility` | does the API implement the feature surface and protocol contract? (47 default cases: positive, multi-turn, truncation, multi-tool, thinking-tool closure, stream/usage, 15 negative; plus 208 opt-in probes — 44 sampling-boundary + 125 capability + 39 vision probes — judged against a reviewed baseline profile) | chat, responses, messages | cheap |
+| `compatibility` | does the API implement the feature surface and protocol contract? (53 default cases: positive, multi-turn, truncation, multi-tool, thinking-tool closure, stream/usage, 21 negative incl. missing/orphan tool output; plus 208 opt-in probes — 44 sampling-boundary + 125 capability + 39 vision probes — judged against a reviewed baseline profile) | chat, responses, messages | cheap |
 | `sanity` | basic output quality sanity: 18 deterministic short questions across arithmetic/logic/code/SQL/extraction/instruction following, exact/JSON graded (sanity-v1, not a benchmark) | chat, responses, messages | cheap |
-| `latency` | how fast is a short request (TTFB/TTFT/Total)? (`--scenario` adds three deterministic workloads with answer checks, or the long-running `gate` TTFT gate scenario) | chat, responses, messages | cheap (gate: long) |
-| `throughput` | how fast does it generate (tokens/s, long prompt)? | chat, responses, messages | **expensive — opt-in** |
-| `cache` | does prompt caching actually hit in a session (or the controlled groups cold/warm A/B design)? | chat, responses, messages | ~1-2 min (session); ~2-4 min (groups) |
+| `semantics` | opt-in observation-only parameter semantics (semantics-v1): reasoning effort low vs high output/reasoning tokens, temperature 0 repeatability, high-temperature diversity, low top_p consistency | chat, responses, messages | cheap (~13 requests/format; 2 reasoning calls dominate) |
+| `latency` | how fast is a short request (TTFB/TTFT/Total)? (`--scenario` adds three deterministic workloads with answer checks, an opt-in `reasoning` load scenario, or the long-running `gate` TTFT gate scenario) | chat, responses, messages | cheap (gate: long) |
+| `throughput` | how fast does it generate (tokens/s, long prompt)? (`--scenario reasoning` is an opt-in reasoning-load preset) | chat, responses, messages | **expensive — opt-in** |
+| `cache` | does prompt caching actually hit in a session (or the controlled groups cold/warm A/B design, or the opt-in TTL-expiry probe)? | chat, responses, messages | ~1-2 min (session); ~2-4 min (groups); ttl = waits + 3 probes |
 | `soak` | is it stable over a long window (drops, stalls, idle resets)? | chat, responses, messages | **1h+ — never unprompted** |
 
 Types **combine freely** in one job: run the chosen subset as separate
@@ -50,13 +51,19 @@ token/wall-clock figures in "Cost of a default run".
      questions per format, thinking disabled). Use it when asked for basic
      output-quality smoke/sanity or when the onboarding standard's quality
      sanity check is requested; it is not a capability benchmark.
+   - semantics: opt-in observation-only; default `--api-format all`; records
+     facts (no pass/fail gate, not part of the compatibility profile). Use
+     when asked whether parameters actually have semantic effects (reasoning
+     effort/sampling), not as an admission failure criterion.
    - benchmark: default `--api-format chat`. **Throughput is opt-in and
      expensive** — never run the `throughput` command unless the user asked
      for it. `latency` is cheap; offer it freely.
    - cache: all three formats; choose `--design session` (default, realistic
-     agent session) or `--design groups` (controlled cold/warm A/B; default 8
-     groups × 4 phases per format = 32 streamed requests). soak:
-     `chat`/`responses`/`messages` (default `chat` only).
+     agent session), `--design groups` (controlled cold/warm A/B; default 8
+     groups × 4 phases per format = 32 streamed requests), or `--design ttl`
+     (optional expiry probe; `--ttl-wait` required, verify the wait window is
+     acceptable before running). soak: `chat`/`responses`/`messages` (default
+     `chat` only).
 2. **Providers**: discover `config.*.yaml` files in the repo root, show the
    user the list, and ask which to test. The user may also name configs
    directly. Config files hold real API keys — never print their contents.
@@ -122,9 +129,10 @@ full table and caveats.
 | Command | Default load | Est. tokens | Wall clock |
 |---|---|---|---|
 | `sanity` | 18 short questions × 3 formats (54 non-streamed requests) | ~1-2k tokens per format | seconds |
-| `latency` | 10×5 = 50 short req (or `--scenario all`: 3 × 20 serial per format) | ~1k total default; scenario suite ~30k input + ~7k output per format | seconds (scenario suite: ~1-3 min) |
+| `semantics` | 13 requests × 3 formats (2 reasoning calls at 4096 cap + 11 short sampling calls per format) | ~1-2k tokens per format | seconds |
+| `latency` | 10×5 = 50 short req (or `--scenario all`: 3 × 20 serial per format; `--scenario reasoning` 20×1) | ~1k total default; scenario suite ~30k input + ~7k output per format; reasoning scenario higher | seconds (scenario suite: ~1-3 min; reasoning longer per sample) |
 | `throughput` | 3×3 = 9 long req | ~40-60k **output** | ~3-5 min |
-| `cache` | 8-turn session (or `--design groups`: 8 groups × 4 phases per format) | ~50k input, mostly cache-hit on warm turns; groups ~48k input + ~5k output per format | ~1-2 min (session); ~2-4 min (groups) |
+| `cache` | 8-turn session (or `--design groups`: 8 groups × 4 phases per format; or `--design ttl`: 3 probes) | ~50k input, mostly cache-hit on warm turns; groups ~48k input + ~5k output per format; ttl tiny | ~1-2 min (session); ~2-4 min (groups); ttl = `--cache-wait` + `--ttl-wait` + 3 probes |
 | `soak` | 1h: ~120 short + 12 long turns | ~10-15k total | 1h (the run time is the cost) |
 
 So the expensive things are `throughput` (≈ same output tokens as an hour of
@@ -141,7 +149,7 @@ exceed 4096 tokens/request and take minutes.
 ./llm-api-test compatibility -c <config> seed            # every case named seed
 ./llm-api-test compatibility -c <config> --profile profiles/model.yaml  # probes vs reviewed baseline profile
 ./llm-api-test profile -c <baseline-config> -o profiles/model.yaml     # generate a baseline profile snapshot
-./llm-api-test list                                       # available cases (47 default + 208 probes)
+./llm-api-test list                                       # available cases (53 default + 208 probes)
 ```
 
 Requests stream by default; `--no-stream` disables. `-o report.json` writes
@@ -157,7 +165,7 @@ request with a 4xx and an error object.
 
 **Probe matrix and baseline profile.** The 208 probes (`<format>:probe-*`,
 intent `probe`; chat 72 / responses 81 / messages 55) are opt-in: a default
-compatibility run is still the 47 cases; probes run with `--profile` or an
+compatibility run is still the 53 cases; probes run with `--profile` or an
 explicit probe selector. Without a profile they are observation-only
 (`INCONCLUSIVE`, detail `observed ...`). Probes cover 44 sampling boundaries
 (`temperature` including messages 2 / 2.1, `top_p` including 0.5, single
@@ -219,6 +227,28 @@ To compare a supplier against a baseline:
   `sanity: N/18 PASS`; `-o` writes `[]SanityJSONReport` including prompt,
   expected, grade, verdict, actual, detail and the exchange evidence.
 
+### Parameter semantics
+
+```bash
+./llm-api-test semantics -c <config>                    # all three formats
+./llm-api-test semantics -c <config> --api-format chat  # one format
+./llm-api-test semantics -c <config> -o semantics.json  # JSON with per-call evidence + facts
+```
+
+- Opt-in, **observation-only** `semantics-v1` suite: 13 non-streamed requests
+  per format/model. Reasoning effort low vs high on a pinned multi-part
+  arithmetic prompt (`5268`; facts answer_ok, output/reasoning tokens,
+  high_effort more/same/less); temperature 0 ×3 consistency; temperature 1 ×4
+  diversity; temperature 1 + `top_p: 0.01` ×4 collapse. Sampling requests
+  disable thinking and use a 32-token cap.
+- Facts are for observation only — never a pass/fail admission gate and not
+  part of the compatibility profile matrix. Exit 1 only when a request fails
+  (transport/non-2xx); semantic facts never fail the run (failed group facts
+  show `n/a`).
+- `-o` writes `[]SemanticsJSONReport` (`suite: "semantics-v1"`, `calls[]`
+  with per-request evidence, `facts`, `failed`). The acceptance `report`
+  command accepts it as an observation-only section (no diff rows).
+
 ### Benchmark
 
 ```bash
@@ -231,16 +261,22 @@ To compare a supplier against a baseline:
 
 - The prompt is fixed per command (`latency`: pong; `throughput`: a fixed
   "write a ~3000-word article" prompt, ~4-6k output tokens) unless `--scenario`
-  (latency only) selects the deterministic suite — `short` (arithmetic),
-  `long-input` (180-line prefix + arithmetic), `long-output` (JSON array
-  1..100), or `all` — or `--input-tokens N` replaces it with a deterministic
-  filler prompt of about N tokens (the provider's `usage` reports the real
-  size; the report labels the run `filler:<N>`). There is no free-form
-  `--prompt` flag.
+  (latency and throughput) selects the deterministic suite — `short`
+  (arithmetic), `long-input` (180-line prefix + arithmetic), `long-output`
+  (JSON array 1..100), or `all` — or `--input-tokens N` replaces it with a
+  deterministic filler prompt of about N tokens (the provider's `usage`
+  reports the real size; the report labels the run `filler:<N>`). There is no
+  free-form `--prompt` flag.
+- The opt-in `reasoning` scenario (`--scenario reasoning`, not included in
+  `all`) is a multi-part arithmetic workload with a pinned answer check that
+  invites extended reasoning; use it for reasoning-load latency/throughput
+  and pair with `--reasoning-effort high` where supported. It costs much more
+  per sample than the three standard scenarios.
 - `--scenario` runs default to 20 iterations × 1 concurrency (serial) per
-  scenario per format; explicit `--iterations`/`--concurrency` win. It cannot
-  be combined with `--input-tokens`, `--prompt-salt`, or rate mode. Each
-  request gets a distinct task variant and an answer check: the report shows
+  scenario per format for latency and 3 × 1 for throughput; explicit
+  `--iterations`/`--concurrency` win. It cannot be combined with
+  `--input-tokens`, `--prompt-salt`, or rate mode. Each request gets a
+  distinct task variant and an answer check: the report shows
   `Assertion: passed/checked`; any assertion failure exits 1.
 - `--scenario gate` runs the supplier-onboarding TTFT gate scenario (appendix
   A.5.1/A.5.2) instead of the three observation scenarios: six input-length
@@ -302,6 +338,7 @@ To compare a supplier against a baseline:
 ```bash
 ./llm-api-test cache -c <config> --api-format chat|responses|messages|all --turns 8
 ./llm-api-test cache -c <config> --design groups --api-format all --groups 8 --cache-wait 3s --reasoning-effort none
+./llm-api-test cache -c <config> --design ttl --ttl-wait 5m --api-format all --reasoning-effort none
 ./llm-api-test cache -c <config> --api-format messages --messages-total-input exclusive
 ```
 
@@ -319,6 +356,15 @@ To compare a supplier against a baseline:
   (default 3s) after prewarm, `CACHE_OK` assertion. Reports per-phase
   observed/missing, hit requests, request hit rate, token coverage, timing,
   paired warm-vs-cold TTFT median, cold-pollution count, and a verdict.
+- **TTL design** (`--design ttl`): prewarm one fresh prefix, wait
+  `--cache-wait` (default 3s), confirm a warm hit, wait `--ttl-wait`
+  (required, >0; context-aware), resend the identical prompt and check for a
+  miss. Verdicts: `cache expired` (warm hit confirmed and after-wait
+  `cached=0`), `cache retained` (still cached), or `inconclusive` (warm miss,
+  missing hit field, probe error, cancellation). Exit 0 only for
+  `cache expired`; retained/inconclusive exits 1. `-o` writes
+  `CacheTTLJSONReport` (`design: "ttl"`, `ttl_wait_ms`, probes, verdict,
+  reasons).
 - **Missing fields are not zero**: field presence comes from raw usage JSON
   (value 0 = observed, absent key = missing). A session whose warm turns
   never report a hit field is `inconclusive`, not `no cache observed`.
@@ -331,13 +377,15 @@ To compare a supplier against a baseline:
   maps `none` → `thinking: {"type":"disabled"}`); pass it for cache runs to
   mirror the reference package's thinking-disabled measurement (and to keep
   reasoning from consuming the 300-token answer cap).
-- `--no-stream` is rejected for both designs (session always non-streamed,
-  groups always streamed for TTFT pairing); `--turns` is session-only,
-  `--groups`/`--cache-wait` are groups-only.
+- `--no-stream` is rejected for all designs (session always non-streamed,
+  groups and ttl always streamed); `--turns` is session-only, `--groups` is
+  groups-only, `--ttl-wait` is ttl-only, `--cache-wait` applies to groups and
+  ttl.
 - A live progress line goes to **stderr** (`[cache] elapsed 5s, 3/8 turns
-  completed`, or `.../32 probes completed` for groups); the report prints to
-  stdout. Same for `compatibility` (`[compat] ... cases completed`) — a
-  silent stderr means the run is genuinely stuck, not just slow.
+  completed`, `.../32 probes completed` for groups, or `[cache-ttl] ttl wait:
+  ...` for ttl); the report prints to stdout. Same for `compatibility`
+  (`[compat] ... cases completed`) — a silent stderr means the run is
+  genuinely stuck, not just slow.
 
 ### Soak (long-duration stability)
 
@@ -358,10 +406,18 @@ To compare a supplier against a baseline:
   Failed turns do not abort the session.
 - Default `--idle-gaps 1m,5m,10m` pause traffic mid-run to expose proxies
   that kill idle keep-alive connections; the first turn after each gap is
-  the probe result. Note net/http retries/heals most stale-connection reuse
-  silently, so a *visible* probe failure means the proxy truly broke.
-- Text report: class tallies, failure timeline, probe results, per-bucket
-  latency. Any failed turn → exit 1. `-o report.json` for charting.
+  the probe result. net/http usually heals stale-connection reuse silently at
+  the protocol level; the `conn:` line (httptrace) now makes this visible:
+  `reused X/N turns, new Y, retried Z`, and idle-probe/failure lines carry
+  `conn reused idle 10m` / `conn new` / `conn retried (2 attempts ...)`. A
+  retried probe means the proxy dropped the idle connection but net/http
+  recovered on a fresh one; a *visible* failure means it did not recover.
+- Text report: class tallies, connection summary, failure timeline, probe
+  results, per-bucket latency. Any failed turn → exit 1. `-o report.json`
+  adds aggregate `conn_turns`/`conn_reused`/`conn_new`/`conn_retried` plus
+  per-probe/failure `conn` details (`attempts`, `reused`, `new`, `was_idle`,
+  `idle_ms`, `retried`). Benchmark reports carry the same observations: a
+  `Conn:` line and per-request `conn` in `requests[]`.
 
 ### Reading results
 
@@ -370,7 +426,7 @@ To compare a supplier against a baseline:
   param, unexpected response shape), not necessarily an outage. `INCONCLUSIVE`
   means no capability verdict (no HTTP response, or a read error/timeout
   before completion); `NOT_RUN` means gated behind a failed `basic` case.
-  Negative cases (`auth-*`, `missing-*`, `invalid-param`) pass when the
+  Negative cases (`auth-*`, `missing-*`, `invalid-param`, `*-tool-output`) pass when the
   endpoint rejects with a 4xx and an error object.
 - The `-o` JSON `evidence` array is the raw material for baseline diffs:
   compare `http_status`, `error`, `finish`, `terminal`, `usage`/`usage_issues`
@@ -501,9 +557,12 @@ refuses an existing `--out-dir`, so use a new work directory per run/retest):
   compat.json sanity.json gate.json cache.json
 ```
 
-- Inputs can be any mix of compatibility/sanity/benchmark/cache/gate/soak
-  reports; the type is auto-detected. Pass baseline report files with
-  `--baseline` so E-4 rows carry baseline results and `基线共有`.
+- Inputs can be any mix of compatibility/sanity/semantics/benchmark/cache
+  (session/groups/ttl)/gate/soak reports; the type is auto-detected.
+  `semantics` is observation-only (no diff rows); cache TTL verdicts other
+  than `cache expired` become P1 rows (`cache:ttl:<format>:<model>`). Pass
+  baseline report files with `--baseline` so E-4 rows carry baseline results
+  and `基线共有`.
 - The command writes `scorecard.json`, `report.md`, `decision-record.md`,
   `diffs.csv`, `evidence/{layers,requests,diffs,manifest.json}` and
   `evidence.zip` + `evidence.zip.sha256` with sanitized inputs, per-case
@@ -524,6 +583,10 @@ refuses an existing `--out-dir`, so use a new work directory per run/retest):
 
 - **DeepSeek ignores `max_completion_tokens`** — benchmark caps are
   best-effort; the timeout and progress line are the real bounds.
+- **`semantics` is observation-only** — facts like `temp0_consistent=false` or
+  `high_effort_reasoning=less` are observations, not failures; do not turn
+  them into admission gate results. Use `cache --design ttl` only with an
+  agreed `--ttl-wait` (it blocks for that duration).
 - **`json_schema` response_format is not universally supported** —
   DeepSeek only accepts `json_object`; the tool's chat `response_format` and
   responses `text.format` cases differ deliberately.

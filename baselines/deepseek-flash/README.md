@@ -7,11 +7,10 @@ Baseline standard reference for supplier admission (cuberouter): a supplier of
   - OpenAI-style: `https://api.deepseek.com` (chat + responses)
   - Anthropic-style: `https://api.deepseek.com/anthropic` (messages)
 - Model: `deepseek-flash` (DeepSeek-V4.1-Flash)
-- Baseline date: 2026-12-21 compatibility + profile refresh (latency/cache tables remain the
-  2026-12-18 runs)
-- Tool: `llm-api-test` on the `feat/quality-sanity` working tree (base `1d5111a`; multi-turn,
-  truncation, multi-tool and thinking-tool cases + probe-gap additions; compatibility artifacts
-  refreshed 2026-12-21)
+- Baseline date: 2026-12-21 compatibility refresh after missing/orphan tool-output negatives
+  (profile unchanged; latency/cache tables remain the 2026-12-18 runs)
+- Tool: `llm-api-test` on the `feat/tool-output-negatives` working tree (based on #34/#36;
+  missing/orphan tool-output negative cases added; compatibility artifacts refreshed 2026-12-21)
 - Profile: `profiles/deepseek-flash.yaml` (208 probes: chat 72 + responses 81 + messages 55 —
   44 sampling-boundary + 125 capability + 39 vision probes; 154 accepted / 54 rejected;
   `reviewed: 2026-12-21`)
@@ -23,8 +22,8 @@ Baseline standard reference for supplier admission (cuberouter): a supplier of
 
 | File | What |
 |---|---|
-| `compat-{chat,responses,messages}.json` | default compatibility runs (47 cases across 3 formats; full evidence; chat has the expected `chat:invalid-param` FAIL) |
-| `compat-{chat,responses,messages}-profile.json` | self-check with `--profile` (47 default cases + 208 probes; all probes matched) |
+| `compat-{chat,responses,messages}.json` | default compatibility runs (53 cases across 3 formats; full evidence; chat has the expected `chat:invalid-param` FAIL) |
+| `compat-{chat,responses,messages}-profile.json` | self-check with `--profile` (53 default cases + 208 probes; all probes matched) |
 | `latency-{chat,responses,messages}.json` | 2026-12-18: `--scenario all`: short / long-input / long-output, 20×1 serial, fresh connection, reasoning-effort none |
 | `cache-groups-{chat,responses,messages}.json` | 2026-12-18: `--design groups`: 8 groups × 4 phases, cache-wait 3s, reasoning-effort none; messages ran with `--messages-total-input exclusive` |
 | `../../profiles/deepseek-flash.yaml` | reviewed compatibility probe baseline (208 probes) |
@@ -47,16 +46,19 @@ data (`-o` output) and the tables below summarize them.
   (messages adds `--messages-total-input exclusive`); compare warm hit rate, token coverage,
   cold pollution, and the signed paired warm−cold TTFT median.
 - **Not in this baseline yet**: throughput, soak, and the remaining gaps listed in
-  `official-contract.md` §9 (semantic assertions, mid-conversation system/tool insertion,
-  unsupported messages content block types, streaming custom tool call, external image URLs /
-  Files API `file_id` / image size-count limits, Files/prefix/FIM).
+  `official-contract.md` §9 (mid-conversation system/tool insertion, unsupported messages
+  content block types, streaming custom tool call, external image URLs / Files API `file_id` /
+  image size-count limits, Files/prefix/FIM). Optional observation probes are available outside
+  the baseline: `semantics` (reasoning effort/output-token and temperature/top_p facts, not a
+  profile/gate) and `cache --design ttl --ttl-wait <declared>` (expiry probe; not archived here).
 
 ## Results
 
 ### Compatibility
 
-Default cases (47): chat 14/15 PASS, responses 17/17 PASS, messages 15/15 PASS.
-New default cases (`multiturn`, `truncation`, `multi-tool`, `thinking-tool-*` ×3) all PASS.
+Default cases (53): chat 16/17 PASS, responses 19/19 PASS, messages 17/17 PASS.
+New default cases (`multiturn`, `truncation`, `multi-tool`, `thinking-tool-*` ×3,
+and `missing-tool-output` / `orphan-tool-output` ×3) all PASS.
 
 - `chat:invalid-param` **FAIL: expected rejection, got HTTP 200** — official DeepSeek ignores
   `max_completion_tokens: -1`. Verified: `max_completion_tokens: -1` → 200,

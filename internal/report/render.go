@@ -212,6 +212,26 @@ func renderReport(sc Scorecard, diffs []DiffRow, manifestFiles int) string {
 		}
 	}
 
+	b.WriteString("### 4.4 参数语义观察（非门槛）\n\n")
+	if len(sc.Semantics) == 0 {
+		b.WriteString("未提供 semantics 报告。\n\n")
+	} else {
+		b.WriteString("| 模型 | 协议 | 观察事实 | 失败请求 |\n|---|---|---|---|\n")
+		for _, sem := range sc.Semantics {
+			keys := make([]string, 0, len(sem.Facts))
+			for k := range sem.Facts {
+				keys = append(keys, k)
+			}
+			sort.Strings(keys)
+			parts := make([]string, 0, len(keys))
+			for _, k := range keys {
+				parts = append(parts, k+"="+sem.Facts[k])
+			}
+			fmt.Fprintf(&b, "| %s | %s | %s | %d |\n", mdCell(sem.Model), mdCell(sem.APIFormat),
+				mdCell(truncateText(strings.Join(parts, "; "), 320)), sem.Failed)
+		}
+		b.WriteString("\n")
+	}
 	b.WriteString("## 5. 缺测 / 不可比标记\n\n")
 	notRun, inconclusive := 0, 0
 	for _, c := range sc.Compatibility {

@@ -158,7 +158,7 @@ func (c *Client) doAuth(ctx context.Context, body []byte, auth registry.AuthMode
 	if err != nil {
 		return nil, err
 	}
-	httpReq, err := http.NewRequestWithContext(gctx, http.MethodPost, c.baseURL+"/messages", bytes.NewReader(body))
+	httpReq, err := http.NewRequestWithContext(httpx.WithClientTrace(gctx), http.MethodPost, c.baseURL+"/messages", bytes.NewReader(body))
 	if err != nil {
 		if release != nil {
 			release()

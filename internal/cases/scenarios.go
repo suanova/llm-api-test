@@ -25,14 +25,26 @@ func Scenarios() []Scenario {
 	}
 }
 
-// ScenarioByName returns the named scenario.
+// ScenarioByName returns the named scenario. The opt-in reasoning-load
+// scenario is addressable by name but is not part of Scenarios()/all.
 func ScenarioByName(name string) (Scenario, bool) {
+	if name == "reasoning" {
+		return ReasoningScenario(), true
+	}
 	for _, sc := range Scenarios() {
 		if sc.Name == name {
 			return sc, true
 		}
 	}
 	return Scenario{}, false
+}
+
+// ReasoningScenario returns the opt-in reasoning-load workload: a multi-part
+// arithmetic problem that invites extended reasoning and has a deterministic
+// final answer. It is not included in Scenarios()/--scenario all because it is
+// deliberately reasoning-heavy and costs more per sample.
+func ReasoningScenario() Scenario {
+	return Scenario{Name: "reasoning", Prompt: scenarioReasoningPrompt, Check: checkReasoningAnswer}
 }
 
 const longInputLines = 180
@@ -56,6 +68,25 @@ func scenarioLongOutputPrompt(n int) string {
 
 func checkIntegerAnswer(n int, content string) bool {
 	return strings.TrimSpace(content) == strconv.Itoa(48+2*n)
+}
+
+func scenarioReasoningPrompt(n int) string {
+	return fmt.Sprintf(`Reasoning sample %02d. Work through every step carefully before answering.
+Part A: compute the sum of every multiple of 3 from 3 through %d inclusive.
+Part B: compute the sum of every multiple of 7 from 7 through %d inclusive.
+Part C: compute the square of %d.
+Combine the parts as (A - B) * 2 + C. Reply with only the final integer.`, n, 300+30*n, 200+30*n, 40+n)
+}
+
+func checkReasoningAnswer(n int, content string) bool {
+	sumMultiples := func(d, max int) int {
+		k := max / d
+		return d * k * (k + 1) / 2
+	}
+	a := sumMultiples(3, 300+30*n)
+	b := sumMultiples(7, 200+30*n)
+	c := 40 + n
+	return strings.TrimSpace(content) == strconv.Itoa((a-b)*2+c*c)
 }
 
 func checkRangeAnswer(_ int, content string) bool {

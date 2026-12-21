@@ -37,6 +37,7 @@ Notes:
 - `compatibility [tests...]` — run compatibility tests (selection rules below)
 - `profile` — generate a baseline profile snapshot from the probe matrix (`-o <path>` required, `--api-format`, `--force`)
 - `sanity` — run deterministic quality sanity questions (sanity-v1), all formats by default
+- `semantics` — observe parameter semantics (semantics-v1): reasoning effort, temperature/top_p sampling; observation-only
 - `latency` — run latency benchmarks (short pong prompt)
 - `throughput` — run throughput benchmarks (long prompt)
 - `cache` — run cache hit-rate tests (session-shaped; chat/messages)
@@ -51,9 +52,9 @@ Notes:
 Each compatibility test has a stable ID: `<format>:<name>`, e.g. `chat:seed`,
 `responses:text.format`, `messages:cache_control`.
 
-- chat (15):      `basic`, `system-message`, `multiturn`, `response_format`, `seed`, `tool-call`, `multi-tool`, `thinking-tool-call`, `stream-usage`, `truncation`, `auth-invalid`, `auth-missing`, `missing-model`, `missing-required`, `invalid-param`
-- responses (17): `basic`, `instructions`, `multiturn`, `reasoning`, `text.format`, `text.verbosity`, `prompt_cache_key`, `tool-call`, `multi-tool`, `thinking-tool-call`, `stream-usage`, `truncation`, `auth-invalid`, `auth-missing`, `missing-model`, `missing-required`, `invalid-param`
-- messages (15):  `basic`, `system`, `multiturn`, `thinking`, `cache_control`, `tool-use`, `multi-tool`, `thinking-tool-use`, `stream-usage`, `truncation`, `auth-invalid`, `auth-missing`, `missing-model`, `missing-required`, `invalid-param`
+- chat (17):      `basic`, `system-message`, `multiturn`, `response_format`, `seed`, `tool-call`, `multi-tool`, `thinking-tool-call`, `stream-usage`, `truncation`, `auth-invalid`, `auth-missing`, `missing-model`, `missing-required`, `invalid-param`, `missing-tool-output`, `orphan-tool-output`
+- responses (19): `basic`, `instructions`, `multiturn`, `reasoning`, `text.format`, `text.verbosity`, `prompt_cache_key`, `tool-call`, `multi-tool`, `thinking-tool-call`, `stream-usage`, `truncation`, `auth-invalid`, `auth-missing`, `missing-model`, `missing-required`, `invalid-param`, `missing-tool-output`, `orphan-tool-output`
+- messages (17):  `basic`, `system`, `multiturn`, `thinking`, `cache_control`, `tool-use`, `multi-tool`, `thinking-tool-use`, `stream-usage`, `truncation`, `auth-invalid`, `auth-missing`, `missing-model`, `missing-required`, `invalid-param`, `missing-tool-output`, `orphan-tool-output`
 
 `compatibility [tests...]` selection rules:
 
@@ -71,15 +72,18 @@ ordered test list plus its ID in `list` output — no new CLI surface.
 the `-o` JSON reports of one acceptance run into the standard deliverables
 (E-4/E-5/E-6):
 
-- **Inputs are auto-detected** by schema: compatibility, sanity, benchmark,
-  cache session/groups, gate tier, soak. Any report may contain multiple
-  per-model/per-format objects.
+- **Inputs are auto-detected** by schema: compatibility, sanity, semantics,
+  benchmark, cache session/groups/ttl, gate tier, soak. Any report may contain
+  multiple per-model/per-format objects.
 - **Output directory is a fresh work directory**: `--out-dir` is required and
   the command refuses an existing path (never overwrites prior evidence).
 - **`scorecard.json`** — deterministic summary of every input: compatibility
-  counts (default/probe), sanity domains, gate/cache/soak/benchmark totals,
-  non-passing compatibility/sanity findings and evidence paths, and diff
-  totals. Optional `--supplier`/`--channel` metadata is recorded.
+  counts (default/probe), sanity domains, semantics observations, gate/cache/
+  soak/benchmark totals, non-passing compatibility/sanity findings and
+  evidence paths, and diff totals. Optional `--supplier`/`--channel` metadata
+  is recorded. Cache TTL reports count in `cache_runs`; retained/inconclusive
+  TTL runs count in `cache_ttl_not_expired`; semantics runs/failures count in
+  `semantics_runs`/`semantics_failed`.
 - **`report.md` / `decision-record.md`** — E-5 admission report and E-6
   decision-record drafts rendered deterministically from the scorecard and
   diff rows: standard sections, input tables, missing/incomparable markers,
@@ -109,6 +113,9 @@ the `-o` JSON reports of one acceptance run into the standard deliverables
   `[REDACTED]`; strings matching `Bearer ...`, `sk-...`, URL userinfo or
   secret query parameters are redacted. Raw input files on disk are not
   modified.
+- `cache-ttl` verdicts other than `cache expired` produce a P1 row
+  (`cache:ttl:<format>:<model>`, 待整改/待复测); `semantics` input is
+  observation-only and never produces diff rows.
 - Priority/status are deterministic heuristics for the E-4 table: positive
   default failures and gate/cache/soak/benchmark failures are P1 (待整改 /
   待复测); negative-case and probe mismatches are P2; baseline-shared rows are
@@ -230,7 +237,9 @@ Case results are four-state and carry an intent:
 5. `chat:truncation` — output cap ends with `finish_reason: "length"`
 6. Negative cases (intent `negative`): `auth-invalid`, `auth-missing`,
    `missing-model`, `missing-required` (no `messages`), `invalid-param`
-   (`max_completion_tokens: -1`)
+   (`max_completion_tokens: -1`), `missing-tool-output` (assistant
+   `tool_calls` without a tool result), `orphan-tool-output` (`tool` message
+   with an unknown `tool_call_id`)
 
 ### responses (POST /responses)
 
@@ -249,7 +258,9 @@ Case results are four-state and carry an intent:
 4. `responses:stream-usage` — completion marker and usage consistency
 5. `responses:truncation` — output cap ends `incomplete` (streamed `response.incomplete`)
 6. Negative cases: `auth-invalid`, `auth-missing`, `missing-model`,
-   `missing-required` (no `input`), `invalid-param` (`max_output_tokens: -1`)
+   `missing-required` (no `input`), `invalid-param` (`max_output_tokens: -1`),
+   `missing-tool-output` (`function_call` without output),
+   `orphan-tool-output` (`function_call_output` with unknown `call_id`)
 
 ### messages (POST /v1/messages)
 
@@ -266,7 +277,9 @@ Case results are four-state and carry an intent:
 4. `messages:stream-usage` — completion marker and usage consistency
 5. `messages:truncation` — output cap ends with `stop_reason: "max_tokens"`
 6. Negative cases: `auth-invalid`, `auth-missing`, `missing-model`,
-   `missing-required` (no `messages`), `invalid-param` (`max_tokens: -1`)
+   `missing-required` (no `messages`), `invalid-param` (`max_tokens: -1`),
+   `missing-tool-output` (`tool_use` without a following `tool_result`),
+   `orphan-tool-output` (`tool_result` with unknown `tool_use_id`)
 
 ## sanity — quality sanity questions
 
@@ -300,19 +313,58 @@ format's `sanity.go` (`SanityCase` request shape), `internal/runner/sanity.go`
 (`RunSanity`), `SanityJSONReport`/`BuildSanityJSON` in
 `internal/runner/json.go`, and `internal/cmd/sanity.go` (command and output).
 
+## semantics — parameter semantics observations
+
+`semantics` is an opt-in, observation-only suite (`semantics-v1`) that records
+whether parameter controls have observable effects. It never produces a
+pass/fail gate, does not join the compatibility profile matrix, and exits 1
+only when a request fails (transport or non-2xx); semantic facts themselves
+never fail the command.
+
+Per (format, model) it sends 13 non-streamed requests via `SendRaw`:
+
+- **reasoning effort**: a multi-part arithmetic prompt with a pinned answer
+  (`cases.SemanticReasoningPrompt` → `5268`) at `low` and `high` effort
+  (chat `reasoning_effort`; responses `reasoning.effort`; messages
+  `thinking: {type: enabled, budget_tokens: 1024}` + `output_config.effort`),
+  4096-token cap. Facts: `low_answer_ok`/`high_answer_ok`,
+  `low_output_tokens`/`high_output_tokens`,
+  `low_reasoning_tokens`/`high_reasoning_tokens` (from
+  `completion_tokens_details.reasoning_tokens`,
+  `output_tokens_details.reasoning_tokens` or `thinking_tokens`; `n/a` when
+  absent), and `high_effort_output`/`high_effort_reasoning`
+  (`more`/`same`/`less`/`n/a`).
+- **temperature**: random-word sampling prompt at temperature 0 × 3 samples
+  and temperature 1 × 4 samples (thinking disabled, 32-token cap). Facts:
+  `temp0_consistent`/`temp0_distinct`, `temp_high_varies`/`temp_high_distinct`.
+- **top_p**: temperature 1 + `top_p: 0.01` × 4 samples. Facts:
+  `top_p_low_consistent`/`top_p_low_distinct`.
+
+A failed request in a group turns that group's facts into `n/a` and increments
+`failed`; facts from complete groups are still reported. Text output prints
+one block per format/model; `-o` writes `[]runner.SemanticsJSONReport`
+(`suite: "semantics-v1"`, `calls[]` with per-request status/content/tokens/
+exchange evidence, `facts`, `failed`, `elapsed_ms`).
+
+Implementation: `internal/cases/semantic.go` (prompts, answer check, sample
+sizes), each format's `semantic.go` (`SemanticCase` request shapes),
+`internal/runner/semantics.go` (fact aggregation, usage parsing, text/JSON),
+`internal/cmd/semantics.go` (command and output), and `KindSemantics` handling
+in `internal/report`.
+
 ## latency / throughput
 
 Two commands that share the benchmark runner, flags, and report format; they
 differ only in the prompt and which indicators are reported.
 
-Flags (both commands; defaults differ — latency 5x10, throughput 3x3; latency
-also has `--scenario`):
+Flags (both commands; defaults differ — latency 5x10, throughput 3x3; both
+support `--scenario`):
 
 ```
       --api-format string   API format to test: all, chat, responses, messages (default "chat")
       --concurrency int     concurrent requests per iteration (default 5 / 3)
       --iterations int      iterations per benchmark case (default 10 / 3)
-      --scenario string     latency only: run the scenario suite (short, long-input, long-output, all)
+      --scenario string     run a scenario suite (short, long-input, long-output, reasoning, all)
                             or gate (TTFT gate scenario, appendix A.5.2)
       --input-tokens int    replace the prompt with a generated filler prompt of about N tokens (0 = built-in prompt)
       --fresh-connection    open a new connection per request (disable keep-alive reuse)
@@ -326,19 +378,24 @@ also has `--scenario`):
 Throughput defaults to 3x3 because each request is expensive (long prompt,
 ~1 min each); latency requests are cheap so it defaults to 5x10.
 
-**Scenario mode** (`latency --scenario short|long-input|long-output|all`)
-replaces the pong prompt with deterministic workloads: `short` (short
-arithmetic task with an integer answer), `long-input` (180-line reference
-prefix + the short task), `long-output` (JSON array 1..100). Each sample `n`
-carries distinct task text, and every response is checked against the
-expected answer (`Assertion: passed/checked`; an assertion mismatch is a
-failed command, exit 1). Each (format, model, scenario) is its own run with
-its own text block and JSON report (`prompt` and `scenario` carry the scenario
-name). Scenario runs default to 20 iterations × 1 concurrency (serial) per
-scenario per format unless `--iterations`/`--concurrency` are passed;
-`--scenario` conflicts with `--input-tokens`, `--prompt-salt`, and rate mode
-(exit 2). Scenario mode does not change `--reasoning-effort` (pass `none` to
-disable thinking).
+**Scenario mode** (`latency|throughput --scenario
+short|long-input|long-output|reasoning|all`) replaces the default prompt with
+deterministic workloads: `short` (short arithmetic task with an integer
+answer), `long-input` (180-line reference prefix + the short task),
+`long-output` (JSON array 1..100). Each sample `n` carries distinct task text,
+and every response is checked against the expected answer (`Assertion:
+passed/checked`; an assertion mismatch is a failed command, exit 1). Each
+(format, model, scenario) is its own run with its own text block and JSON
+report (`prompt` and `scenario` carry the scenario name). `--scenario all`
+runs the three standard workloads only; the opt-in `reasoning` scenario
+(`cases.ReasoningScenario`) is a multi-part arithmetic workload (sum of
+multiples A/B, square C, combine `(A-B)*2+C`; pinned answer check) that
+invites extended reasoning and is not included in `all`. Scenario runs default
+to serial 20×1 for latency and 3×1 for throughput per scenario per format
+unless `--iterations`/`--concurrency` are passed; `--scenario` conflicts with
+`--input-tokens`, `--prompt-salt`, and rate mode (exit 2). Scenario mode does
+not change `--reasoning-effort` (pass `high` for reasoning load where
+supported, `none` to disable thinking).
 
 The wave-mode context timeout scales with the total requests across all
 selected runs: `formats × models × scenarios × iterations × concurrency ×
@@ -447,12 +504,33 @@ terminal/usage observation flags), `internal/runner/gate.go` (plan, open-loop
 two-phase runner, analysis, text report), `internal/cmd/gate.go` (flags and
 command flow), and `GateJSONReport` in `internal/runner/json.go`.
 
-TODO: reasoning-load benchmark — a prompt preset that deliberately triggers
-long reasoning (complex multi-part prompt) to measure end-to-end throughput
-under reasoning-heavy workloads. The current throughput prompt is
-intentionally simple (fixed-length article) so TPS/TPOT mostly measure
-steady-state generation; a reasoning-load case sits at the other end of the
-spectrum: TTFT-dominated, higher variance, much higher token cost.
+**Reasoning-load benchmark**: `throughput --scenario reasoning` (or
+`latency --scenario reasoning`) runs the opt-in multi-part workload described
+in Scenario mode above. It deliberately invites extended reasoning (complex
+multi-part prompt with a pinned answer check) to measure end-to-end throughput
+under reasoning-heavy workloads; unlike the simple throughput prompt it is
+TTFT-dominated, higher variance and higher token cost. It is not part of
+`--scenario all`.
+
+### Connection observability
+
+Benchmark requests and soak turns attach a `net/http/httptrace` `GotConn`
+callback via `httpx.WithConnTrace`/`httpx.WithClientTrace` (the two HTTP
+clients attach it when a collector is present in the request context).
+`httpx.ConnSnapshot` records: `Attempts` (`GotConn` events; >1 means net/http
+retried on another connection, e.g. a silently stale idle connection),
+`Reused`/`New` counts, `WasIdle`, max `IdleMS`, and `Retried` (`Attempts > 1`).
+
+- Benchmarks: each sample carries `Metrics.Conn`; `RequestJSON.conn` exposes
+  it per request; `BenchmarkJSONReport` adds aggregate `conn_turns`,
+  `conn_reused`, `conn_new`, `conn_retried`; text output adds
+  `Conn: reused A/B, new C, retried D`. `--fresh-connection` should show
+  `reused 0/N, new N`.
+- Soak: every turn records `SoakTurn.Conn`; `SoakReport` aggregates the same
+  `conn_*` counts; failures and idle probes carry their own `Conn`;
+  text output adds `conn: reused X/N turns, new Y, retried Z`, and
+  probe/failure lines include labels like `conn reused idle 10m` or
+  `conn retried (2 attempts idle 10m)`.
 
 ### Indicators
 
@@ -867,7 +945,7 @@ type Format struct {
 Per-format tests use `httptest` fake servers that verify the request body
 (fields, stream flag, auth headers) and return canned SSE/JSON responses —
 covering every case, HTTP error paths, non-conforming responses, and
-basic-gating. The `cmd` integration test drives the 47 default cases end-to-end
+basic-gating. The `cmd` integration test drives the 53 default cases end-to-end
 against a 3-format mock in streamed and `--no-stream` modes, round-trips the
 `-o` JSON reports against the schema above (including intent, verdict and
 evidence), and covers the probe matrix: profile generation, the reviewed gate,
@@ -876,16 +954,19 @@ capability probe request shapes and fact-mismatch detection, the retired
 `chat:probe-max-tokens-0` ID behavior (`NOT_RUN` on old profiles), and the
 model-name mismatch warning.
 
-## cache — cache hit-rate test (session and groups designs)
+## cache — cache hit-rate test (session, groups, and ttl designs)
 
 Measures whether prompt caching actually works end-to-end and how effective
-it is, in two designs:
+it is, in three designs:
 
 - **session** (default): a real agent session (Claude Code / Codex) — a stable
   prefix (system prompt + tool definitions) plus a conversation history that
   grows one turn at a time, the only variation being the newest user question.
 - **groups** (`--design groups`): a controlled cold/warm A/B measurement
   (independent groups × 4 phases; see "Groups design" below).
+- **ttl** (`--design ttl`): an expiry probe — prewarm a prefix, confirm a warm
+  hit, wait `--ttl-wait` idle, resend and expect a miss (see "TTL design"
+  below).
 
 The compatibility cases (`messages:cache_control`,
 `responses:prompt_cache_key`) only verify that the endpoint *accepts* cache
@@ -897,32 +978,36 @@ Flags:
 
 ```
       --api-format string            all, chat, responses, messages (default "chat")
-      --design string                session | groups (default "session")
+      --design string                session | groups | ttl (default "session")
       --turns int                    session turns, 2-8 (session design, default 8)
       --groups int                   groups per format, 1-50 (groups design, default 8)
-      --cache-wait duration          wait after each prewarm probe (groups design, default 3s)
+      --cache-wait duration          wait after prewarm (groups and ttl designs, default 3s)
+      --ttl-wait duration            idle wait past the declared TTL (required for ttl design)
       --messages-total-input string  unconfirmed | exclusive | inclusive (default "unconfirmed")
       --reasoning-effort string      passed to chat/responses; messages none disables thinking
 ```
 
-- All three formats are supported in both designs: `chat` (automatic prefix
+- All three formats are supported in all designs: `chat` (automatic prefix
   cache), `responses` (automatic prefix cache; session uses stable
   `instructions`, the 6 tools and a growing `input` history; usage
   `input_tokens_details.cached_tokens`), and `messages` (explicit
   `cache_control` breakpoints). Only `chat` runs by default; pass
   `--api-format messages` / `responses` or `all` for the others.
-- Session requests are always non-streamed; groups probes are always streamed
-  (for TTFT pairing). `--no-stream` is rejected for both designs with a
-  design-specific message.
-- `--turns` applies only to `--design session`; `--groups` / `--cache-wait`
-  only to `--design groups` (explicitly passing them with the wrong design
-  exits 2). Invalid design/format/contract values and out-of-range counts
-  exit 2.
+- Session requests are always non-streamed; groups and ttl probes are always
+  streamed. `--no-stream` is rejected for all designs with a design-specific
+  message.
+- `--turns` applies only to `--design session`; `--groups` only to
+  `--design groups`; `--ttl-wait` only to `--design ttl`; `--cache-wait`
+  applies to groups and ttl. Explicitly passing design-specific flags with
+  the wrong design exits 2; invalid design/format/contract values and
+  out-of-range counts exit 2.
 - No artificial delay between session turns: natural request cadence keeps the
-  session inside the cache TTL window. TTL/eviction probing is future work.
+  session inside the cache TTL window; use `--design ttl` to verify expiry
+  across an idle window.
 - Timeout scales with total cache requests across formats/models (session:
   formats × models × turns × 120s; groups: formats × models × groups × 4 ×
-  120s plus formats × models × groups × cache-wait), 10-minute floor.
+  120s plus formats × models × groups × cache-wait; ttl: formats × models ×
+  3 × 120s plus formats × models × (cache-wait + ttl-wait)), 10-minute floor.
 
 ### Field presence and total-input contract
 
@@ -1136,6 +1221,27 @@ counts cold probes with `Cached > 0`. Verdict: any warm probe with `Cached >
 0` → `cache observed`; else any warm probe with a hit field observed → `no
 cache observed`; else `inconclusive`.
 
+### TTL design
+
+Per (format, model), `RunCacheTTL` sends three streamed probes on one fresh
+prefix (the groups prompt: random namespace + 140-line inventory + `Return
+exactly CACHE_OK.`, 300-token cap, messages ephemeral `cache_control`): phase
+`prewarm`, wait `--cache-wait` (default 3s), phase `warm`, wait
+`--ttl-wait` (required, >0; context-aware with a live progress line), phase
+`after` resending the byte-identical prompt.
+
+Verdict: `cache expired` when the warm probe reported a hit field with
+`cached > 0` and the after-wait probe reported a hit field with `cached == 0`;
+`cache retained` when the after-wait probe still reports `cached > 0`;
+`inconclusive` when a probe errored, the warm probe missed or reported no
+hit field, the after-wait probe reported no hit field, or the run was
+cancelled. `Failed` counts errored probes; reasons are listed. The command
+exits 0 only for `cache expired` (retained/inconclusive exits 1). `-o` writes
+`CacheTTLJSONReport` (`design: "ttl"`, `warm_wait_ms`, `ttl_wait_ms`,
+`probes[]`, `verdict`, `reasons`, `failed`, `elapsed_ms`); the acceptance
+report maps it into the cache scorecard and produces a P1 diff unless the
+verdict is `cache expired`.
+
 ### JSON report
 
 `-o report.json`, one object per (model, api_format) run:
@@ -1225,7 +1331,8 @@ internal/chat/cache.go         CacheCase (automatic-cache session)
 internal/chat/cache_group.go   CacheGroupCase probes
 internal/runner/cache.go       RunCache, CacheReport, FormatCacheReport, contract math, verdicts
 internal/runner/cache_groups.go RunCacheGroups, CacheGroupsReport, FormatCacheGroupsReport, pairing
-internal/runner/json.go        cache JSON schemas
+internal/runner/cache_ttl.go   RunCacheTTL, CacheTTLReport, FormatCacheTTLReport
+internal/runner/json.go        cache JSON schemas (session/groups/ttl)
 internal/cmd/cache.go          cache subcommand, designs, flags, validation, timeout
 ```
 
@@ -1238,13 +1345,13 @@ responses `input_tokens_details` parsing; an error mid-session aborts at the
 failing turn. Runner tests cover contract math (inclusive/exclusive/
 unconfirmed), presence accounting, verdicts, groups aggregation (phase stats,
 coverage, pairing, pollution, failed-probe partials) and text/JSON. The cmd
-integration tests drive both designs end-to-end against 3-format mocks
-(including groups assertion/failure continuation and messages contract flag)
-and round-trip the `-o` JSON.
+integration tests drive session, groups and ttl designs end-to-end against
+mocks (including groups assertion/failure continuation, messages contract
+flag, and ttl expired/retained/inconclusive validation) and round-trip the
+`-o` JSON.
 
 ### Future work
 
-- TTL/eviction probe (wait past the cache window, resend, expect a miss)
 - Tool-call round trips with fabricated results during cache probes
 - Per-protocol cache field path configuration beyond the messages
   total-input contract flag
@@ -1321,13 +1428,14 @@ windows running past the deadline.
   chat:soak  (1h0m0s planned, 117 turns)
     turns: 116 ok, 1 failed (12 long)
     by class: ok=116 dropped=1
+    conn: reused 115/117 turns, new 3, retried 1
     ok total: p50=420ms
     failures:
       t+34m2s   turn 71 (long) dropped   stream cut before [DONE] or finish_reason: unexpected EOF
     idle probes:
       1m idle at t+20m -> turn 41: ok (380ms)
       5m idle at t+40m -> turn 81: ok (410ms)
-      10m idle at t+60m -> turn 121: ok (9.1s)
+      10m idle at t+60m -> turn 121: ok (9.1s, conn retried (2 attempts idle 10m))
     ok latency by bucket:
         p50=410ms 0-10m (20 turns)
         ...
@@ -1355,10 +1463,14 @@ type SoakJSONReport struct {
 	Ok         int              `json:"ok_turns"`
 	Failed     int              `json:"failed_turns"`
 	LongTurns  int              `json:"long_turns"`
-	Aborted    bool             `json:"aborted"`
+	Aborted     bool             `json:"aborted"`
+	ConnTurns   int              `json:"conn_turns,omitempty"`
+	ConnReused  int              `json:"conn_reused,omitempty"`
+	ConnNew     int              `json:"conn_new,omitempty"`
+	ConnRetried int              `json:"conn_retried,omitempty"`
 	Classes    []SoakJSONClassCount `json:"classes"`            // {class, count}
-	Failures   []SoakJSONFailure    `json:"failures,omitempty"` // {elapsed_ms, turn, long, class, total_ms, detail}
-	Probes     []SoakJSONProbe      `json:"idle_probes,omitempty"` // {at_ms, gap_ms, turn, class, total_ms}
+	Failures   []SoakJSONFailure    `json:"failures,omitempty"` // {elapsed_ms, turn, long, class, total_ms, detail, conn}
+	Probes     []SoakJSONProbe      `json:"idle_probes,omitempty"` // {at_ms, gap_ms, turn, class, total_ms, conn}
 	Buckets    []SoakJSONBucket     `json:"latency_buckets"`    // {start_ms, turns, ok, p50_ms}; 6 buckets
 	OkP50MS    int64            `json:"ok_total_p50_ms,omitempty"`
 	ElapsedMS  int64            `json:"elapsed_ms"`
@@ -1373,8 +1485,9 @@ internal/registry/registry.go SoakTurn, SoakClass, SoakCase, Format.Soak
 internal/chat/soak.go         chat SoakCase (single streamed turn + markers)
 internal/responses/soak.go    responses SoakCase (terminal events)
 internal/messages/soak.go     messages SoakCase (message_stop marker)
-internal/runner/soak.go       planSteps, RunSoak, SoakReport, FormatSoakReport
-internal/runner/json.go       soak JSON schema
+internal/runner/soak.go       planSteps, RunSoak, SoakReport, FormatSoakReport, conn labels
+internal/runner/json.go       soak JSON schema (incl. conn fields)
+internal/httpx/conn_trace.go  httptrace GotConn collector (ConnTrace/ConnSnapshot)
 internal/cmd/soak.go          soak subcommand + root wiring
 ```
 
@@ -1392,6 +1505,4 @@ the `-o` JSON.
 ### Future work
 
 - Mixed long-turn cadence tuning and idle-gap duration sweeps as flags
-- TCP-level reuse observability (httptrace) to count stale-connection
-  retries that net/http heals silently
 - A nightly schedule for soak runs with report diffing

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"llm-api-test/internal/config"
+	"llm-api-test/internal/httpx"
 	"llm-api-test/internal/profile"
 )
 
@@ -81,6 +82,8 @@ type Metrics struct {
 	// Asserted).
 	Asserted bool
 	AssertOK bool
+	// Conn is the httptrace connection-level observation for this request.
+	Conn httpx.ConnSnapshot
 }
 
 // BenchmarkPrompt is one benchmark request's prompt plus an optional answer
@@ -122,6 +125,38 @@ type SanityResult struct {
 // SanityCase runs one non-streamed quality-sanity prompt with thinking off.
 type SanityCase interface {
 	RunSanity(ctx context.Context, model, prompt string) *SanityResult
+}
+
+// SemanticKind selects one parameter-semantics observation request.
+type SemanticKind string
+
+const (
+	SemanticReasoningLow    SemanticKind = "reasoning-low"
+	SemanticReasoningHigh   SemanticKind = "reasoning-high"
+	SemanticTemperatureZero SemanticKind = "temperature-0"
+	SemanticTemperatureHigh SemanticKind = "temperature-1"
+	SemanticTopPLow         SemanticKind = "top_p-low"
+)
+
+// SemanticRequest describes one semantic observation request.
+type SemanticRequest struct {
+	Kind   SemanticKind
+	Prompt string
+}
+
+// SemanticResult is one non-streamed semantic observation response.
+type SemanticResult struct {
+	Content  string
+	Exchange Exchange
+	Err      error
+}
+
+// SemanticCase runs one non-streamed request for the opt-in parameter
+// semantics observation suite (reasoning effort and sampling behavior).
+type SemanticCase interface {
+	ID() string
+	Desc() string
+	RunSemantic(ctx context.Context, model string, req SemanticRequest) *SemanticResult
 }
 
 // CacheTurn is the observation from one session turn.
@@ -204,6 +239,7 @@ type SoakTurn struct {
 	Class SoakClass
 	Err   error // set when Class != SoakOK
 	Total time.Duration
+	Conn  httpx.ConnSnapshot // httptrace connection-level observation
 }
 
 // SoakCase is one format's soak turn: a short streamed request that must run
@@ -246,6 +282,7 @@ type Format struct {
 	Benchmark   func(Params) BenchmarkCase
 	Gate        func(Params) GateCase       // nil when the format has no gate scenario
 	Sanity      func(Params) SanityCase     // nil when the format has no quality-sanity prompt
+	Semantics   func(Params) SemanticCase   // nil when the format has no semantic observation suite
 	Cache       func(Params) CacheCase      // nil when the format has no cache test
 	CacheGroups func(Params) CacheGroupCase // nil when the format has no groups cache test
 	Soak        func(Params) SoakCase       // nil when the format has no soak test

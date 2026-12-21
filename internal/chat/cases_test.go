@@ -394,7 +394,8 @@ func TestFormat(t *testing.T) {
 		"chat:probe-image-detail-invalid", "chat:probe-image-mime-mismatch", "chat:probe-image-file-data",
 		"chat:probe-two-images", "chat:probe-image-corrupt",
 		"chat:probe-image-role-system", "chat:probe-image-role-assistant",
-		"chat:auth-invalid", "chat:auth-missing", "chat:missing-model", "chat:missing-required", "chat:invalid-param"}
+		"chat:auth-invalid", "chat:auth-missing", "chat:missing-model", "chat:missing-required", "chat:invalid-param",
+		"chat:missing-tool-output", "chat:orphan-tool-output"}
 	if len(cases) != len(want) {
 		t.Fatalf("got %d cases, want %d", len(cases), len(want))
 	}
@@ -1034,6 +1035,27 @@ func TestChatNegativeCasesRejected(t *testing.T) {
 		{"chat:invalid-param", 400, func(t *testing.T, _ *http.Request, body map[string]any) {
 			if body["max_completion_tokens"] != float64(-1) {
 				t.Errorf("max_completion_tokens = %v, want -1", body["max_completion_tokens"])
+			}
+		}},
+		{"chat:missing-tool-output", 400, func(t *testing.T, _ *http.Request, body map[string]any) {
+			msgs, _ := body["messages"].([]any)
+			if len(msgs) != 2 {
+				t.Fatalf("messages = %v, want 2 entries", body["messages"])
+			}
+			last, _ := msgs[1].(map[string]any)
+			calls, _ := last["tool_calls"].([]any)
+			if last["role"] != "assistant" || len(calls) != 1 {
+				t.Errorf("last message = %v, want assistant with one tool call", last)
+			}
+		}},
+		{"chat:orphan-tool-output", 400, func(t *testing.T, _ *http.Request, body map[string]any) {
+			msgs, _ := body["messages"].([]any)
+			if len(msgs) != 2 {
+				t.Fatalf("messages = %v, want 2 entries", body["messages"])
+			}
+			last, _ := msgs[1].(map[string]any)
+			if last["role"] != "tool" || last["tool_call_id"] != "call_orphan" {
+				t.Errorf("last message = %v, want orphan tool message", last)
 			}
 		}},
 	}

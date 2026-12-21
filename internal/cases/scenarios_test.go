@@ -100,3 +100,35 @@ func TestScenarioLongOutputPromptAndCheck(t *testing.T) {
 		t.Error("long-output.Check must reject a truncated range")
 	}
 }
+
+func TestReasoningScenario(t *testing.T) {
+	sc := ReasoningScenario()
+	if sc.Name != "reasoning" {
+		t.Fatalf("ReasoningScenario().Name = %q, want reasoning", sc.Name)
+	}
+	got, ok := ScenarioByName("reasoning")
+	if !ok || got.Name != "reasoning" {
+		t.Fatalf("ScenarioByName(reasoning) = %q, %v; want found", got.Name, ok)
+	}
+	for _, s := range Scenarios() {
+		if s.Name == "reasoning" {
+			t.Error("Scenarios()/--scenario all must not include the reasoning scenario")
+		}
+	}
+	p0, p1 := sc.Prompt(0), sc.Prompt(1)
+	if p0 == p1 {
+		t.Error("reasoning prompts for n=0 and n=1 must differ")
+	}
+	if !strings.Contains(p0, "Reasoning sample 00") || !strings.Contains(p1, "Reasoning sample 01") {
+		t.Errorf("reasoning prompts missing sample index: %q / %q", p0, p1)
+	}
+	if !sc.Check(0, "26216") || !sc.Check(1, "30919") {
+		t.Error("reasoning.Check must accept the pinned answers for n=0 and n=1")
+	}
+	if !sc.Check(0, "  26216\n") {
+		t.Error("reasoning.Check must accept surrounding whitespace")
+	}
+	if sc.Check(0, "26217") || sc.Check(1, "26216") {
+		t.Error("reasoning.Check must reject wrong or stale answers")
+	}
+}

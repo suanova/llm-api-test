@@ -24,9 +24,11 @@ type Kind string
 const (
 	KindCompatibility Kind = "compatibility"
 	KindSanity        Kind = "sanity"
+	KindSemantics     Kind = "semantics"
 	KindBenchmark     Kind = "benchmark"
 	KindCacheSession  Kind = "cache-session"
 	KindCacheGroups   Kind = "cache-groups"
+	KindCacheTTL      Kind = "cache-ttl"
 	KindGate          Kind = "gate"
 	KindSoak          Kind = "soak"
 )
@@ -50,14 +52,16 @@ type Result struct {
 }
 
 type reportObject struct {
-	kind   Kind
-	compat *runner.CompatJSONReport
-	sanity *runner.SanityJSONReport
-	bench  *runner.BenchmarkJSONReport
-	cache  *runner.CacheJSONReport
-	groups *runner.CacheGroupsJSONReport
-	gate   *runner.GateJSONReport
-	soak   *runner.SoakJSONReport
+	kind      Kind
+	compat    *runner.CompatJSONReport
+	sanity    *runner.SanityJSONReport
+	semantics *runner.SemanticsJSONReport
+	bench     *runner.BenchmarkJSONReport
+	cache     *runner.CacheJSONReport
+	groups    *runner.CacheGroupsJSONReport
+	ttl       *runner.CacheTTLJSONReport
+	gate      *runner.GateJSONReport
+	soak      *runner.SoakJSONReport
 }
 
 type loadedInput struct {
@@ -80,6 +84,9 @@ func detectKind(raw json.RawMessage) (Kind, error) {
 	has := func(key string) bool { _, ok := m[key]; return ok }
 	switch {
 	case has("suite"):
+		if str("suite") == runner.SemanticsSuite {
+			return KindSemantics, nil
+		}
 		return KindSanity, nil
 	case has("design"):
 		switch str("design") {
@@ -87,6 +94,8 @@ func detectKind(raw json.RawMessage) (Kind, error) {
 			return KindCacheGroups, nil
 		case "session":
 			return KindCacheSession, nil
+		case "ttl":
+			return KindCacheTTL, nil
 		}
 	case has("thresholds") || str("scenario") == "gate":
 		return KindGate, nil
@@ -139,6 +148,9 @@ func typedTarget(kind Kind, obj *reportObject) any {
 	case KindSanity:
 		obj.sanity = &runner.SanityJSONReport{}
 		return obj.sanity
+	case KindSemantics:
+		obj.semantics = &runner.SemanticsJSONReport{}
+		return obj.semantics
 	case KindBenchmark:
 		obj.bench = &runner.BenchmarkJSONReport{}
 		return obj.bench
@@ -148,6 +160,9 @@ func typedTarget(kind Kind, obj *reportObject) any {
 	case KindCacheGroups:
 		obj.groups = &runner.CacheGroupsJSONReport{}
 		return obj.groups
+	case KindCacheTTL:
+		obj.ttl = &runner.CacheTTLJSONReport{}
+		return obj.ttl
 	case KindGate:
 		obj.gate = &runner.GateJSONReport{}
 		return obj.gate
@@ -249,6 +264,17 @@ type SanityScore struct {
 	NonPass   []CaseFinding             `json:"non_pass,omitempty"`
 }
 
+// SemanticsScore is the normalized scorecard section for one semantics run
+// (observation-only facts, no pass/fail gate).
+type SemanticsScore struct {
+	Model     string            `json:"model"`
+	BaseURL   string            `json:"base_url"`
+	APIFormat string            `json:"api_format"`
+	Suite     string            `json:"suite"`
+	Facts     map[string]string `json:"facts,omitempty"`
+	Failed    int               `json:"failed"`
+}
+
 // BenchmarkScore is the normalized scorecard section for one benchmark run.
 type BenchmarkScore struct {
 	Model         string                `json:"model"`
@@ -283,6 +309,8 @@ type CacheScore struct {
 	WarmTokenHitRate    *float64 `json:"warm_token_hit_rate,omitempty"`
 	WarmMinusColdTTFTMS *int64   `json:"warm_minus_cold_ttft_ms,omitempty"`
 	ColdPollution       int      `json:"cold_pollution,omitempty"`
+	TTLWaitMS           int64    `json:"ttl_wait_ms,omitempty"`
+	Reasons             []string `json:"reasons,omitempty"`
 }
 
 // GateScore is the normalized scorecard section for one TTFT gate tier.
@@ -338,11 +366,14 @@ type Totals struct {
 	CompatibilityNotPass int `json:"compatibility_not_pass"`
 	SanityQuestions      int `json:"sanity_questions"`
 	SanityPassed         int `json:"sanity_passed"`
+	SemanticsRuns        int `json:"semantics_runs"`
+	SemanticsFailed      int `json:"semantics_failed"`
 	GateTiers            int `json:"gate_tiers"`
 	GateFailed           int `json:"gate_failed"`
 	GateInconclusive     int `json:"gate_inconclusive"`
 	CacheRuns            int `json:"cache_runs"`
 	CacheNotObserved     int `json:"cache_not_observed"`
+	CacheTTLNotExpired   int `json:"cache_ttl_not_expired"`
 	BenchmarkRequests    int `json:"benchmark_requests"`
 	BenchmarkFailed      int `json:"benchmark_failed_requests"`
 	SoakTurns            int `json:"soak_turns"`
@@ -365,6 +396,7 @@ type Scorecard struct {
 	Totals        Totals            `json:"totals"`
 	Compatibility []CompatScore     `json:"compatibility,omitempty"`
 	Sanity        []SanityScore     `json:"sanity,omitempty"`
+	Semantics     []SemanticsScore  `json:"semantics,omitempty"`
 	Benchmarks    []BenchmarkScore  `json:"benchmarks,omitempty"`
 	Cache         []CacheScore      `json:"cache,omitempty"`
 	Gate          []GateScore       `json:"gate,omitempty"`
@@ -613,6 +645,21 @@ func Export(opts Options) (*Result, error) {
 				}
 				sc.Sanity = append(sc.Sanity, ss)
 
+			case KindSemantics:
+				r := obj.semantics
+				modelSet[r.Model] = true
+				formatSet[r.APIFormat] = true
+				facts := make(map[string]string, len(r.Facts))
+				for k, v := range r.Facts {
+					facts[k] = sanitizeString(v)
+				}
+				sc.Semantics = append(sc.Semantics, SemanticsScore{
+					Model: r.Model, BaseURL: sanitizeString(r.BaseURL), APIFormat: r.APIFormat,
+					Suite: r.Suite, Facts: facts, Failed: r.Failed,
+				})
+				sc.Totals.SemanticsRuns++
+				sc.Totals.SemanticsFailed += r.Failed
+
 			case KindBenchmark:
 				r := obj.bench
 				modelSet[r.Model] = true
@@ -677,6 +724,21 @@ func Export(opts Options) (*Result, error) {
 				if r.Verdict != "cache observed" {
 					sc.Totals.CacheNotObserved++
 					diffs = append(diffs, cacheDiff(r.APIFormat, r.Model, r.Design, r.Verdict, r.Failed, layerRel))
+				}
+
+			case KindCacheTTL:
+				r := obj.ttl
+				modelSet[r.Model] = true
+				formatSet[r.APIFormat] = true
+				cs := CacheScore{
+					Model: r.Model, BaseURL: sanitizeString(r.BaseURL), APIFormat: r.APIFormat, CaseID: r.CaseID,
+					Design: r.Design, Verdict: r.Verdict, Failed: r.Failed, TTLWaitMS: r.TTLWaitMS, Reasons: r.Reasons,
+				}
+				sc.Cache = append(sc.Cache, cs)
+				sc.Totals.CacheRuns++
+				if r.Verdict != "cache expired" {
+					sc.Totals.CacheTTLNotExpired++
+					diffs = append(diffs, cacheTTLDiff(r.APIFormat, r.Model, r.Verdict, r.Reasons, r.Failed, layerRel))
 				}
 
 			case KindGate:
@@ -920,6 +982,28 @@ func sanityDiff(format, model string, c runner.SanityJSONCase, base *baselineInd
 		Model: model, CaseID: c.ID, Protocol: format, BaselineResult: baselineResult, SupplierResult: supplier,
 		Difference: difference, Priority: priority, BusinessImpact: impact,
 		Remediation: remediation, Acceptance: acceptance, Status: status, EvidencePath: evidencePath,
+	}
+}
+
+func cacheTTLDiff(format, model, verdict string, reasons []string, failed int, layer string) DiffRow {
+	detail := verdict
+	if len(reasons) > 0 {
+		detail += ": " + strings.Join(reasons, "; ")
+	}
+	if failed > 0 {
+		detail += fmt.Sprintf(" (failed %d)", failed)
+	}
+	status := "待整改"
+	if verdict == "inconclusive" {
+		status = "待复测"
+	}
+	return DiffRow{
+		Model: model, CaseID: fmt.Sprintf("cache:ttl:%s:%s", format, model), Protocol: format,
+		BaselineResult: "NO_BASELINE", SupplierResult: detail, Difference: detail, Priority: "P1",
+		BusinessImpact: "前缀缓存超过声明 TTL 后仍未失效（或无法确认），影响缓存契约与计费/命中判定",
+		Remediation:    "核对供应商缓存 TTL 声明与闲置回收行为后按相同等待窗口复测",
+		Acceptance:     "闲置超过声明 TTL 后缓存失效（cached=0），或修正声明后复测一致",
+		Status:         status, EvidencePath: layer,
 	}
 }
 
